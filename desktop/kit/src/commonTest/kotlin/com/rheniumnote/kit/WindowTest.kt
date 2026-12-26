@@ -20,6 +20,7 @@ class WindowTest {
     private var closed = 0
     private var accept = false
     private var attempts = 0
+    private var duringConfirmation: () -> Unit = {}
     private var observed = ""
     private var token = 0
     private var native = ""
@@ -56,6 +57,7 @@ class WindowTest {
                 attempts++
                 assertFalse(window.mayClose(reason))
                 observed = title.text
+                duringConfirmation()
                 return accept
             }
             override fun closed() { closed++ }
@@ -159,6 +161,27 @@ class WindowTest {
         assertEquals("One Two", native)
         assertTrue(win.isEditing)
         assertEquals(0, finishes)
+    }
+
+    @Test fun aModalCloseQuestionStillPaintsItsParentButRejectsInput() {
+        paint()
+        win.focus(title)
+        native = "完成输入"
+        duringConfirmation = {
+            val output = Surface()
+            win.paint(output, Rect(0.0, 0.0, 500.0, 400.0), 1.0, false)
+            assertEquals(listOf("完成输入", "Body"), output.labels)
+            win.press(at.center)
+            win.release(at.center)
+            assertFalse(key("tab"))
+            assertFalse(win.isEditing)
+        }
+        assertFalse(win.mayClose(CloseReason.WINDOW))
+        assertEquals(1, attempts)
+        assertEquals(1, finishes)
+        assertEquals(listOf("完成输入"), changes)
+        assertTrue(key("tab"))
+        assertTrue(win.isEditing)
     }
 
     @Test fun aSessionEndQueryDoesNotPermanentlyAcceptClose() {

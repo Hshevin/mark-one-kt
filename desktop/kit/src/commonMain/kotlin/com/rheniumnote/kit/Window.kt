@@ -107,7 +107,9 @@ class Window internal constructor(
     fun requestClose() { if (open) peer.requestClose() }
 
     internal fun paint(canvas: Canvas, bounds: Rect, density: Double, systemDark: Boolean) {
-        if (!open || bounds.w <= 0 || bounds.h <= 0) return
+        // Native modal loops can expose the parent while close approval is still pending.
+        if (!open && state != State.ASKING) return
+        if (bounds.w <= 0 || bounds.h <= 0) return
         dark = when (appearance) {
             Appearance.SYSTEM -> systemDark
             Appearance.LIGHT -> false
