@@ -10,10 +10,16 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     internal val targets = mutableListOf<Hit>()
     private var over: String? = null
     private var held: Hit? = null
-    internal val pressed get() = held != null
+    val pressed get() = held != null
     internal val pressedId get() = held?.id
     val hovering get() = over != null
     val hits: List<Hit> get() = targets
+
+    /** Discard a removed panel and cancel any gesture that belonged to it. */
+    fun clear() {
+        targets.clear()
+        cancel()
+    }
 
     /** Begin a frame. Discard the old targets while preserving the current gesture. */
     fun scene(canvas: Canvas, colors: Colors, density: Double): Scene {

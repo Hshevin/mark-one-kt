@@ -150,6 +150,18 @@ class ControlsTest {
         assertFalse(ui.hovering)
     }
 
+    @Test fun removingAPanelCancelsItsDragAndClearsOldTargetsOnce() {
+        var cancelled = 0
+        scene().drag("resize", box, cancel = { cancelled++ }, finish = { fail("removed panel committed") }) {}
+        assertTrue(controls.press(box.center))
+        controls.clear()
+        controls.clear()
+        controls.release(box.center)
+        assertEquals(1, cancelled)
+        assertTrue(controls.hits.isEmpty())
+        assertFalse(controls.hovering || controls.pressed)
+    }
+
     @Test fun passiveTextCanHoverButLeavesThePressToTheContent() {
         controls.scene { hits, hover, pressed ->
             hits += Hit("text", box, "Select", Role.TEXT, run = { fail("passive hit activated") }, passive = true)
