@@ -10,6 +10,7 @@ import platform.AppKit.*
 import platform.CoreGraphics.*
 import platform.Foundation.*
 import platform.darwin.NSObject
+import platform.darwin.NSObjectProtocol
 import kotlin.math.round
 
 private fun Rect.native() = NSMakeRect(x, y, w, h)
@@ -103,6 +104,8 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         NSWindowStyleMaskResizable or NSWindowStyleMaskMiniaturizable, NSBackingStoreBuffered, false)
     val surface = MacSurface(this, frame)
     private var input: NSScrollView? = null
+    private var history: NSUndoManager? = null
+    private val historyObservers = mutableListOf<NSObjectProtocol>()
     val editor get() = input?.documentView as? NSTextView
     private var token = 0
     private var running = false
@@ -110,6 +113,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         override fun redraw() { surface.needsDisplay = true }
         override fun edit(token: Int, field: TextField, box: Rect, dark: Boolean): Boolean {
             this@MacWindow.token = token
+            history = NSUndoManager()
             val view = inputView(box, field.multiline).apply {
                 richText = false
                 allowsUndo = true
@@ -119,7 +123,6 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
                 verticallyResizable = true
                 string = field.text
                 setAccessibilityLabel(field.label)
-                delegate = this@MacWindow
             }
             input = NSScrollView(box.native()).also {
                 it.drawsBackground = false
@@ -128,9 +131,17 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
                 it.documentView = view
                 surface.addSubview(it)
             }
+            view.delegate = this@MacWindow
+            // AppKit can replay a text edit without notifying the text view delegate.
+            for (name in listOf(NSUndoManagerDidUndoChangeNotification, NSUndoManagerDidRedoChangeNotification)) {
+                historyObservers += NSNotificationCenter.defaultCenter.addObserverForName(name, history, null) {
+                    if (view == editor) syncText(view, token)
+                }
+            }
             place(box, dark)
             native.makeFirstResponder(view)
             view.setSelectedRange(NSMakeRange(view.string.length.toULong(), 0u))
+            view.scrollRangeToVisible(view.selectedRange)
             return true
         }
         override fun place(box: Rect, dark: Boolean) {
@@ -140,14 +151,20 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
                 val ink = options.colors(dark).text.native()
                 it.textColor = ink
                 it.insertionPointColor = ink
+                if (it.horizontallyResizable) it.scrollRangeToVisible(it.selectedRange)
             }
         }
         override fun endEdit(): String? {
             val view = editor ?: return null
-            view.delegate = null
             view.unmarkText()
             val final = view.string
             native.makeFirstResponder(surface)
+            view.breakUndoCoalescing()
+            historyObservers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }
+            historyObservers.clear()
+            history?.removeAllActions()
+            history = null
+            view.delegate = null
             input?.documentView = null
             input?.removeFromSuperview()
             input = null
@@ -174,7 +191,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         }
         override fun requestClose() = native.performClose(null)
     }
-    val owner = Window(options, peer, create)
+    val owner: Window = Window(options, peer, create)
 
     init {
         native.title = options.title
@@ -187,9 +204,18 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         native.center()
     }
 
+    // An editor is discarded when focus changes. Its undo operations must end with it.
+    override fun undoManagerForTextView(view: NSTextView) = if (view == editor) history else null
+
     override fun textDidChange(notification: NSNotification) {
         val view = editor ?: return
-        if (notification.`object` == view && !view.hasMarkedText()) owner.changed(token, view.string)
+        if (notification.`object` == view) syncText(view, token)
+    }
+
+    private fun syncText(view: NSTextView, token: Int) {
+        if (view.hasMarkedText()) return
+        if (view.horizontallyResizable) view.scrollRangeToVisible(view.selectedRange)
+        owner.changed(token, view.string)
     }
 
     override fun textView(textView: NSTextView, doCommandBySelector: COpaquePointer?): Boolean {
@@ -246,9 +272,16 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
 
 private fun inputView(box: Rect, multiline: Boolean) = NSTextView(NSMakeRect(0.0, 0.0, box.w, box.h)).apply {
     if (!multiline) {
-        textContainer?.maximumNumberOfLines = 1u
-        textContainer?.widthTracksTextView = false
+        // The scroll view clips the title. The text container has to lay out the entire line.
         horizontallyResizable = true
+        maxSize = NSMakeSize(Double.MAX_VALUE, box.h)
+        textContainerInset = NSMakeSize(4.0, 0.0)
+        textContainer?.apply {
+            maximumNumberOfLines = 1u
+            lineFragmentPadding = 0.0
+            widthTracksTextView = false
+            containerSize = maxSize
+        }
     }
 }
 

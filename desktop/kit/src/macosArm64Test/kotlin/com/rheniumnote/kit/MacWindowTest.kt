@@ -12,6 +12,120 @@ import kotlin.native.runtime.GC
 import kotlin.test.*
 
 class MacWindowTest {
+    private fun withEditor(fields: (Window, Scene) -> Unit, check: (MacWindow) -> Unit) {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val host = MacWindow(options) { win ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) = fields(win, scene)
+            }
+        }
+        val window = host.native
+        window.alphaValue = 0.0
+        window.ignoresMouseEvents = true
+        window.animationBehavior = NSWindowAnimationBehaviorNone
+        try {
+            window.orderFront(null)
+            host.drawFields()
+            check(host)
+        } finally { window.close() }
+    }
+
+    private fun MacWindow.drawFields() = owner.paint(Surface(), Rect(0.0, 0.0, 800.0, 360.0), 1.0, false)
+    private fun NSTextView.type(text: String) {
+        insertText(text, NSMakeRange(NSNotFound.toULong(), 0u))
+        didChangeText()
+    }
+
+    @Test fun tabImmediatelyAfterSwitchingContentEditsTheNewField() {
+        val first = TextField("first", "First", "原文")
+        val next = TextField("next", "Next")
+        var current = first
+        withEditor({ win, scene ->
+            win.field(scene, current, Rect(5.0, 5.0, 220.0, 30.0))
+        }) { host ->
+            host.owner.focus(first)
+            host.owner.finishText()
+            current = next
+            host.owner.invalidate()
+            assertTrue(host.owner.key(Key("tab", false, false, false, false), false))
+            val editor = assertNotNull(host.editor)
+            editor.type("X")
+            host.drawFields()
+            assertEquals("原文", first.text)
+            assertEquals("X", next.text)
+            assertEquals(editor, host.editor)
+        }
+    }
+
+    @Test fun aLongSingleLineScrollsToTheCaretEvenAfterResizeAndReopening() {
+        val title = TextField("title", "Title")
+        var width = 360.0
+        withEditor({ win, scene ->
+            win.field(scene, title, Rect(5.0, 5.0, width, 30.0))
+        }) { host ->
+            fun assertEndVisible(view: NSTextView) {
+                host.native.displayIfNeeded()
+                val layout = assertNotNull(view.layoutManager)
+                val container = assertNotNull(view.textContainer)
+                layout.ensureLayoutForTextContainer(container)
+                val glyphs = layout.glyphRangeForTextContainer(container)
+                val end = layout.characterRangeForGlyphRange(glyphs, null).useContents { location + length }
+                assertEquals(100uL, end, "single line was truncated by the original viewport")
+                assertEquals(end, view.selectedRange.useContents { location })
+                val caret = layout.boundingRectForGlyphRange(NSMakeRange(99u, 1u), container)
+                    .useContents { origin.x + size.width } + view.textContainerOrigin.useContents { x }
+                view.visibleRect.useContents {
+                    assertTrue(origin.x > 0.0 && caret in origin.x..(origin.x + size.width + 1),
+                        "caret at $caret outside viewport ${origin.x} + ${size.width}")
+                }
+            }
+            host.owner.focus(title)
+            val editor = assertNotNull(host.editor)
+            editor.type("a".repeat(100))
+            assertEndVisible(editor)
+            for (size in listOf(560.0, 138.0)) {
+                width = size
+                host.drawFields()
+                assertEquals(editor, host.editor)
+                assertEndVisible(editor)
+            }
+            host.owner.finishText()
+            host.owner.focus(title)
+            assertEndVisible(assertNotNull(host.editor))
+        }
+    }
+
+    @Test fun switchingFieldsEndsThePreviousUndoHistory() {
+        val title = TextField("title", "Title", "A")
+        val body = TextField("body", "Body", multiline = true)
+        withEditor({ win, scene ->
+            win.field(scene, title, Rect(5.0, 5.0, 240.0, 30.0))
+            win.field(scene, body, Rect(5.0, 45.0, 240.0, 80.0))
+        }) { host ->
+            host.owner.focus(title)
+            val old = assertNotNull(host.editor)
+            old.type("ZZZ")
+            old.breakUndoCoalescing()
+            val previous = assertNotNull(old.undoManager())
+            assertTrue(previous.canUndo)
+            assertTrue(host.owner.key(Key("tab", false, false, false, false), false))
+            val editor = assertNotNull(host.editor)
+            val active = assertNotNull(editor.undoManager())
+            assertFalse(active.canUndo, "the new editor inherited changes from the old one")
+            assertFalse(previous.canUndo)
+            editor.type("中文")
+            editor.breakUndoCoalescing()
+            assertTrue(active.canUndo)
+            assertTrue(editor.tryToPerform(NSSelectorFromString("undo:"), null))
+            assertEquals("", editor.string)
+            assertEquals("", body.text)
+            assertTrue(editor.tryToPerform(NSSelectorFromString("redo:"), null))
+            assertEquals("中文", body.text)
+            assertEquals("AZZZ", title.text)
+            assertEquals(title.text, old.string)
+        }
+    }
+
     private fun closeEditor(): Pair<WeakReference<MacWindow>, WeakReference<WindowContent>> {
         val field = TextField("name", "Name")
         lateinit var view: WindowContent
