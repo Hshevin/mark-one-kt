@@ -43,6 +43,8 @@ kit/sample/build/bin/linuxX64/debugExecutable/KitSample.kexe
 
 [窗口测试](sample/check-linux.sh) 每次启动专用的 Xvfb，使用其中的剪贴板。检查滚动选中、输入和换焦、中文粘贴、深浅切换、取消关闭后继续编辑和拖动取消。
 
+在 Wayland 桌面用 `GTK_THEME=Adwaita` 和 `GTK_THEME=Adwaita:dark` 分别启动示例，保留「跟随系统」。新建便笺并输入几行，按 Ctrl+W，确认对话框后面的文字仍在、配色没有反转。按 Esc 取消后应能接着编辑。切换到另一个窗口，再回到示例，重复检查。
+
 在 Apple Silicon 上交叉编译可用 `:sample:linkReleaseExecutableMingwX64` 和 `:sample:linkReleaseExecutableLinuxX64`。Linux 目标须传 `-PlinuxSysroot=/绝对路径`，目录结构见 [Linux 构建说明](../light/LINUX.md)。交叉链接不能代替目标系统上的运行检查。
 
 ## 写一个窗口

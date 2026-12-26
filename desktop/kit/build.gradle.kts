@@ -34,6 +34,7 @@ kotlin {
         }
         tasks.named(bridge.interopProcessingTaskName) {
             inputs.files(bindings.resolve("window.h"), bindings.resolve(source))
+            if (source == "gtk.c") inputs.file(bindings.resolve("gtkTheme.h"))
         }
     }
     sourceSets {

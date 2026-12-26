@@ -1,5 +1,5 @@
 #include "window.h"
-#include <gtk/gtk.h>
+#include "gtkTheme.h"
 #include <math.h>
 
 typedef struct {
@@ -12,11 +12,9 @@ typedef struct {
 
 static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     Kit *w = data;
-    GdkRGBA fg;
-    gtk_style_context_get_color(gtk_widget_get_style_context(canvas), GTK_STATE_FLAG_NORMAL, &fg);
     w->events.paint(w->events.owner, cr, gtk_widget_get_allocated_width(canvas),
                     gtk_widget_get_allocated_height(canvas), gtk_widget_get_scale_factor(canvas),
-                    fg.red + fg.green + fg.blue > 1.5);
+                    kit_system_dark(w->window));
     return TRUE;
 }
 
