@@ -2,6 +2,7 @@ package com.rheniumnote.kit
 
 import com.rheniumnote.core.geometry.Pt
 import com.rheniumnote.core.geometry.Rect
+import com.rheniumnote.core.model.Rgba
 import kotlin.test.*
 
 internal val options = WindowOptions("org.example.kittest", "Kit test", colors = { palette })
@@ -25,18 +26,20 @@ class WindowTest {
     private var token = 0
     private var native = ""
     private var wheel = Pt.ZERO
+    private var editorStyle: FieldStyle? = null
     private val peer = object : WindowPeer {
         override fun redraw() { redraws++ }
-        override fun edit(token: Int, field: TextField, box: Rect, dark: Boolean): Boolean {
+        override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
             edits++
+            editorStyle = style
             this@WindowTest.token = token
             native = field.text
             return canEdit
         }
-        override fun place(box: Rect, dark: Boolean) { moved++ }
+        override fun place(box: Rect, style: FieldStyle) { moved++; editorStyle = style }
         override fun endEdit(): String {
             finishes++
-            win.changed(token, "stale")
+            win.surface.changed(token, "stale")
             win.finishText()
             return native
         }
@@ -66,7 +69,33 @@ class WindowTest {
 
     private fun paint(scale: Double = 1.0) = win.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 400.0), scale, false)
     private fun key(name: String, composing: Boolean = false, cmd: Boolean = false) =
-        win.key(Key(name, cmd, false, cmd, false), composing)
+        win.surface.key(Key(name, cmd, false, cmd, false), composing)
+
+    @Test fun nativeFieldsKeepTheirDescriptionsWhileFocusAndColorsChange() {
+        var style = FieldStyle(false, Rgba(33, 33, 33), palette.text, selectAll = true)
+        var controls = emptyList<ControlInfo>()
+        val host = Window(options, peer) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    controls = scene.describeControls { window.field(scene, title, at, style) }
+                }
+            }
+        }
+        fun draw() = host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        draw()
+        val field = ControlInfo(title.id, at, title.label, Role.FIELD)
+        assertEquals(field, controls.single())
+        assertEquals(title.id, host.surface.targets.single().id)
+        host.focus(title)
+        assertEquals(style, editorStyle)
+        style = style.copy(background = style.foreground, foreground = style.background)
+        draw()
+        assertEquals(style, editorStyle)
+        assertEquals(1, edits)
+        assertEquals(1, moved)
+        assertTrue(host.surface.targets.isEmpty())
+        assertEquals(field.copy(focused = true), controls.single())
+    }
 
     @Test fun contentCanScheduleWorkDuringConstructionAndFailureClosesTheSurface() {
         lateinit var pending: Window
@@ -84,8 +113,8 @@ class WindowTest {
 
     @Test fun editingSurvivesRepaintAndLaterEventsCannotEditAnotherField() {
         paint()
-        win.press(at.center)
-        win.release(at.center)
+        win.surface.press(at.center)
+        win.surface.release(at.center)
         assertTrue(win.isEditing)
         repeat(5) { paint() }
         assertEquals(1, edits)
@@ -99,10 +128,10 @@ class WindowTest {
         assertFalse(key("c", cmd = true))
         assertEquals(0, finishes)
         native = "已确认"
-        win.changed(token, native)
+        win.surface.changed(token, native)
         assertTrue(key("tab"))
         assertEquals(listOf("已确认"), changes)
-        win.changed(old, "old editor")
+        win.surface.changed(old, "old editor")
         assertEquals("", body.text)
         assertFalse(key("enter"))
         native = "双行\n输入"
@@ -129,17 +158,17 @@ class WindowTest {
         host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
         current = body
         host.invalidate()
-        host.press(at.center)
-        host.release(at.center)
+        host.surface.press(at.center)
+        host.surface.release(at.center)
         assertTrue(host.isEditing)
-        host.changed(token, "New")
+        host.surface.changed(token, "New")
         assertEquals("New", body.text)
         assertEquals("", title.text)
         native = "New"
-        host.press(button.center)
+        host.surface.press(button.center)
         current = title
         host.invalidate()
-        host.release(button.center)
+        host.surface.release(button.center)
         assertEquals(title.id, picked)
     }
 
@@ -160,11 +189,11 @@ class WindowTest {
         rows = listOf("new") + rows
         host.invalidate()
         val second = at.center + Pt(0.0, 40.0)
-        host.move(second)
+        host.surface.move(second)
         draw()
         assertEquals("a", hover)
-        host.press(second)
-        host.release(second)
+        host.surface.press(second)
+        host.surface.release(second)
         assertEquals(hover, picked)
     }
 
@@ -177,7 +206,7 @@ class WindowTest {
         assertTrue(key("tab"))
         assertSame(body, win.surface.editing)
         assertEquals(1, finishes)
-        win.changed(token, "first line")
+        win.surface.changed(token, "first line")
         assertEquals("last title", title.text)
         assertEquals("first line", body.text)
     }
@@ -214,7 +243,7 @@ class WindowTest {
         win.closed()
         val frames = redraws
         win.invalidate()
-        win.changed(token, "after close")
+        win.surface.changed(token, "after close")
         assertEquals(1, closed)
         assertEquals(frames, redraws)
         assertEquals(listOf("中文", "中文草稿"), changes)
@@ -238,7 +267,7 @@ class WindowTest {
         canEdit = false
         win.focus(title)
         assertFalse(win.isEditing)
-        win.changed(token, "not an editor")
+        win.surface.changed(token, "not an editor")
         canEdit = true
         win.focus(title)
         assertEquals("One Two", native)
@@ -254,8 +283,8 @@ class WindowTest {
             val output = TestCanvas()
             win.paint(output, Rect(0.0, 0.0, 500.0, 400.0), 1.0, false)
             assertEquals(listOf("完成输入", "Body"), output.labels)
-            win.press(at.center)
-            win.release(at.center)
+            win.surface.press(at.center)
+            win.surface.release(at.center)
             assertFalse(key("tab"))
             assertFalse(win.isEditing)
         }
@@ -298,20 +327,20 @@ class WindowTest {
         }
         val escape = Key("escape", false, false, false, false)
         host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 380.0), 1.0, false)
-        host.press(at.center)
-        host.move(Pt.ZERO)
-        assertTrue(host.key(escape, false))
-        host.release(at.center)
+        host.surface.press(at.center)
+        host.surface.move(Pt.ZERO)
+        assertTrue(host.surface.key(escape, false))
+        host.surface.release(at.center)
         assertTrue(cancelled)
         assertFalse(committed)
         assertFalse(dismissed)
-        assertTrue(host.key(escape, false))
+        assertTrue(host.surface.key(escape, false))
         assertTrue(dismissed)
     }
 
     @Test fun wheelUnitsAreConvertedExactlyOnce() {
-        win.scroll(Pt.ZERO, Pt(1.0, -1.0), true)
-        win.scroll(Pt.ZERO, Pt(.75, 1.5), false)
+        win.surface.wheel(Pt.ZERO, 1.0, -1.0, steps = true)
+        win.surface.wheel(Pt.ZERO, .75, 1.5)
         assertEquals(Pt(36.75, -34.5), wheel)
     }
 }

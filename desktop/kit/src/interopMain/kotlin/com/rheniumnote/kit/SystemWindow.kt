@@ -28,19 +28,38 @@ private class SystemCanvas(val context: COpaquePointer) : Canvas {
 
 private fun COpaquePointer?.window() = this!!.asStableRef<Window>().get()
 
-private class SystemWindow : WindowPeer {
-    lateinit var handle: COpaquePointer
+/** Both standalone hosts and a hosted GTK view use the same C event format. */
+internal fun Surface.nativePointer(kind: Int, at: Pt, dx: Double, dy: Double, flags: Int) {
+    val middle = flags and KIT_MIDDLE != 0
+    when (kind) {
+        KIT_PRESS -> press(at, if (flags and KIT_DOUBLE != 0) 2 else 1, flags and KIT_SHIFT != 0, middle)
+        KIT_MOVE -> move(at)
+        KIT_RELEASE -> release(at, middle)
+        KIT_CANCEL -> cancelPointer()
+        KIT_WHEEL -> wheel(at, dx, dy, zoom = flags and KIT_CTRL != 0, steps = flags and KIT_STEPS != 0)
+    }
+}
+
+/** Shared editor bridge for both system windows and the hosted GTK view. */
+internal abstract class SystemSurface : SurfacePeer {
+    abstract val handle: COpaquePointer
+
+    override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
+        if (kit_edit(handle, token, field.label, field.text, field.multiline.flag(), style.selectAll.flag()) == 0) return false
+        place(box, style)
+        return true
+    }
+    override fun place(box: Rect, style: FieldStyle) = kit_place(handle, box.x, box.y, box.w, box.h,
+        style.background.toArgb(), style.foreground.toArgb())
+    override fun endEdit() = kit_end_edit(handle).takeString()
+    override fun copy(text: String) = kit_copy(handle, text) != 0
+}
+
+private class SystemWindow : SystemSurface(), WindowPeer {
+    override lateinit var handle: COpaquePointer
     fun destroy() { if (::handle.isInitialized) kit_destroy(handle) }
 
     override fun redraw() = kit_invalidate(handle)
-    override fun edit(token: Int, field: TextField, box: Rect, dark: Boolean): Boolean {
-        if (kit_edit(handle, token, field.label, field.text, field.multiline.flag()) == 0) return false
-        place(box, dark)
-        return true
-    }
-    override fun place(box: Rect, dark: Boolean) = kit_place(handle, box.x, box.y, box.w, box.h, dark.flag())
-    override fun endEdit() = kit_end_edit(handle).takeString()
-    override fun copy(text: String) = kit_copy(handle, text) != 0
     override fun paste() = kit_paste(handle).takeString()
     override fun chooseFile(title: String) = kit_choose(handle, title).takeString()
     override fun confirm(message: String, accept: String, cancel: String) = kit_confirm(handle, message, accept, cancel) != 0
@@ -64,29 +83,20 @@ internal fun withSystemWindow(
             events.paint = staticCFunction { target, ctx, width, height, density, dark ->
                 target.window().paint(SystemCanvas(ctx!!), Rect(0.0, 0.0, width, height), density, dark != 0)
             }
-            events.pointer = staticCFunction { target, kind, x, y ->
-                val owner = target.window()
-                when (kind) {
-                    KIT_PRESS -> owner.press(Pt(x, y))
-                    KIT_MOVE -> owner.move(Pt(x, y))
-                    KIT_RELEASE -> owner.release(Pt(x, y))
-                    KIT_CANCEL -> owner.cancelPointer()
-                }
-            }
-            events.wheel = staticCFunction { target, x, y, dx, dy, steps ->
-                target.window().scroll(Pt(x, y), Pt(dx, dy), steps != 0)
+            events.pointer = staticCFunction { target, kind, x, y, dx, dy, flags ->
+                target.window().surface.nativePointer(kind, Pt(x, y), dx, dy, flags)
             }
             events.key = staticCFunction { target, name, flags ->
                 val ctrl = flags and KIT_CTRL != 0
                 val event = Key(name!!.toKString(), ctrl, flags and KIT_SHIFT != 0, ctrl, flags and KIT_ALT != 0)
-                val window = target.window()
+                val surface = target.window().surface
                 if (flags and KIT_KEY_UP != 0) {
-                    window.surface.keyUp(event)
+                    surface.keyUp(event)
                     0 // Let the native control handle the release too.
-                } else window.key(event, false).flag()
+                } else surface.key(event).flag()
             }
             events.blur = staticCFunction { target -> target.window().surface.blur() }
-            events.change = staticCFunction { target, token, text -> target.window().changed(token, text!!.toKString()) }
+            events.change = staticCFunction { target, token, text -> target.window().surface.changed(token, text!!.toKString()) }
             events.allow = staticCFunction { target, reason ->
                 target.window().mayClose(when (reason) {
                     KIT_QUIT -> CloseReason.QUIT

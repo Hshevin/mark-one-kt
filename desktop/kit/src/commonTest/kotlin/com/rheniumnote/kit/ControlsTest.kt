@@ -32,6 +32,31 @@ class ControlsTest {
     private val controls = Controls { events++ }
     private fun scene() = controls.scene(surface, palette, 1.25)
 
+    @Test fun descriptionsIncludeDisabledAndSelectedControlsWithoutExposingTheirActions() {
+        val live = scene()
+        val described = live.describeControls {
+            live.inside(box) {
+                live.button("close", "×", Rect(-10.0, 0.0, 28.0, 26.0), enabled = false, name = "Close") { fail() }
+                live.item("row", Rect(22.0, 0.0, 42.0, 26.0), "Paper", selected = true) {}
+                live.hit("clipped", Rect(44.0, 0.0, 30.0, 18.0)) { fail() }
+            }
+        }
+        assertEquals(listOf(
+            ControlInfo("close", Rect(10.0, 20.0, 18.0, 26.0), "Close", Role.BUTTON, enabled = false),
+            ControlInfo("row", Rect(32.0, 20.0, 18.0, 26.0), "Paper", Role.ITEM, selected = true),
+        ), described)
+        assertEquals("row", controls.hits.single().id)
+        assertFalse(controls.press(Pt(14.0, 30.0)))
+        val modal = live.describeControls {
+            live.drag("resize", box) {}
+            live.clearControls()
+            live.button("choice", "Keep", box, selected = true) {}
+        }
+        assertEquals(listOf(ControlInfo("choice", box, "Keep", Role.BUTTON, selected = true)), modal)
+        assertEquals("choice", controls.hits.single().id)
+        assertEquals(2, described.size)
+    }
+
     @Test fun nestedClipsAndTextUseTheSameLogicalSpaceAsClicks() {
         val items = mutableListOf<Hit>()
         val scene = Scene(surface, palette, 2.0, items, null, null)
@@ -94,6 +119,46 @@ class ControlsTest {
         controls.move(Pt.ZERO)
         controls.cancel()
         assertEquals(before, events)
+    }
+
+    @Test fun snapshotKeepsLiveTargetsAndHoverOnlyRepaintsTheAffectedArea() {
+        val areas = mutableListOf<Rect>()
+        var activated = false
+        val ui = Controls({ events++ }, { areas += it })
+        fun draw(snapshot: Boolean = false) = ui.scene(snapshot) { hits, hover, pressed ->
+            Scene(surface, palette, 1.0, hits, hover, pressed)
+        }
+        val right = box.translate(60.0, 0.0)
+        val live = draw()
+        live.button("left", "Left", box) { fail("wrong control") }
+        live.button("right", "Right", right) { activated = true }
+        ui.move(box.center)
+        assertTrue(ui.hovering)
+        ui.move(right.center)
+        assertEquals(listOf(box, box.union(right)), areas)
+        assertEquals(0, events)
+        assertTrue(ui.press(right.center))
+        val target = ui.hits.last()
+        val snapshot = draw(snapshot = true)
+        assertTrue(snapshot.active("right"))
+        snapshot.button("right", "Snapshot", right) { fail("non-interactive layer took the click") }
+        assertSame(target, ui.hits.last())
+        ui.release(right.center)
+        assertTrue(activated)
+        assertEquals(1, events)
+        assertFalse(ui.press(Pt.ZERO))
+        assertFalse(ui.hovering)
+    }
+
+    @Test fun passiveTextCanHoverButLeavesThePressToTheContent() {
+        controls.scene { hits, hover, pressed ->
+            hits += Hit("text", box, "Select", Role.TEXT, run = { fail("passive hit activated") }, passive = true)
+            Scene(surface, palette, 1.0, hits, hover, pressed)
+        }
+        assertFalse(controls.press(box.center))
+        assertTrue(controls.hovering)
+        assertFalse(controls.pressed)
+        controls.release(box.center)
     }
 
     @Test fun capturedDragKeepsItsOriginUntilReleasedOrCancelled() {

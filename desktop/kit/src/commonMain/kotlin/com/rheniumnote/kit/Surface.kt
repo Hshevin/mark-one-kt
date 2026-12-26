@@ -59,6 +59,8 @@ class Surface internal constructor(private val peer: SurfacePeer) {
     private enum class Button { PRIMARY, MIDDLE }
     private var down: Button? = null
     val pressed get() = down != null
+    /** Captured control, or null for a document gesture or an idle pointer. */
+    val pressedId get() = controls.pressedId
     val targets: List<Hit> get() = controls.targets
     /** The requested field may still be waiting for its first frame. */
     var focused: TextField? = null
@@ -113,14 +115,26 @@ class Surface internal constructor(private val peer: SurfacePeer) {
 
     /** Register a field for this frame, in Tab order. Returns the visible part of its box. */
     fun field(scene: Scene, field: TextField, box: Rect, style: FieldStyle): Rect? {
-        val visible = scene.fieldBounds(box) ?: return null
+        val visible = scene.fieldBounds(field, box, focused === field) ?: return null
         fields[field] = Placement(visible, style, density)
         return visible
     }
 
     /** Focus a field. Embedded content can request focus before the next frame declares its box. */
-    fun focus(field: TextField) {
-        if (!open || focused === field) return
+    fun focus(field: TextField) = focus(field, null)
+
+    /** Attach immediately using known view-local bounds, before the next frame registers this field. */
+    fun focus(field: TextField, box: Rect, style: FieldStyle) {
+        val initial = if (box.w > 0 && box.h > 0) Placement(box, style, density) else null
+        focus(field, initial)
+    }
+
+    private fun focus(field: TextField, initial: Placement?) {
+        if (!open) return
+        if (focused === field) {
+            if (initial != null && placed == null) arrange(initial)
+            return
+        }
         refresh()
         if (relayout != null && field !in fields) return
         finishText()
@@ -128,13 +142,13 @@ class Surface internal constructor(private val peer: SurfacePeer) {
         refresh()
         if (relayout != null && field !in fields) return
         focused = field
-        if (field in fields) arrange()
+        if (initial != null || field in fields) arrange(initial)
         invalidate()
     }
 
-    private fun arrange() {
+    private fun arrange(initial: Placement? = null) {
         val owner = focused ?: return
-        val next = fields[owner] ?: return finishText()
+        val next = initial ?: fields[owner] ?: return finishText()
         val old = placed
         if (next == old) return
         placed = next
@@ -236,9 +250,10 @@ class Surface internal constructor(private val peer: SurfacePeer) {
         content.blur()
     }
 
-    /** Deltas are already in logical units, including any platform-specific wheel step. */
-    fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean = false) {
-        if (open) content.wheel(at, dx, dy, zoom)
+    /** Smooth deltas are logical units. Discrete wheel events use the same step on every platform. */
+    fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean = false, steps: Boolean = false) {
+        val unit = if (steps) 36.0 else 1.0
+        if (open) content.wheel(at, dx * unit, dy * unit, zoom)
     }
 
     fun key(event: Key, composing: Boolean = false): Boolean {
@@ -249,8 +264,8 @@ class Surface internal constructor(private val peer: SurfacePeer) {
         }
         val field = focused
         if (event.name == "tab" && !event.command && !event.alt && (field != null || relayout != null)) {
-            // While a new editor awaits its first frame, Tab would traverse the previous frame's fields.
-            if (field != null && placed == null) return true
+            // An embedded editor may already have focus before its first frame replaces the old Tab order.
+            if (field != null && relayout == null && field !in fields) return placed == null || !field.multiline
             refresh()
             if (fields.size == 1 && field != null && field in fields) return !field.multiline
             if (fields.isEmpty() && field != null && relayout != null) {

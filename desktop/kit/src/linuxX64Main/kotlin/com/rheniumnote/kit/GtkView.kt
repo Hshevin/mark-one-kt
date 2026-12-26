@@ -3,7 +3,6 @@
 package com.rheniumnote.kit
 
 import com.rheniumnote.core.geometry.Pt
-import com.rheniumnote.core.geometry.Rect
 import com.rheniumnote.kit.system.*
 import kotlinx.cinterop.*
 
@@ -41,26 +40,10 @@ class GtkView(
     val widget get() = checkNotNull(kit_gtk_widget(checkNotNull(handle)))
     val composing get() = handle?.let { kit_gtk_composing(it) != 0 } == true
 
-    val surface = Surface(object : SurfacePeer {
+    val surface = Surface(object : SystemSurface() {
+        override val handle get() = checkNotNull(this@GtkView.handle)
         override fun redraw() = requestFrame()
-
-        override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
-            if (kit_edit(handle, token, field.label, field.text, if (field.multiline) 1 else 0) == 0) return false
-            place(box, style)
-            return true
-        }
-
-        override fun place(box: Rect, style: FieldStyle) = kit_gtk_place(handle, box.x, box.y, box.w, box.h,
-            style.background.toArgb(), style.foreground.toArgb(), if (style.selectAll) 1 else 0)
-
         override fun showEditor(visible: Boolean) = kit_gtk_show_editor(handle, if (visible) 1 else 0)
-
-        override fun endEdit(): String? {
-            val text = kit_end_edit(handle) ?: return null
-            return try { text.toKString() } finally { kit_dispose(text) }
-        }
-
-        override fun copy(text: String) = kit_copy(handle, text) != 0
     }, content)
 
     private fun pointer(kind: Int, at: Pt, dx: Double, dy: Double, flags: Int) {
@@ -68,20 +51,12 @@ class GtkView(
             KIT_PRESS -> Pointer.PRESS
             KIT_MOVE -> Pointer.MOVE
             KIT_RELEASE -> Pointer.RELEASE
-            KIT_GTK_WHEEL -> Pointer.WHEEL
+            KIT_WHEEL -> Pointer.WHEEL
             KIT_CANCEL -> Pointer.CANCEL
             else -> return
         }
         if (surface.closed || intercept(action, at, dx, dy)) return
-        val middle = flags and KIT_GTK_MIDDLE != 0
-        when (action) {
-            Pointer.PRESS -> surface.press(at, if (flags and KIT_GTK_DOUBLE != 0) 2 else 1,
-                flags and KIT_SHIFT != 0, middle)
-            Pointer.MOVE -> surface.move(at)
-            Pointer.RELEASE -> surface.release(at, middle)
-            Pointer.WHEEL -> surface.wheel(at, dx, dy, flags and KIT_CTRL != 0)
-            Pointer.CANCEL -> surface.cancelPointer()
-        }
+        surface.nativePointer(kind, at, dx, dy, flags)
     }
 
     fun queueDraw() { handle?.let { kit_invalidate(it) } }

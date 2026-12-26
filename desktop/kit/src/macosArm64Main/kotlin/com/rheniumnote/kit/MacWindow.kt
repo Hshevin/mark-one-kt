@@ -49,14 +49,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     val surface = MacView(frame)
     val editor get() = surface.editor
     private var running = false
-    private val peer = object : WindowPeer {
-        private fun style(dark: Boolean) = options.colors(dark).let { FieldStyle(dark, it.paper, it.text) }
-        override fun redraw() = surface.peer.redraw()
-        override fun edit(token: Int, field: TextField, box: Rect, dark: Boolean) =
-            surface.peer.edit(token, field, box, style(dark))
-        override fun place(box: Rect, dark: Boolean) = surface.peer.place(box, style(dark))
-        override fun endEdit() = surface.peer.endEdit()
-        override fun copy(text: String) = surface.peer.copy(text)
+    private val peer = object : WindowPeer, SurfacePeer by surface.peer {
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
         override fun chooseFile(title: String): String? {
             val panel = NSOpenPanel.openPanel()

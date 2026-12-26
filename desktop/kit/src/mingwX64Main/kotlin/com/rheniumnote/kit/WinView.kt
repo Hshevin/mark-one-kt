@@ -111,19 +111,19 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         surface.wheel(at - origin, if (sideways) delta else 0.0, if (sideways) 0.0 else delta, ctrl && !horizontal)
     }
 
+    private fun event(vk: Int, ctrl: Boolean, shift: Boolean, alt: Boolean) =
+        kit_win_key(vk)?.toKString()?.let { Key(it, ctrl, shift, control = ctrl, alt = alt) }
+
     fun key(vk: Int, ctrl: Boolean, shift: Boolean, alt: Boolean): Boolean {
         if (alt || composing) return false
         if (ctrl && vk == 'A'.code && editor != null && GetFocus() == editor) {
             SendMessageW(editor, EM_SETSEL.toUInt(), 0u, -1)
             return true
         }
-        val name = kit_win_key(vk)?.toKString() ?: return false
-        return surface.key(Key(name, ctrl, shift, control = ctrl))
+        return surface.key(event(vk, ctrl, shift, alt) ?: return false)
     }
 
     fun keyUp(vk: Int) {
-        val name = kit_win_key(vk)?.toKString() ?: return
-        val ctrl = GetKeyState(VK_CONTROL) < 0
-        surface.keyUp(Key(name, ctrl, GetKeyState(VK_SHIFT) < 0, ctrl, GetKeyState(VK_MENU) < 0))
+        event(vk, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_MENU) < 0)?.let(surface::keyUp)
     }
 }

@@ -4,7 +4,13 @@ import com.rheniumnote.core.geometry.Pt
 import com.rheniumnote.core.geometry.Rect
 import com.rheniumnote.core.model.Rgba
 
-enum class Role { BUTTON, ITEM, DRAG_HANDLE, TEXT }
+enum class Role { BUTTON, ITEM, DRAG_HANDLE, TEXT, FIELD }
+
+/** Visible, clipped controls. Unlike a hit target, this retains no application callbacks. */
+data class ControlInfo(
+    val id: String, val at: Rect, val name: String, val role: Role,
+    val enabled: Boolean = true, val selected: Boolean = false, val focused: Boolean = false,
+)
 
 open class Hit(
     val id: String, val at: Rect, val name: String, val role: Role, val run: () -> Unit = {},
@@ -21,6 +27,22 @@ open class Scene(
 ) {
     private var origin = Pt.ZERO
     private var limit: Rect? = null
+    private var descriptions: MutableList<ControlInfo>? = null
+
+    /** Collect descriptions during this draw only. Normal frames allocate no description list. */
+    fun describeControls(draw: () -> Unit): List<ControlInfo> {
+        check(descriptions == null)
+        val result = mutableListOf<ControlInfo>()
+        descriptions = result
+        try { draw() } finally { descriptions = null }
+        return result
+    }
+
+    /** A modal layer replaces both the underlying hit targets and their descriptions. */
+    fun clearControls() {
+        targets.clear()
+        descriptions?.clear()
+    }
 
     protected fun absolute(area: Rect) = area.translate(origin.x, origin.y)
 
@@ -31,11 +53,20 @@ open class Scene(
         return outer.intersection(rect)
     }
 
-    protected fun register(target: Hit) { targets.add(target) }
+    protected fun register(target: Hit) {
+        descriptions?.add(ControlInfo(target.id, target.at, target.name, target.role))
+        targets.add(target)
+    }
 
-    internal fun fieldBounds(box: Rect) = visible(box)
-    internal fun fieldHit(field: TextField, at: Rect, action: () -> Unit) =
-        register(Hit(field.id, at, field.label, Role.TEXT, action))
+    internal fun fieldBounds(field: TextField, box: Rect, focused: Boolean): Rect? {
+        val at = visible(box) ?: return null
+        descriptions?.add(ControlInfo(field.id, at, field.label, Role.FIELD, focused = focused))
+        return at
+    }
+
+    internal fun fieldHit(field: TextField, at: Rect, action: () -> Unit) {
+        targets.add(Hit(field.id, at, field.label, Role.FIELD, action))
+    }
 
     /** Clip drawing and hit testing to [at]. Within [draw], its top left becomes the origin. */
     fun inside(at: Rect, draw: () -> Unit) {
@@ -58,8 +89,13 @@ open class Scene(
 
     fun active(id: String) = hover == id && (pressed == null || pressed == id)
 
-    fun hit(id: String, area: Rect, name: String = id, action: () -> Unit) {
-        register(Hit(id, visible(area) ?: return, name, Role.ITEM, action))
+    fun hit(id: String, area: Rect, name: String = id, action: () -> Unit) =
+        item(id, area, name, action = action)
+
+    fun item(id: String, area: Rect, name: String, selected: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+        val at = visible(area) ?: return
+        descriptions?.add(ControlInfo(id, at, name, Role.ITEM, enabled, selected))
+        if (enabled) targets.add(Hit(id, at, name, Role.ITEM, action))
     }
 
     /** [move] receives press, motion and final release in the original local coordinates.
@@ -91,20 +127,22 @@ open class Scene(
     }
 
     fun button(id: String, title: String, at: Rect, on: Boolean = false, enabled: Boolean = true,
-               danger: Boolean = false, name: String = title, action: () -> Unit) {
+               danger: Boolean = false, name: String = title, selected: Boolean = false, action: () -> Unit) {
         if (at.w < 8 || at.h <= 0) return
         when {
-            on && enabled -> rounded(at, colors.strong)
+            (on || selected) && enabled -> rounded(at, colors.strong)
             enabled && active(id) -> rounded(at, if (id == pressed) colors.pressed else colors.hover)
         }
         val ink = when {
             !enabled -> colors.disabled
-            on -> colors.onStrong
+            on || selected -> colors.onStrong
             danger -> colors.danger
             else -> colors.text
         }
         label(title, at, if (title == "＋" || title == "−") 17.0 else 13.0, ink, center = true)
-        if (enabled) register(Hit(id, visible(at) ?: return, name, Role.BUTTON, action))
+        val bounds = visible(at) ?: return
+        descriptions?.add(ControlInfo(id, bounds, name, Role.BUTTON, enabled, selected))
+        if (enabled) targets.add(Hit(id, bounds, name, Role.BUTTON, action))
     }
 
     fun line(x: Double, y: Double, w: Double, h: Double = 1.0) = fill(Rect(x, y, w, h), colors.hairline)

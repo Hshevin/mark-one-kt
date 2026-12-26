@@ -150,6 +150,42 @@ class SurfaceTest {
             "show", "move 13.0 true", "detach"), events)
     }
 
+    @Test fun knownBoundsAttachTheNextEditorBeforeAnyNewFrameOrTab() {
+        val title = TextField("title", "Title")
+        val body = TextField("body", "Body", multiline = true) { events += it }
+        frame { surface.field(this, title, area, style) }
+        surface.focus(title)
+        val first = token
+        surface.focus(body, button, style)
+        assertSame(body, surface.editing)
+        assertFalse(surface.key(Key("v", command = true)))
+        surface.changed(first, "stale")
+        text = "第一笔"
+        surface.changed(token, text)
+        for (reverse in listOf(false, true)) {
+            assertFalse(surface.key(Key("tab", shift = reverse)))
+            assertSame(body, surface.editing)
+        }
+        assertEquals(1, frames)
+        frame { surface.field(this, body, button, style) }
+        frame { surface.field(this, body, button.translate(10.0, 0.0), style) }
+        assertEquals(text, body.text)
+        surface.finishText()
+        assertEquals(listOf("focus title true", "detach", "focus body true", "第一笔", "move 18.0 false", "detach"), events)
+    }
+
+    @Test fun initialBoundsCanArriveAfterARequestWithoutFinishingTheField() {
+        val title = TextField("title", "Title", onEnd = { fail("pending edit ended") })
+        surface.focus(title, area.copy(w = 0.0), style)
+        assertSame(title, surface.focused)
+        assertNull(surface.editing)
+        surface.focus(title, area, style)
+        assertSame(title, surface.editing)
+        assertTrue(surface.key(Key("tab")))
+        frame { surface.field(this, title, area, style) }
+        assertEquals(listOf("focus title true"), events)
+    }
+
     @Test fun passiveHitAndEmptySpaceUsePairedContentEvents() {
         surface.frame(2.0) { hits, _, _ -> hits += Hit("selection", area, "Text", Role.TEXT, passive = true) }
         surface.press(area.center, 2, shift = true)

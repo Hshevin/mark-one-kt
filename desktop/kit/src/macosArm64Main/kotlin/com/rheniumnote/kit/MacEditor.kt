@@ -26,7 +26,7 @@ internal class MacEditor(
         setAccessibilityLabel(field.label)
     }
     val scroll = NSScrollView(box.native()).also {
-        it.drawsBackground = false
+        it.drawsBackground = true
         it.hasVerticalScroller = field.multiline
         it.autohidesScrollers = true
         it.documentView = view
@@ -42,6 +42,7 @@ internal class MacEditor(
 
     fun place(box: Rect, style: FieldStyle) {
         scroll.setFrame(box.native())
+        scroll.backgroundColor = style.background.native()
         view.appearance = NSAppearance.appearanceNamed(if (style.dark) NSAppearanceNameDarkAqua else NSAppearanceNameAqua)
         val ink = style.foreground.native()
         view.textColor = ink

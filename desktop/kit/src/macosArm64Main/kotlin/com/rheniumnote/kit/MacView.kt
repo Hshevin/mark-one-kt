@@ -17,6 +17,9 @@ internal fun NSEvent.key(): Key? {
         51, 117 -> "delete"
         122 -> "f1"
         120 -> "f2"
+        99 -> "f3"
+        101 -> "f9"
+        103 -> "f11"
         36, 76 -> "enter"
         48 -> "tab"
         53 -> "escape"
@@ -28,7 +31,11 @@ internal fun NSEvent.key(): Key? {
         119 -> "end"
         116 -> "pageUp"
         121 -> "pageDown"
-        else -> charactersIgnoringModifiers?.lowercase() ?: return null
+        else -> when (val text = charactersIgnoringModifiers?.lowercase()) {
+            null -> return null
+            "=" -> "+"
+            else -> text
+        }
     }
     fun held(bit: ULong) = modifierFlags and bit != 0uL
     return Key(name, held(NSEventModifierFlagCommand), held(NSEventModifierFlagShift),
@@ -151,13 +158,16 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     override fun mouseMoved(event: NSEvent) { host?.move(point(event)) }
     override fun mouseExited(event: NSEvent) { if (host?.pressed == false) host?.move(Pt(-1.0, -1.0)) }
     override fun mouseUp(event: NSEvent) { host?.release(point(event)) }
-    override fun otherMouseDown(event: NSEvent) { if (event.buttonNumber == 2L) host?.press(point(event), middle = true) }
+    override fun otherMouseDown(event: NSEvent) {
+        if (event.buttonNumber == 2L) host?.press(point(event),
+            shift = event.modifierFlags and NSEventModifierFlagShift != 0uL, middle = true)
+    }
     override fun otherMouseDragged(event: NSEvent) { if (event.buttonNumber == 2L) mouseDragged(event) }
     override fun otherMouseUp(event: NSEvent) { if (event.buttonNumber == 2L) host?.release(point(event), middle = true) }
     override fun scrollWheel(event: NSEvent) {
-        val scale = if (event.hasPreciseScrollingDeltas) 1.0 else 36.0
-        host?.wheel(point(event), -scale * event.scrollingDeltaX, -scale * event.scrollingDeltaY,
-            event.modifierFlags and (NSEventModifierFlagControl or NSEventModifierFlagCommand) != 0uL)
+        host?.wheel(point(event), -event.scrollingDeltaX, -event.scrollingDeltaY,
+            zoom = event.modifierFlags and (NSEventModifierFlagControl or NSEventModifierFlagCommand) != 0uL,
+            steps = !event.hasPreciseScrollingDeltas)
     }
     override fun magnifyWithEvent(event: NSEvent) { host?.wheel(point(event), 0.0, -250 * event.magnification, true) }
 

@@ -62,7 +62,8 @@ struct Kit {
     ATOM kind;
     int minWidth, minHeight, clips;
     double scale;
-    bool ended, retry, captured;
+    bool ended, retry;
+    UINT releaseMessage;
     wchar_t locale[LOCALE_NAME_MAX_LENGTH];
     ID2D1Factory *d2d;
     IDWriteFactory *write;
@@ -320,15 +321,15 @@ char *kit_win_end_edit(void *handle) {
     return value;
 }
 
-int kit_edit(void *window, int token, const char *label, const char *value, int multiline) {
+int kit_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all) {
     Kit *k = (Kit *)window;
-    k->editor = (HWND)kit_win_edit(k->window, k->events.owner, k->events.change, token, label, value, multiline, 0);
+    k->editor = (HWND)kit_win_edit(k->window, k->events.owner, k->events.change, token, label, value, multiline, select_all);
     return k->editor != nullptr;
 }
-void kit_place(void *window, double x, double y, double w, double h, int dark) {
+void kit_place(void *window, double x, double y, double w, double h, int background, int foreground) {
     Kit *k = (Kit *)window;
     if (!k->editor) return;
-    kit_win_place(k->editor, x, y, w, h, k->scale, dark ? 0 : 0xffffff, dark ? 0xffffff : 0);
+    kit_win_place(k->editor, x, y, w, h, k->scale, background, foreground);
     if (!(GetWindowLongW(k->editor, GWL_STYLE) & WS_VISIBLE)) kit_win_show(k->editor, 1);
 }
 char *kit_end_edit(void *window) {
@@ -360,11 +361,26 @@ const char *kit_win_key(int vk) {
         case VK_DELETE: case VK_BACK: return "delete";
         case VK_F1: return "f1";
         case VK_F2: return "f2";
+        case VK_F3: return "f3";
+        case VK_F9: return "f9";
+        case VK_F11: return "f11";
         case VK_OEM_5: return "\\";
         case VK_ADD: case VK_OEM_PLUS: return "+";
         case VK_SUBTRACT: case VK_OEM_MINUS: return "-";
         default: return nullptr;
     }
+}
+
+static void releasePointer(Kit *k) {
+    if (!k->releaseMessage) return;
+    // ReleaseCapture sends WM_CAPTURECHANGED synchronously.
+    k->releaseMessage = 0;
+    if (GetCapture() == k->window) ReleaseCapture();
+}
+
+static void cancelPointer(Kit *k) {
+    releasePointer(k);
+    k->events.pointer(k->events.owner, KIT_CANCEL, 0, 0, 0, 0, 0);
 }
 
 static bool key(Kit *k, HWND receiver, int vk, bool up) {
@@ -383,7 +399,9 @@ static bool key(Kit *k, HWND receiver, int vk, bool up) {
     const char *name = kit_win_key(vk);
     if (!name) return false;
     int flags = (ctrl ? KIT_CTRL : 0) | (shift ? KIT_SHIFT : 0) | (alt ? KIT_ALT : 0);
-    return k->events.key(k->events.owner, name, up ? flags | KIT_KEY_UP : flags);
+    bool handled = k->events.key(k->events.owner, name, up ? flags | KIT_KEY_UP : flags);
+    if (handled && !up && vk == VK_ESCAPE) releasePointer(k);
+    return handled;
 }
 
 static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
@@ -395,6 +413,9 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (!k) return DefWindowProcW(window, msg, wp, lp);
     KitEvents &events = k->events;
+    auto pointer = [&](int kind, int flags = 0) {
+        events.pointer(events.owner, kind, GET_X_LPARAM(lp) / k->scale, GET_Y_LPARAM(lp) / k->scale, 0, 0, flags);
+    };
     switch (msg) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
@@ -412,7 +433,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_SIZE: case WM_SETTINGCHANGE: case WM_THEMECHANGED:
-            if (msg == WM_SIZE && wp == SIZE_MINIMIZED) events.pointer(events.owner, KIT_CANCEL, 0, 0);
+            if (msg == WM_SIZE && wp == SIZE_MINIMIZED) cancelPointer(k);
             kit_invalidate(k);
             return 0;
         case WM_DPICHANGED: {
@@ -429,38 +450,42 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLOREDIT:
             if ((HWND)lp == k->editor) return (LRESULT)kit_win_color(k->editor, (HDC)wp);
             break;
-        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: {
+            bool middle = msg == WM_MBUTTONDOWN || msg == WM_MBUTTONDBLCLK;
             SetCapture(window);
-            k->captured = true;
-            events.pointer(events.owner, KIT_PRESS, GET_X_LPARAM(lp) / k->scale, GET_Y_LPARAM(lp) / k->scale);
+            k->releaseMessage = middle ? WM_MBUTTONUP : WM_LBUTTONUP;
+            pointer(KIT_PRESS, (wp & MK_SHIFT ? KIT_SHIFT : 0) | (middle ? KIT_MIDDLE : 0) |
+                               (msg == WM_LBUTTONDBLCLK ? KIT_DOUBLE : 0));
             return 0;
+        }
         case WM_MOUSEMOVE: {
             TRACKMOUSEEVENT tracking = {sizeof(TRACKMOUSEEVENT), TME_LEAVE, window, 0};
             TrackMouseEvent(&tracking);
-            events.pointer(events.owner, KIT_MOVE, GET_X_LPARAM(lp) / k->scale, GET_Y_LPARAM(lp) / k->scale);
+            pointer(KIT_MOVE);
             return 0;
         }
         case WM_MOUSELEAVE:
-            if (GetCapture() != window) events.pointer(events.owner, KIT_MOVE, -1, -1);
+            if (GetCapture() != window) events.pointer(events.owner, KIT_MOVE, -1, -1, 0, 0, 0);
             return 0;
-        case WM_LBUTTONUP:
-            // ReleaseCapture synchronously sends WM_CAPTURECHANGED. End our grab before opening a modal panel.
-            k->captured = false;
-            if (GetCapture() == window) ReleaseCapture();
-            events.pointer(events.owner, KIT_RELEASE, GET_X_LPARAM(lp) / k->scale, GET_Y_LPARAM(lp) / k->scale);
+        case WM_LBUTTONUP: case WM_MBUTTONUP:
+            if (msg != k->releaseMessage) return 0;
+            releasePointer(k);
+            pointer(KIT_RELEASE, msg == WM_MBUTTONUP ? KIT_MIDDLE : 0);
             return 0;
         case WM_CAPTURECHANGED:
-            if (!k->captured) break;
-            k->captured = false;
-            events.pointer(events.owner, KIT_CANCEL, 0, 0);
+            if (k->releaseMessage) cancelPointer(k);
             break;
         case WM_CANCELMODE:
-            k->captured = false;
-            events.pointer(events.owner, KIT_CANCEL, 0, 0);
+            cancelPointer(k);
+            break;
+        case WM_KILLFOCUS:
+            if (k->releaseMessage && (!k->editor || (HWND)wp != k->editor)) cancelPointer(k);
             break;
         case WM_ACTIVATE:
-            if (LOWORD(wp) == WA_INACTIVE) events.blur(events.owner);
-            else if (!HIWORD(wp) && k->editor && IsWindowVisible(k->editor) && !IsIconic(window)) {
+            if (LOWORD(wp) == WA_INACTIVE) {
+                releasePointer(k);
+                events.blur(events.owner);
+            } else if (!HIWORD(wp) && k->editor && IsWindowVisible(k->editor) && !IsIconic(window)) {
                 HWND input = k->editor;
                 LRESULT result = DefWindowProcW(window, msg, wp, lp);
                 if (GetFocus() == window && k->editor == input && IsWindowVisible(input) && !IsIconic(window))
@@ -471,15 +496,22 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: {
             POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(window, &p);
+            bool horizontal = msg == WM_MOUSEHWHEEL;
+            bool zoom = !horizontal && (wp & MK_CONTROL);
+            bool sideways = horizontal || (!zoom && (wp & MK_SHIFT));
             double by = GET_WHEEL_DELTA_WPARAM(wp) / (double)WHEEL_DELTA;
-            events.wheel(events.owner, p.x/k->scale, p.y/k->scale, msg == WM_MOUSEHWHEEL ? by : 0,
-                         msg == WM_MOUSEWHEEL ? -by : 0, 1);
+            if (!horizontal) by = -by;
+            events.pointer(events.owner, KIT_WHEEL, p.x/k->scale, p.y/k->scale,
+                           sideways ? by : 0, sideways ? 0 : by, KIT_STEPS | (zoom ? KIT_CTRL : 0));
             return 0;
         }
         case WM_CLOSE:
+            releasePointer(k);
             if (events.allow(events.owner, wp == KIT_QUIT ? KIT_QUIT : KIT_CLOSE)) DestroyWindow(window);
             return 0;
-        case WM_QUERYENDSESSION: return events.allow(events.owner, KIT_SESSION_END);
+        case WM_QUERYENDSESSION:
+            releasePointer(k);
+            return events.allow(events.owner, KIT_SESSION_END);
         case WM_ENDSESSION: if (wp) DestroyWindow(window); return 0;
         case WM_DESTROY: k->ended = true; return 0;
         case WM_NCDESTROY:
@@ -509,7 +541,7 @@ void *kit_create(const KitEvents *events, const char *id, const char *title, int
     k->minWidth = min_w;
     k->minHeight = min_h;
     WNDCLASSW cls = {};
-    cls.style = CS_HREDRAW | CS_VREDRAW;
+    cls.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     cls.hInstance = GetModuleHandleW(nullptr);
     cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     cls.lpfnWndProc = message;

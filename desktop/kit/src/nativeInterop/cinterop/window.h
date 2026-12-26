@@ -8,19 +8,25 @@ extern "C" {
 #define KIT_MOVE 2
 #define KIT_RELEASE 3
 #define KIT_CANCEL 4
+#define KIT_WHEEL 5
 #define KIT_CTRL 1
 #define KIT_SHIFT 2
 #define KIT_ALT 4
 #define KIT_KEY_UP 8
+#define KIT_MIDDLE 16
+#define KIT_DOUBLE 32
+#define KIT_STEPS 64
 #define KIT_CLOSE 1
 #define KIT_QUIT 2
 #define KIT_SESSION_END 3
 
+// Local position, scroll delta (logical units or KIT_STEPS), and modifiers.
+typedef void (*KitPointer)(void *owner, int kind, double x, double y, double dx, double dy, int flags);
+
 typedef struct {
     void *owner;
     void (*paint)(void *, void *, double, double, double, int);
-    void (*pointer)(void *, int, double, double);
-    void (*wheel)(void *, double, double, double, double, int);
+    KitPointer pointer;
     int (*key)(void *, const char *, int);
     void (*blur)(void *);
     void (*change)(void *, int, const char *);
@@ -33,8 +39,8 @@ void kit_run(void *window);
 void kit_destroy(void *window);
 void kit_close(void *window);
 void kit_invalidate(void *window);
-int kit_edit(void *window, int token, const char *label, const char *value, int multiline);
-void kit_place(void *window, double x, double y, double w, double h, int dark);
+int kit_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all);
+void kit_place(void *window, double x, double y, double w, double h, int background, int foreground);
 char *kit_end_edit(void *window);
 int kit_copy(void *window, const char *value);
 char *kit_paste(void *window);

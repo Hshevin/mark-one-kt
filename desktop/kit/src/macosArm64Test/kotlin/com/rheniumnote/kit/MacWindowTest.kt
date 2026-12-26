@@ -84,7 +84,7 @@ class MacWindowTest {
             host.owner.finishText()
             current = next
             host.owner.invalidate()
-            assertTrue(host.owner.key(Key("tab", false, false, false, false), false))
+            assertTrue(host.owner.surface.key(Key("tab", false, false, false, false), false))
             val editor = assertNotNull(host.editor)
             editor.type("X")
             host.drawFields()
@@ -170,7 +170,7 @@ class MacWindowTest {
             old.breakUndoCoalescing()
             val previous = assertNotNull(old.undoManager())
             assertTrue(previous.canUndo)
-            assertTrue(host.owner.key(Key("tab", false, false, false, false), false))
+            assertTrue(host.owner.surface.key(Key("tab", false, false, false, false), false))
             val editor = assertNotNull(host.editor)
             val active = assertNotNull(editor.undoManager())
             assertFalse(active.canUndo, "the new editor inherited changes from the old one")
@@ -256,8 +256,8 @@ class MacWindowTest {
                 window.displayIfNeeded()
             }
             assertTrue(frames > 0, "missing first paint")
-            host.owner.press(box.center)
-            host.owner.release(box.center)
+            host.owner.surface.press(box.center)
+            host.owner.surface.release(box.center)
             val editor = assertNotNull(host.editor)
             window.displayIfNeeded()
             assertEquals(editor, host.editor)

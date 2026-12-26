@@ -43,10 +43,6 @@ interface WindowContent : SurfaceContent {
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
 internal interface WindowPeer : SurfacePeer {
-    fun edit(token: Int, field: TextField, box: Rect, dark: Boolean): Boolean
-    fun place(box: Rect, dark: Boolean)
-    override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = edit(token, field, box, style.dark)
-    override fun place(box: Rect, style: FieldStyle) = place(box, style.dark)
     fun paste(): String?
     fun chooseFile(title: String): String?
     fun confirm(message: String, accept: String, cancel: String): Boolean
@@ -148,9 +144,10 @@ class Window internal constructor(
     }
 
     /** Register the field for this frame. Registration order also defines Tab navigation. */
-    fun field(scene: Scene, field: TextField, box: Rect) {
-        val style = FieldStyle(dark, scene.colors.paper, scene.colors.text)
+    fun field(scene: Scene, field: TextField, box: Rect,
+              style: FieldStyle = FieldStyle(dark, scene.colors.paper, scene.colors.text)) {
         val visible = surface.field(scene, field, box, style) ?: return
+        scene.fill(box, style.background)
         if (field === surface.editing) return
         scene.inside(box) {
             if (field.text.isEmpty()) {
@@ -159,7 +156,7 @@ class Window internal constructor(
                 val line = minOf(24.0, box.h)
                 val rows = if (field.multiline) (box.h / line).toInt().coerceAtLeast(1) else 1
                 field.text.lineSequence().take(rows).forEachIndexed { i, value ->
-                    scene.label(value, Rect(4.0, line * i, box.w - 8, line), 14.0)
+                    scene.label(value, Rect(4.0, line * i, box.w - 8, line), 14.0, style.foreground)
                 }
             }
         }
@@ -167,17 +164,8 @@ class Window internal constructor(
     }
 
     fun focus(field: TextField) { if (open) surface.focus(field) }
-    internal fun changed(token: Int, text: String) = surface.changed(token, text)
     fun finishText() = surface.finishText()
-    internal fun press(at: Pt) = surface.press(at)
-    internal fun move(at: Pt) = surface.move(at)
-    internal fun release(at: Pt) = surface.release(at)
     fun cancelPointer() = surface.cancelPointer()
-    internal fun scroll(at: Pt, delta: Pt, steps: Boolean) {
-        val by = if (steps) delta * 36.0 else delta
-        surface.wheel(at, by.x, by.y)
-    }
-    internal fun key(event: Key, composing: Boolean) = surface.key(event, composing)
 
     internal fun mayClose(reason: CloseReason): Boolean {
         when (state) {

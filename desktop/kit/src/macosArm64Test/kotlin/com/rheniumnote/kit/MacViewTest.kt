@@ -111,6 +111,18 @@ class MacViewTest {
         }
     }
 
+    @Test fun functionAndZoomKeysUsePortableNames() {
+        embedded { window, _, _ ->
+            fun read(code: Int, text: String) = assertNotNull(NSEvent.keyEventWithType(NSEventTypeKeyDown,
+                NSMakePoint(0.0, 0.0), 0u, NSProcessInfo.processInfo.systemUptime, window.windowNumber,
+                null, text, text, false, code.toUShort())).key()?.name
+            assertEquals("f3", read(99, "\uf706"))
+            assertEquals("f9", read(101, "\uf70c"))
+            assertEquals("f11", read(103, "\uf70e"))
+            assertEquals("+", read(24, "="))
+        }
+    }
+
     @Test fun systemTabsEndEditingEvenWhenNeitherWindowIsKey() {
         val ended = mutableListOf<String>()
         embedded { window, view, surface ->

@@ -2,12 +2,117 @@
 
 package com.rheniumnote.kit
 
+import com.rheniumnote.core.geometry.Pt
 import com.rheniumnote.core.geometry.Rect
+import com.rheniumnote.core.model.Rgba
 import com.rheniumnote.kit.system.kit_run
+import kotlinx.cinterop.*
 import platform.windows.*
 import kotlin.test.*
 
 class WinWindowTest {
+    @Test fun nativePointerKeepsModifiersButtonOwnershipCaptureAndWheelDirection() {
+        val calls = mutableListOf<Any>()
+        var scale = 0.0
+        val settings = WindowOptions("org.example.pointer.${GetCurrentProcessId()}", "Pointer", colors = { palette })
+        withSystemWindow(settings, {
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) { scale = scene.density }
+                override fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean, hit: Hit?) {
+                    calls.add(listOf(at, clicks, shift, middle))
+                }
+                override fun drag(at: Pt) { calls.add(at) }
+                override fun release(at: Pt) { calls.add("released") }
+                override fun cancel() { calls.add("cancelled") }
+                override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) { calls.add(listOf(at, dx, dy, zoom)) }
+            }
+        }) { window, _ ->
+            val hwnd = assertNotNull(FindWindowW(settings.id, settings.title))
+            assertNotEquals(0, GetClassLongW(hwnd, GCL_STYLE).toInt() and CS_DBLCLKS)
+            SendMessageW(hwnd, WM_PAINT.toUInt(), 0uL, 0)
+            assertTrue(scale > 0.0)
+            val point = Pt(48.0 / scale, 72.0 / scale)
+            fun pack(x: Int, y: Int) = (y.toLong() shl 16) or (x.toLong() and 0xffff)
+            fun send(kind: Int, flags: Int = 0) = SendMessageW(hwnd, kind.toUInt(), flags.toULong(), pack(48, 72))
+            send(WM_LBUTTONDBLCLK, MK_SHIFT)
+            send(WM_LBUTTONUP)
+            send(WM_MBUTTONDOWN)
+            send(WM_LBUTTONUP)
+            assertEquals(hwnd, GetCapture())
+            assertTrue(window.surface.pressed)
+            send(WM_MOUSEMOVE)
+            send(WM_MBUTTONUP)
+            assertNotEquals(hwnd, GetCapture())
+            assertEquals(listOf(listOf(point, 2, true, false), "released",
+                listOf(point, 1, false, true), point, "released"), calls)
+
+            fun interrupted(cancel: () -> Unit) {
+                calls.clear()
+                send(WM_LBUTTONDOWN)
+                cancel()
+                assertNotEquals(hwnd, GetCapture())
+                assertFalse(window.surface.pressed)
+                send(WM_LBUTTONUP)
+                assertEquals(listOf(listOf(point, 1, false, false), "cancelled"), calls)
+            }
+            interrupted { ReleaseCapture() }
+            interrupted { send(WM_CANCELMODE) }
+            interrupted { send(WM_ACTIVATE, WA_INACTIVE) }
+            interrupted { send(WM_SIZE, SIZE_MINIMIZED) }
+
+            calls.clear()
+            val screen = memScoped {
+                val p = alloc<POINT> { x = 48; y = 72 }
+                assertNotEquals(0, ClientToScreen(hwnd, p.ptr))
+                pack(p.x, p.y)
+            }
+            fun wheel(flags: Int, by: Int, message: Int = WM_MOUSEWHEEL) {
+                val w = (by.toUShort().toULong() shl 16) or flags.toULong()
+                SendMessageW(hwnd, message.toUInt(), w, screen)
+            }
+            wheel(0, -120)
+            wheel(MK_SHIFT, 120)
+            wheel(MK_CONTROL or MK_SHIFT, 60)
+            wheel(MK_CONTROL, 120, WM_MOUSEHWHEEL)
+            assertEquals(listOf<Any>(listOf(point, 0.0, 36.0, false), listOf(point, -36.0, 0.0, false),
+                listOf(point, 0.0, -18.0, true), listOf(point, 36.0, 0.0, false)), calls)
+        }
+    }
+
+    @Test fun openingSelectsOnceAndUsesFieldColorsOnEachPlacement() {
+        val settings = WindowOptions("org.example.colors.${GetCurrentProcessId()}", "Colors", colors = { palette })
+        val field = TextField("title", "Title", "Alpha")
+        var style = FieldStyle(false, Rgba(18, 52, 86), Rgba(101, 42, 13), selectAll = true)
+        withSystemWindow(settings, { win ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    win.field(scene, field, Rect(24.0, 10.0, 220.0, 36.0), style)
+                }
+            }
+        }) { win, _ ->
+            val hwnd = assertNotNull(FindWindowW(settings.id, settings.title))
+            fun draw() { SendMessageW(hwnd, WM_PAINT.toUInt(), 0uL, 0) }
+            draw()
+            win.focus(field)
+            val input = assertNotNull(FindWindowExW(hwnd, null, "EDIT", null))
+            fun colors(background: UInt, foreground: UInt) {
+                val dc = assertNotNull(GetDC(input))
+                try {
+                    SendMessageW(hwnd, WM_CTLCOLOREDIT.toUInt(), dc.toLong().toULong(), input.toLong())
+                    assertEquals(background, GetBkColor(dc))
+                    assertEquals(foreground, GetTextColor(dc))
+                } finally { ReleaseDC(input, dc) }
+            }
+            assertEquals(5L shl 16, SendMessageW(input, EM_GETSEL.toUInt(), 0uL, 0))
+            colors(0x563412u, 0x0d2a65u)
+            SendMessageW(input, EM_SETSEL.toUInt(), 1uL, 3)
+            style = style.copy(background = style.foreground, foreground = style.background)
+            draw()
+            colors(0x0d2a65u, 0x563412u)
+            assertEquals((3L shl 16) or 1, SendMessageW(input, EM_GETSEL.toUInt(), 0uL, 0))
+        }
+    }
+
     @Test fun windowDeliversReleasesAndFocusLossThroughTheNativeLoop() {
         val calls = mutableListOf<String>()
         val id = "org.example.keys.${GetCurrentProcessId()}"
@@ -62,8 +167,8 @@ class WinWindowTest {
                 fun editor() = FindWindowExW(hwnd, null, "EDIT", null)
                 draw()
                 assertTrue(frames > 0)
-                win.press(box.center)
-                win.release(box.center)
+                win.surface.press(box.center)
+                win.surface.release(box.center)
                 val input = assertNotNull(editor())
                 draw()
                 assertEquals(input, editor())

@@ -134,7 +134,7 @@ private class Notes(private val window: Window) : WindowContent {
                 val title = note.title.text.ifBlank { "新便笺" }
                 label(title, Rect(12.0, y + 5, row.w - 22, 23.0), 14.0, strong = true)
                 label(note.body.text.ifBlank { "空白" }, Rect(12.0, y + 28, row.w - 22, 21.0), 12.0, c.secondary)
-                hit(note.key, row, title) { select(note) }
+                item(note.key, row, title, selected = note === current) { select(note) }
             }
             if (maximum > 0) {
                 val thumb = rail.h * rail.h / (items.size * ROW)
