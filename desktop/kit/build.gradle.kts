@@ -18,7 +18,11 @@ fun gtkIncludes(): List<String> {
 }
 
 kotlin {
-    macosArm64()
+    val macView = macosArm64().compilations["main"].cinterops.create("macView") {
+        definitionFile.set(bindings.resolve("macView.def"))
+        includeDirs(bindings)
+    }
+    tasks.named(macView.interopProcessingTaskName) { inputs.file(bindings.resolve("macView.h")) }
     for ((target, source) in listOf(mingwX64() to "win32.cpp", linuxX64() to "gtk.c")) {
         val flags = if (source == "gtk.c") listOf("-xc", "-std=gnu11", "-fPIC", "-Werror=implicit-function-declaration") + gtkIncludes()
                     else listOf("-fno-exceptions", "-fno-rtti")
@@ -34,6 +38,7 @@ kotlin {
         }
         tasks.named(bridge.interopProcessingTaskName) {
             inputs.files(bindings.resolve("window.h"), bindings.resolve(source))
+            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkView.h" else "winView.h"))
             if (source == "gtk.c") inputs.file(bindings.resolve("gtkTheme.h"))
         }
     }

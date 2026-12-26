@@ -1,0 +1,129 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package com.rheniumnote.kit
+
+import com.rheniumnote.core.geometry.Pt
+import com.rheniumnote.core.geometry.Rect
+import com.rheniumnote.kit.system.*
+import kotlinx.cinterop.*
+import platform.windows.*
+
+/**
+ * One embedded region in a Win32 window. The shell owns the message loop, mouse capture
+ * and render target. Coordinates passed to this view are in logical client units.
+ * Close [surface] before destroying the parent HWND.
+ */
+class WinView(private var window: HWND, content: SurfaceContent, private val redraw: () -> Unit) {
+    private var origin = Pt.ZERO
+    private var density = 1.0
+    private var cover: Rect? = null
+    private var callback: StableRef<Surface>? = null
+    var editor: HWND? = null
+        private set
+    val composing get() = kit_win_composing(editor) != 0
+
+    private val peer = object : SurfacePeer {
+        override fun redraw() = this@WinView.redraw()
+        override fun copy(text: String) = kit_win_copy(window, text) != 0
+
+        override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
+            val ref = StableRef.create(surface)
+            val handle = kit_win_edit(window, ref.asCPointer(), staticCFunction { target, id, value ->
+                target!!.asStableRef<Surface>().get().changed(id, value!!.toKString())
+            }, token, field.label, field.text, if (field.multiline) 1 else 0, if (style.selectAll) 1 else 0)
+            if (handle == null) {
+                ref.dispose()
+                return false
+            }
+            callback = ref
+            editor = handle.reinterpret()
+            place(box, style)
+            if (cover?.intersects(box) != true) showEditor(true)
+            return true
+        }
+
+        override fun place(box: Rect, style: FieldStyle) {
+            kit_win_place(editor, box.x + origin.x, box.y + origin.y, box.w, box.h, density,
+                style.background.toArgb(), style.foreground.toArgb())
+        }
+
+        override fun showEditor(visible: Boolean) {
+            editor?.let { kit_win_show(it, if (visible) 1 else 0) }
+        }
+
+        override fun endEdit(): String? {
+            val handle = editor ?: return null
+            val ref = callback
+            editor = null
+            callback = null
+            try {
+                val text = kit_win_end_edit(handle) ?: return null
+                try { return text.toKString() } finally { kit_dispose(text) }
+            } finally { ref?.dispose() }
+        }
+    }
+    val surface: Surface = Surface(peer, content)
+
+    /** A tab can migrate after its old shell has ended editing and cancelled input. */
+    fun attach(parent: HWND) {
+        check(!surface.pressed && surface.focused == null)
+        window = parent
+    }
+
+    /** Borrow the current frame, including its DPI transform. Never open a second drawing session. */
+    fun paint(canvas: Canvas, area: Rect, scale: Double, overlay: Rect?, draw: () -> Unit) {
+        if (surface.closed || area.w <= 0 || area.h <= 0) return
+        val moved = origin.x != area.x || origin.y != area.y
+        if (moved) origin = area.topLeft
+        density = scale
+        cover = overlay?.translate(-origin.x, -origin.y)
+        surface.cover(cover)
+        if (moved) surface.reposition()
+        canvas.save()
+        try {
+            canvas.clip(area)
+            canvas.translate(area.x, area.y)
+            draw()
+        } finally { canvas.restore() }
+    }
+
+    /** Only handle messages sent by this view's EDIT. Other controls remain with the shell. */
+    fun message(message: Int, w: WPARAM, l: LPARAM): LRESULT? {
+        val handle = editor ?: return null
+        if (l != handle.toLong()) return null
+        return when (message) {
+            WM_COMMAND -> {
+                if ((w shr 16).toInt() == EN_CHANGE) kit_win_changed(handle)
+                0L
+            }
+            WM_CTLCOLOREDIT -> kit_win_color(handle, w.toLong().toCPointer<CPointed>()).toLong()
+            else -> null
+        }
+    }
+
+    fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean) =
+        surface.press(at - origin, clicks, shift, middle)
+    fun move(at: Pt) = surface.move(at - origin)
+    fun release(at: Pt, middle: Boolean) = surface.release(at - origin, middle)
+    fun wheel(at: Pt, steps: Double, ctrl: Boolean, shift: Boolean, horizontal: Boolean) {
+        val delta = steps * if (horizontal) 72.0 else if (ctrl) -36.0 else -72.0
+        val sideways = horizontal || (shift && !ctrl)
+        surface.wheel(at - origin, if (sideways) delta else 0.0, if (sideways) 0.0 else delta, ctrl && !horizontal)
+    }
+
+    fun key(vk: Int, ctrl: Boolean, shift: Boolean, alt: Boolean): Boolean {
+        if (alt || composing) return false
+        if (ctrl && vk == 'A'.code && editor != null && GetFocus() == editor) {
+            SendMessageW(editor, EM_SETSEL.toUInt(), 0u, -1)
+            return true
+        }
+        val name = kit_win_key(vk)?.toKString() ?: return false
+        return surface.key(Key(name, ctrl, shift))
+    }
+
+    fun keyUp(vk: Int) {
+        val name = kit_win_key(vk)?.toKString() ?: return
+        surface.keyUp(Key(name, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0,
+            alt = GetKeyState(VK_MENU) < 0))
+    }
+}

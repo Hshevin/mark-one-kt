@@ -30,7 +30,7 @@ class MacWindowTest {
         } finally { window.close() }
     }
 
-    private fun MacWindow.drawFields() = owner.paint(Surface(), Rect(0.0, 0.0, 800.0, 360.0), 1.0, false)
+    private fun MacWindow.drawFields() = owner.paint(TestCanvas(), Rect(0.0, 0.0, 800.0, 360.0), 1.0, false)
     private fun NSTextView.type(text: String) {
         insertText(text, NSMakeRange(NSNotFound.toULong(), 0u))
         didChangeText()
@@ -165,7 +165,7 @@ class MacWindowTest {
         host.native.ignoresMouseEvents = true
         host.native.animationBehavior = NSWindowAnimationBehaviorNone
         host.native.orderFront(null)
-        host.owner.paint(Surface(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        host.owner.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
         host.owner.focus(field)
         assertNotNull(host.editor)
         host.native.close()

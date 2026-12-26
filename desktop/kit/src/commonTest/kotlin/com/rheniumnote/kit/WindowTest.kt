@@ -64,7 +64,7 @@ class WindowTest {
         }
     }
 
-    private fun paint(scale: Double = 1.0) = win.paint(Surface(), Rect(0.0, 0.0, 500.0, 400.0), scale, false)
+    private fun paint(scale: Double = 1.0) = win.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 400.0), scale, false)
     private fun key(name: String, composing: Boolean = false, cmd: Boolean = false) =
         win.key(Key(name, cmd, false, cmd, false), composing)
 
@@ -112,7 +112,7 @@ class WindowTest {
                 }
             }
         }
-        host.paint(Surface(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
         current = body
         host.invalidate()
         host.press(at.center)
@@ -141,7 +141,7 @@ class WindowTest {
                 }
             }
         }
-        fun draw() = host.paint(Surface(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        fun draw() = host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
         draw()
         rows = listOf("new") + rows
         host.invalidate()
@@ -223,7 +223,7 @@ class WindowTest {
         win.focus(title)
         native = "完成输入"
         duringConfirmation = {
-            val output = Surface()
+            val output = TestCanvas()
             win.paint(output, Rect(0.0, 0.0, 500.0, 400.0), 1.0, false)
             assertEquals(listOf("完成输入", "Body"), output.labels)
             win.press(at.center)
@@ -269,7 +269,7 @@ class WindowTest {
             }
         }
         val escape = Key("escape", false, false, false, false)
-        host.paint(Surface(), Rect(0.0, 0.0, 500.0, 380.0), 1.0, false)
+        host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 380.0), 1.0, false)
         host.press(at.center)
         host.move(Pt.ZERO)
         assertTrue(host.key(escape, false))

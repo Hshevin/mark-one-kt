@@ -11,6 +11,7 @@
 #include <math.h>
 #include <wchar.h>
 #include "window.h"
+#include "winView.h"
 
 template<class T> static void release(T *&ptr) {
     if (ptr) ptr->Release();
@@ -59,11 +60,10 @@ struct Kit {
     KitEvents events;
     HWND window, editor;
     ATOM kind;
-    int minWidth, minHeight, token, clips;
+    int minWidth, minHeight, clips;
     double scale;
-    bool composing, night, ended, retry, captured;
+    bool ended, retry, captured;
     wchar_t locale[LOCALE_NAME_MAX_LENGTH];
-    HFONT font;
     ID2D1Factory *d2d;
     IDWriteFactory *write;
     ID2D1HwndRenderTarget *target;
@@ -191,83 +191,182 @@ static char *contents(HWND editor) {
     free(text);
     return result;
 }
-static void changed(Kit *k) {
-    if (!k->editor || k->composing) return;
-    char *text = contents(k->editor);
-    if (text) k->events.change(k->events.owner, k->token, text);
+// Both a standalone window and an embedded content area use the same native editor.
+// Its state belongs to the EDIT, not the parent. Never keep a second HWND or drawing target.
+struct Edit {
+    void *owner;
+    KitWinChange change;
+    int token;
+    bool composing;
+    HFONT font;
+    double scale;
+    COLORREF background, foreground;
+};
+
+static const wchar_t editKey[] = L"Kit.WinEdit";
+static Edit *editor(void *handle) {
+    return handle ? (Edit *)GetPropW((HWND)handle, editKey) : nullptr;
+}
+int kit_win_composing(void *handle) {
+    Edit *edit = editor(handle);
+    return edit && edit->composing;
+}
+void kit_win_changed(void *handle) {
+    Edit *edit = editor(handle);
+    if (!edit || !edit->change || edit->composing) return;
+    char *text = contents((HWND)handle);
+    if (text) edit->change(edit->owner, edit->token, text);
     free(text);
 }
 static LRESULT CALLBACK editMessage(HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
-    Kit *k = (Kit *)ref;
-    if (message == WM_IME_STARTCOMPOSITION) k->composing = true;
-    if (message == WM_NCDESTROY) RemoveWindowSubclass(window, editMessage, id);
+    Edit *edit = (Edit *)ref;
+    if (message == WM_IME_STARTCOMPOSITION) edit->composing = true;
+    if (message == WM_NCDESTROY) {
+        RemovePropW(window, editKey);
+        RemoveWindowSubclass(window, editMessage, id);
+    }
     LRESULT result = DefSubclassProc(window, message, wp, lp);
-    if (message == WM_IME_ENDCOMPOSITION && k->editor == window) { k->composing = false; changed(k); }
+    if (message == WM_NCDESTROY) {
+        if (edit->font) DeleteObject(edit->font);
+        free(edit);
+    } else if (message == WM_IME_ENDCOMPOSITION && editor(window) == edit) {
+        edit->composing = false;
+        kit_win_changed(window);
+    }
     return result;
 }
 
-static void font(Kit *k) {
-    HFONT old = k->font;
-    k->font = CreateFontW(-(int)round(14 * k->scale), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                          0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    SendMessageW(k->editor, WM_SETFONT, (WPARAM)k->font, TRUE);
-    if (old) DeleteObject(old);
-}
-int kit_edit(void *window, int token, const char *label, const char *value, int multiline) {
-    Kit *k = (Kit *)window;
-    k->token = token;
+void *kit_win_edit(void *parent, void *owner, KitWinChange change, int token, const char *label,
+                   const char *value, int multiline, int select_all) {
     Wide text(value, true);
     DWORD style = WS_CHILD | (multiline ? ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL : ES_AUTOHSCROLL);
-    k->editor = CreateWindowExW(0, L"EDIT", text.text, style, 0, 0, 1, 1, k->window, nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (!k->editor) return 0;
-    if (!SetWindowSubclass(k->editor, editMessage, 1, (DWORD_PTR)k)) {
-        DestroyWindow(k->editor);
-        k->editor = nullptr;
-        return 0;
+    HWND window = CreateWindowExW(0, L"EDIT", text.text, style, 0, 0, 1, 1, (HWND)parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!window) return nullptr;
+    Edit *edit = (Edit *)calloc(1, sizeof(Edit));
+    if (!edit || !SetPropW(window, editKey, edit) || !SetWindowSubclass(window, editMessage, 1, (DWORD_PTR)edit)) {
+        RemovePropW(window, editKey);
+        free(edit);
+        DestroyWindow(window);
+        return nullptr;
     }
-    SendMessageW(k->editor, EM_SETLIMITTEXT, 0, 0);
+    edit->owner = owner;
+    edit->change = change;
+    edit->token = token;
+    SendMessageW(window, EM_SETLIMITTEXT, 0, 0);
     Wide cue(label);
-    SendMessageW(k->editor, EM_SETCUEBANNER, TRUE, (LPARAM)cue.text);
-    font(k);
-    return 1;
+    SendMessageW(window, EM_SETCUEBANNER, TRUE, (LPARAM)cue.text);
+    SendMessageW(window, EM_SETSEL, select_all ? 0 : INT_MAX, select_all ? -1 : INT_MAX);
+    return window;
+}
+
+static COLORREF rgb(int argb) { return RGB(argb >> 16, argb >> 8, argb); }
+void kit_win_place(void *handle, double x, double y, double w, double h, double scale, int background, int foreground) {
+    HWND window = (HWND)handle;
+    Edit *edit = editor(window);
+    if (!edit) return;
+    edit->background = rgb(background);
+    edit->foreground = rgb(foreground);
+    if (edit->scale != scale) {
+        edit->scale = scale;
+        HFONT old = edit->font;
+        edit->font = CreateFontW(-(int)round(14 * scale), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+        SendMessageW(window, WM_SETFONT, (WPARAM)edit->font, TRUE);
+        if (old) DeleteObject(old);
+    }
+    MoveWindow(window, (int)round(x*scale), (int)round(y*scale), (int)round(w*scale), (int)round(h*scale), TRUE);
+    InvalidateRect(window, nullptr, TRUE);
+}
+void kit_win_show(void *handle, int visible) {
+    HWND window = (HWND)handle;
+    if (visible) {
+        ShowWindow(window, SW_SHOWNA);
+        SetFocus(window);
+    } else {
+        if (GetFocus() == window) SetFocus(GetParent(window));
+        ShowWindow(window, SW_HIDE);
+    }
+}
+void *kit_win_color(void *handle, void *context) {
+    Edit *edit = editor(handle);
+    if (!edit) return nullptr;
+    HDC dc = (HDC)context;
+    SetBkColor(dc, edit->background);
+    SetTextColor(dc, edit->foreground);
+    SetDCBrushColor(dc, edit->background);
+    return GetStockObject(DC_BRUSH);
+}
+char *kit_win_end_edit(void *handle) {
+    HWND window = (HWND)handle;
+    Edit *edit = editor(window);
+    if (!edit) return nullptr;
+    // Completion and focus transfer can both synchronously send EN_CHANGE.
+    edit->change = nullptr;
+    if (edit->composing) {
+        HIMC ctx = ImmGetContext(window);
+        if (ctx) {
+            ImmNotifyIME(ctx, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
+            ImmReleaseContext(window, ctx);
+        }
+    }
+    if (GetFocus() == window) SetFocus(GetParent(window));
+    if (editor(window) != edit) return nullptr;
+    char *value = edit->composing ? nullptr : contents(window);
+    DestroyWindow(window);
+    return value;
+}
+
+int kit_edit(void *window, int token, const char *label, const char *value, int multiline) {
+    Kit *k = (Kit *)window;
+    k->editor = (HWND)kit_win_edit(k->window, k->events.owner, k->events.change, token, label, value, multiline, 0);
+    return k->editor != nullptr;
 }
 void kit_place(void *window, double x, double y, double w, double h, int dark) {
     Kit *k = (Kit *)window;
     if (!k->editor) return;
-    k->night = dark != 0;
-    double d = k->scale;
-    MoveWindow(k->editor, (int)round(x*d), (int)round(y*d), (int)round(w*d), (int)round(h*d), TRUE);
-    if (!IsWindowVisible(k->editor)) {
-        ShowWindow(k->editor, SW_SHOWNA);
-        SetFocus(k->editor);
-        SendMessageW(k->editor, EM_SETSEL, INT_MAX, INT_MAX);
-    }
-    InvalidateRect(k->editor, nullptr, TRUE);
+    kit_win_place(k->editor, x, y, w, h, k->scale, dark ? 0 : 0xffffff, dark ? 0xffffff : 0);
+    if (!(GetWindowLongW(k->editor, GWL_STYLE) & WS_VISIBLE)) kit_win_show(k->editor, 1);
 }
 char *kit_end_edit(void *window) {
     Kit *k = (Kit *)window;
-    HWND editor = k->editor;
-    if (!editor) return nullptr;
-    if (k->composing) {
-        HIMC ctx = ImmGetContext(editor);
-        if (ctx) {
-            ImmNotifyIME(ctx, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
-            ImmReleaseContext(editor, ctx);
-        }
-    }
+    HWND handle = k->editor;
     k->editor = nullptr;
-    if (GetFocus() == editor) SetFocus(k->window);
-    char *value = contents(editor);
-    DestroyWindow(editor);
-    if (k->font) { DeleteObject(k->font); k->font = nullptr; }
-    k->composing = false;
-    return value;
+    return kit_win_end_edit(handle);
+}
+
+const char *kit_win_key(int vk) {
+    static const char digits[][2] = {"0","1","2","3","4","5","6","7","8","9"};
+    static const char letters[][2] = {"a","b","c","d","e","f","g","h","i","j","k","l","m",
+                                      "n","o","p","q","r","s","t","u","v","w","x","y","z"};
+    if (vk >= 'A' && vk <= 'Z') return letters[vk - 'A'];
+    if (vk >= '0' && vk <= '9') return digits[vk - '0'];
+    switch (vk) {
+        case VK_RETURN: return "enter";
+        case VK_ESCAPE: return "escape";
+        case VK_TAB: return "tab";
+        case VK_LEFT: return "left";
+        case VK_RIGHT: return "right";
+        case VK_UP: return "up";
+        case VK_DOWN: return "down";
+        case VK_HOME: return "home";
+        case VK_END: return "end";
+        case VK_PRIOR: return "pageUp";
+        case VK_NEXT: return "pageDown";
+        case VK_SPACE: return "space";
+        case VK_DELETE: case VK_BACK: return "delete";
+        case VK_F1: return "f1";
+        case VK_F2: return "f2";
+        case VK_OEM_5: return "\\";
+        case VK_ADD: case VK_OEM_PLUS: return "+";
+        case VK_SUBTRACT: case VK_OEM_MINUS: return "-";
+        default: return nullptr;
+    }
 }
 
 static bool key(Kit *k, HWND receiver, int vk) {
     bool ctrl = GetKeyState(VK_CONTROL) < 0;
     bool alt = GetKeyState(VK_MENU) < 0;
-    if (k->composing || (ctrl && alt)) return false;
+    if (kit_win_composing(k->editor) || (ctrl && alt)) return false;
     bool shift = GetKeyState(VK_SHIFT) < 0;
     if (ctrl && (vk == 'W' || vk == 'Q')) {
         PostMessageW(k->window, WM_CLOSE, vk == 'Q' ? KIT_QUIT : KIT_CLOSE, 0);
@@ -277,27 +376,8 @@ static bool key(Kit *k, HWND receiver, int vk) {
         SendMessageW(receiver, EM_SETSEL, 0, -1);
         return true;
     }
-    const char *name;
-    char ascii[2] = {};
-    switch (vk) {
-        case VK_RETURN: name = "enter"; break;
-        case VK_ESCAPE: name = "escape"; break;
-        case VK_TAB: name = "tab"; break;
-        case VK_LEFT: name = "left"; break;
-        case VK_RIGHT: name = "right"; break;
-        case VK_UP: name = "up"; break;
-        case VK_DOWN: name = "down"; break;
-        case VK_HOME: name = "home"; break;
-        case VK_END: name = "end"; break;
-        case VK_PRIOR: name = "pageUp"; break;
-        case VK_NEXT: name = "pageDown"; break;
-        case VK_SPACE: name = " "; break;
-        default:
-            if (vk >= 'A' && vk <= 'Z') ascii[0] = (char)(vk + ('a' - 'A'));
-            else if (vk >= '0' && vk <= '9') ascii[0] = (char)vk;
-            else return false;
-            name = ascii;
-    }
+    const char *name = vk == VK_SPACE ? " " : kit_win_key(vk);
+    if (!name) return false;
     return k->events.key(k->events.owner, name, (ctrl ? KIT_CTRL : 0) | (shift ? KIT_SHIFT : 0) | (alt ? KIT_ALT : 0));
 }
 
@@ -335,19 +415,14 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             auto next = (RECT *)lp;
             SetWindowPos(window, nullptr, next->left, next->top, next->right - next->left,
                          next->bottom - next->top, SWP_NOZORDER | SWP_NOACTIVATE);
-            if (k->editor) font(k);
             kit_invalidate(k);
             return 0;
         }
         case WM_COMMAND:
-            if ((HWND)lp == k->editor && HIWORD(wp) == EN_CHANGE) changed(k);
+            if ((HWND)lp == k->editor && HIWORD(wp) == EN_CHANGE) kit_win_changed(k->editor);
             break;
         case WM_CTLCOLOREDIT:
-            if ((HWND)lp == k->editor) {
-                SetBkColor((HDC)wp, k->night ? 0 : 0xffffff);
-                SetTextColor((HDC)wp, k->night ? 0xffffff : 0);
-                return (LRESULT)GetStockObject(k->night ? BLACK_BRUSH : WHITE_BRUSH);
-            }
+            if ((HWND)lp == k->editor) return (LRESULT)kit_win_color(k->editor, (HDC)wp);
             break;
         case WM_LBUTTONDOWN:
             SetCapture(window);
@@ -452,7 +527,6 @@ void kit_destroy(void *window) {
     Kit *k = (Kit *)window;
     if (k->window) DestroyWindow(k->window);
     if (k->kind) UnregisterClassW(MAKEINTATOM(k->kind), GetModuleHandleW(nullptr));
-    if (k->font) DeleteObject(k->font);
     discardTarget(k);
     release(k->d2d);
     release(k->write);
@@ -467,7 +541,9 @@ void kit_close(void *window) {
     if (k->window) PostMessageW(k->window, WM_CLOSE, KIT_CLOSE, 0);
 }
 int kit_copy(void *window, const char *value) {
-    Kit *k = (Kit *)window;
+    return kit_win_copy(((Kit *)window)->window, value);
+}
+int kit_win_copy(void *parent, const char *value) {
     Wide text(value, true);
     size_t n = sizeof(wchar_t) * (1 + wcslen(text.text));
     HGLOBAL transfer = GlobalAlloc(GMEM_MOVEABLE, n);
@@ -477,7 +553,7 @@ int kit_copy(void *window, const char *value) {
     memcpy(data, text.text, n);
     GlobalUnlock(transfer);
     BOOL ok = FALSE;
-    if (OpenClipboard(k->window)) {
+    if (OpenClipboard((HWND)parent)) {
         ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, transfer);
         CloseClipboard();
     }

@@ -9,6 +9,8 @@ enum class Role { BUTTON, ITEM, DRAG_HANDLE, TEXT }
 open class Hit(
     val id: String, val at: Rect, val name: String, val role: Role, val run: () -> Unit = {},
     val track: ((Pt) -> Unit)? = null, val cancel: () -> Unit = {},
+    /** Include in hover and hit testing, but leave the gesture to the content. */
+    val passive: Boolean = false,
 )
 
 fun List<Hit>.hitAt(point: Pt): Hit? = lastOrNull { it.at.contains(point) }

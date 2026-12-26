@@ -1,40 +1,69 @@
 #include "window.h"
+#include "gtkView.h"
 #include "gtkTheme.h"
 #include <math.h>
 
 typedef struct {
     KitEvents events;
+    KitGtkPointer hosted;
+    guint32 last_press;
+    double last_x, last_y;
     GtkWidget *window, *overlay, *canvas, *field, *editor;
     GdkRectangle bounds;
     GtkCssProvider *style;
-    int token, composing, running;
+    int token, composing, running, placed, ending, deferred;
+    int background, foreground;
 } Kit;
 
 static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     Kit *w = data;
+    cairo_save(cr);
     w->events.paint(w->events.owner, cr, gtk_widget_get_allocated_width(canvas),
                     gtk_widget_get_allocated_height(canvas), gtk_widget_get_scale_factor(canvas),
-                    kit_system_dark(w->window));
+                    kit_system_dark(gtk_widget_get_toplevel(canvas)));
+    cairo_restore(cr);
     return TRUE;
 }
 
 static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
     Kit *w = data;
-    double x = 0, y = 0;
+    double x = 0, y = 0, dx = 0, dy = 0;
+    GdkModifierType state = 0;
     gdk_event_get_coords(event, &x, &y);
+    gdk_event_get_state(event, &state);
+    int flags = (state & GDK_CONTROL_MASK ? KIT_CTRL : 0) | (state & GDK_SHIFT_MASK ? KIT_SHIFT : 0);
     int kind;
     switch (event->type) {
         case GDK_BUTTON_PRESS:
-        case GDK_BUTTON_RELEASE:
-            if (event->button.button != 1) return FALSE;
-            if (event->type == GDK_BUTTON_PRESS) gtk_widget_grab_focus(canvas);
+        case GDK_BUTTON_RELEASE: {
+            guint button = event->button.button;
+            if (button != 1 && !(button == 2 && w->hosted)) return FALSE;
+            if (button == 2) flags |= KIT_GTK_MIDDLE;
             kind = event->type == GDK_BUTTON_PRESS ? KIT_PRESS : KIT_RELEASE;
+            if (kind == KIT_PRESS) {
+                // Surface may keep the editor until a button's matching release. If that
+                // press is cancelled, subsequent typing must still reach the editor.
+                if (!w->editor || !gtk_widget_is_focus(w->editor)) gtk_widget_grab_focus(canvas);
+                // GTK also sends GDK_2BUTTON_PRESS after this event. Dispatch only one press.
+                if (button == 1 && w->hosted) {
+                    guint ms, distance;
+                    g_object_get(gtk_widget_get_settings(canvas), "gtk-double-click-time", &ms,
+                                 "gtk-double-click-distance", &distance, NULL);
+                    if (w->last_press && event->button.time - w->last_press <= ms &&
+                        fabs(x - w->last_x) <= distance && fabs(y - w->last_y) <= distance) {
+                        flags |= KIT_GTK_DOUBLE;
+                        w->last_press = 0;
+                    } else w->last_press = event->button.time;
+                    w->last_x = x;
+                    w->last_y = y;
+                } else w->last_press = 0;
+            }
             break;
+        }
         case GDK_MOTION_NOTIFY: kind = KIT_MOVE; break;
         case GDK_LEAVE_NOTIFY: kind = KIT_MOVE; break;
         case GDK_GRAB_BROKEN: kind = KIT_CANCEL; break;
         case GDK_SCROLL: {
-            double dx = 0, dy = 0;
             int steps = !gdk_event_get_scroll_deltas(event, &dx, &dy);
             if (steps) {
                 switch (event->scroll.direction) {
@@ -48,12 +77,24 @@ static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
                 dx *= 32;
                 dy *= 32;
             }
-            w->events.wheel(w->events.owner, x, y, dx, dy, steps);
-            return TRUE;
+            if (!w->hosted) {
+                w->events.wheel(w->events.owner, x, y, dx, dy, steps);
+                return TRUE;
+            }
+            if (steps) {
+                double step = flags & KIT_CTRL ? 36 : 72;
+                dx *= step;
+                dy *= step;
+            }
+            if ((flags & KIT_SHIFT) && !(flags & KIT_CTRL) && dx == 0) { dx = dy; dy = 0; }
+            if (dx == 0 && dy == 0) return FALSE;
+            kind = KIT_GTK_WHEEL;
+            break;
         }
         default: return FALSE;
     }
-    w->events.pointer(w->events.owner, kind, x, y);
+    if (w->hosted) w->hosted(w->events.owner, kind, x, y, dx, dy, flags);
+    else w->events.pointer(w->events.owner, kind, x, y);
     return TRUE;
 }
 
@@ -118,6 +159,35 @@ static gboolean position(GtkOverlay *overlay, GtkWidget *child, GdkRectangle *bo
     return TRUE;
 }
 
+static void create_view(Kit *w) {
+    w->overlay = gtk_overlay_new();
+    w->canvas = gtk_drawing_area_new();
+    gtk_widget_set_can_focus(w->canvas, TRUE);
+    gtk_widget_add_events(w->canvas, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
+                          GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
+    gtk_container_add(GTK_CONTAINER(w->overlay), w->canvas);
+    g_signal_connect(w->overlay, "get-child-position", G_CALLBACK(position), w);
+    g_signal_connect(w->canvas, "draw", G_CALLBACK(paint), w);
+    g_signal_connect(w->canvas, "event", G_CALLBACK(pointer), w);
+    w->style = gtk_css_provider_new();
+}
+
+void *kit_gtk_create(void *owner, void (*draw)(void *, void *, double, double, double, int),
+                     KitGtkPointer input, void (*change)(void *, int, const char *)) {
+    Kit *w = g_new0(Kit, 1);
+    w->events.owner = owner;
+    w->events.paint = draw;
+    w->events.change = change;
+    w->hosted = input;
+    create_view(w);
+    g_object_ref_sink(w->overlay);
+    return w;
+}
+
+void *kit_gtk_widget(void *view) { return ((Kit *)view)->overlay; }
+int kit_gtk_composing(void *view) { return ((Kit *)view)->composing; }
+void kit_gtk_focus_canvas(void *view) { gtk_widget_grab_focus(((Kit *)view)->canvas); }
+
 void *kit_create(const KitEvents *events, const char *id, const char *title, int width, int height, int min_w, int min_h) {
     g_set_prgname(id);
     if (!gtk_init_check(NULL, NULL)) return NULL;
@@ -127,21 +197,12 @@ void *kit_create(const KitEvents *events, const char *id, const char *title, int
     gtk_window_set_title(GTK_WINDOW(w->window), title);
     gtk_window_set_default_size(GTK_WINDOW(w->window), width, height);
     gtk_widget_set_size_request(w->window, min_w, min_h);
-    w->overlay = gtk_overlay_new();
+    create_view(w);
     gtk_container_add(GTK_CONTAINER(w->window), w->overlay);
-    w->canvas = gtk_drawing_area_new();
-    gtk_widget_set_can_focus(w->canvas, TRUE);
-    gtk_widget_add_events(w->canvas, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
-                          GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
-    gtk_container_add(GTK_CONTAINER(w->overlay), w->canvas);
-    g_signal_connect(w->overlay, "get-child-position", G_CALLBACK(position), w);
-    g_signal_connect(w->canvas, "draw", G_CALLBACK(paint), w);
-    g_signal_connect(w->canvas, "event", G_CALLBACK(pointer), w);
     g_signal_connect(w->window, "key-press-event", G_CALLBACK(key_press), w);
     g_signal_connect(w->window, "focus-out-event", G_CALLBACK(blur), w);
     g_signal_connect(w->window, "delete-event", G_CALLBACK(closing), w);
     g_signal_connect(w->window, "destroy", G_CALLBACK(destroyed), w);
-    w->style = gtk_css_provider_new();
     return w;
 }
 
@@ -156,14 +217,20 @@ void kit_run(void *window) {
 
 void kit_destroy(void *window) {
     Kit *w = window;
-    if (w->window) gtk_widget_destroy(w->window);
+    if (w->hosted) {
+        if (w->editor) g_free(kit_end_edit(w));
+        // The parent still owns its reference until the notebook removes the page.
+        g_signal_handlers_disconnect_by_data(w->canvas, w);
+        g_signal_handlers_disconnect_by_data(w->overlay, w);
+        g_object_unref(w->overlay);
+    } else if (w->window) gtk_widget_destroy(w->window);
     g_object_unref(w->style);
     g_free(w);
 }
 
 void kit_invalidate(void *window) {
     Kit *w = window;
-    if (w->window) gtk_widget_queue_draw(w->canvas);
+    if (w->window || w->hosted) gtk_widget_queue_draw(w->canvas);
 }
 void kit_close(void *window) {
     Kit *w = window;
@@ -177,18 +244,42 @@ static char *contents(Kit *w) {
     gtk_text_buffer_get_bounds(b, &a, &z);
     return gtk_text_buffer_get_text(b, &a, &z, TRUE);
 }
+static GObject *editor_source(Kit *w) {
+    return GTK_IS_ENTRY(w->editor) ? G_OBJECT(w->editor) :
+        G_OBJECT(gtk_text_view_get_buffer(GTK_TEXT_VIEW(w->editor)));
+}
+
 static void changed(GObject *source, gpointer data) {
     Kit *w = data;
-    if (!w->editor || w->composing) return;
-    if (GTK_IS_ENTRY(w->editor) ? source != G_OBJECT(w->editor) :
-        source != G_OBJECT(gtk_text_view_get_buffer(GTK_TEXT_VIEW(w->editor)))) return;
+    if (!w->editor || w->ending || source != editor_source(w)) return;
+    if (w->composing) {
+        // Some IMs notify the buffer before reporting the end of the preedit.
+        w->deferred = 1;
+        return;
+    }
     char *text = contents(w);
     w->events.change(w->events.owner, w->token, text);
     g_free(text);
 }
+
 static void preedit(GtkWidget *widget, const char *text, gpointer data) {
     Kit *w = data;
-    if (widget == w->editor) w->composing = text && *text;
+    if (widget != w->editor) return;
+    w->composing = text && *text;
+    if (!w->composing && w->deferred) {
+        w->deferred = 0;
+        changed(editor_source(w), w);
+    }
+}
+
+static void detached(GtkWidget *editor, gpointer data) {
+    Kit *w = data;
+    if (editor != w->editor) return;
+    // A clipboard or IM operation may keep the old text buffer alive past the widget.
+    g_signal_handlers_disconnect_by_data(editor_source(w), w);
+    g_signal_handlers_disconnect_by_data(editor, w);
+    w->editor = w->field = NULL;
+    w->composing = w->placed = w->deferred = w->ending = 0;
 }
 
 int kit_edit(void *window, int token, const char *label, const char *value, int multiline) {
@@ -205,44 +296,87 @@ int kit_edit(void *window, int token, const char *label, const char *value, int 
         GtkTextIter last;
         gtk_text_buffer_get_end_iter(b, &last);
         gtk_text_buffer_place_cursor(b, &last);
-        g_signal_connect(b, "changed", G_CALLBACK(changed), w);
     } else {
         w->field = w->editor = gtk_entry_new();
         gtk_entry_set_text(GTK_ENTRY(w->editor), value);
         gtk_entry_set_has_frame(GTK_ENTRY(w->editor), FALSE);
-        g_signal_connect(w->editor, "changed", G_CALLBACK(changed), w);
+        if (w->hosted) {
+            gtk_entry_set_placeholder_text(GTK_ENTRY(w->editor), label);
+            gtk_entry_set_width_chars(GTK_ENTRY(w->editor), 3);
+        }
     }
     atk_object_set_name(gtk_widget_get_accessible(w->editor), label);
+    g_signal_connect_after(editor_source(w), "changed", G_CALLBACK(changed), w);
     g_signal_connect(w->editor, "preedit-changed", G_CALLBACK(preedit), w);
+    g_signal_connect(w->editor, "destroy", G_CALLBACK(detached), w);
     gtk_style_context_add_provider(gtk_widget_get_style_context(w->editor), GTK_STYLE_PROVIDER(w->style),
-                                    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+                                    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + (w->hosted ? 1 : 0));
     gtk_overlay_add_overlay(GTK_OVERLAY(w->overlay), w->field);
     return 1;
 }
 
-void kit_place(void *window, double x, double y, double width, double height, int dark) {
-    Kit *w = window;
+static void focus_editor(Kit *w) {
+    if (GTK_IS_ENTRY(w->editor)) gtk_entry_grab_focus_without_selecting(GTK_ENTRY(w->editor));
+    else gtk_widget_grab_focus(w->editor);
+}
+
+void kit_gtk_place(void *view, double x, double y, double width, double height,
+                   int background, int foreground, int select_all) {
+    Kit *w = view;
     if (!w->editor) return;
-    w->bounds = (GdkRectangle){(int)round(x), (int)round(y), MAX(1, (int)round(width)), MAX(1, (int)round(height))};
-    const char *css = dark ? "*{color:white;caret-color:white;background-color:black;font-size:14px;padding:0 4px;}"
-                           : "*{color:black;caret-color:black;background-color:white;font-size:14px;padding:0 4px;}";
-    gtk_css_provider_load_from_data(w->style, css, -1, NULL);
-    gtk_widget_queue_resize(w->overlay);
-    if (!gtk_widget_get_visible(w->field)) {
-        gtk_widget_show_all(w->field);
-        gtk_widget_grab_focus(w->editor);
-        if (GTK_IS_ENTRY(w->editor)) gtk_editable_set_position(GTK_EDITABLE(w->editor), -1);
+    if (!w->placed || w->foreground != foreground || w->background != background) {
+        w->foreground = foreground;
+        w->background = background;
+        char *css = g_strdup_printf("entry,textview,textview text{color:#%06x;caret-color:#%06x;"
+            "background:#%06x;font-size:14px;padding:0 4px;min-height:0;}",
+            foreground & 0xffffff, foreground & 0xffffff, background & 0xffffff);
+        gtk_css_provider_load_from_data(w->style, css, -1, NULL);
+        g_free(css);
     }
+    GdkRectangle next = {(int)round(x), (int)round(y), MAX(1, (int)round(width)), MAX(1, (int)round(height))};
+    if (!w->placed || !gdk_rectangle_equal(&w->bounds, &next)) {
+        w->bounds = next;
+        gtk_widget_queue_resize(w->overlay);
+    }
+    if (w->placed) return;
+    w->placed = 1;
+    gtk_widget_show_all(w->field);
+    focus_editor(w);
+    if (GTK_IS_ENTRY(w->editor)) {
+        if (select_all) gtk_editable_select_region(GTK_EDITABLE(w->editor), 0, -1);
+        else gtk_editable_set_position(GTK_EDITABLE(w->editor), -1);
+    } else if (select_all) {
+        GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w->editor));
+        GtkTextIter start, end;
+        gtk_text_buffer_get_bounds(buffer, &start, &end);
+        gtk_text_buffer_select_range(buffer, &start, &end);
+    }
+}
+
+void kit_place(void *window, double x, double y, double width, double height, int dark) {
+    kit_gtk_place(window, x, y, width, height, dark ? 0 : 0xffffff, dark ? 0xffffff : 0, 0);
+}
+
+void kit_gtk_show_editor(void *view, int visible) {
+    Kit *w = view;
+    if (!w->editor || !w->placed) return;
+    gtk_widget_set_visible(w->field, visible);
+    if (!gtk_widget_get_mapped(w->canvas)) return;
+    if (visible) focus_editor(w);
+    else gtk_widget_grab_focus(w->canvas);
 }
 
 char *kit_end_edit(void *window) {
     Kit *w = window;
-    if (!w->editor) return NULL;
+    if (!w->editor || w->ending) return NULL;
+    w->ending = 1;
     GtkWidget *field = w->field;
-    gtk_widget_grab_focus(w->canvas);
+    // Let the IM finish before reading the final buffer. Never persist raw preedit text.
+    if (gtk_widget_get_mapped(w->canvas) && gtk_widget_is_focus(w->editor)) gtk_widget_grab_focus(w->canvas);
+    if (GTK_IS_ENTRY(w->editor)) gtk_entry_reset_im_context(GTK_ENTRY(w->editor));
+    else gtk_text_view_reset_im_context(GTK_TEXT_VIEW(w->editor));
     char *result = contents(w);
-    w->editor = w->field = NULL;
-    w->composing = 0;
+    detached(w->editor, w);
     gtk_widget_destroy(field);
     return result;
 }

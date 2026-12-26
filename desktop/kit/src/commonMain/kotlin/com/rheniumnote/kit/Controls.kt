@@ -4,15 +4,19 @@ import com.rheniumnote.core.geometry.Pt
 
 /** One independent pointer capture and hit list per surface. Host callbacks run on the UI thread. */
 class Controls(private val invalidate: () -> Unit) {
-    private val targets = mutableListOf<Hit>()
+    internal val targets = mutableListOf<Hit>()
     private var over: String? = null
     private var held: Hit? = null
     internal val pressed get() = held != null
 
     /** Begin a frame. Discard the old targets while preserving the current gesture. */
     fun scene(canvas: Canvas, colors: Colors, density: Double): Scene {
+        return begin { hits, hover, pressed -> Scene(canvas, colors, density, hits, hover, pressed) }
+    }
+
+    internal inline fun <T> begin(draw: (MutableList<Hit>, String?, String?) -> T): T {
         targets.clear()
-        return Scene(canvas, colors, density, targets, over, held?.id)
+        return draw(targets, over, held?.id)
     }
 
     fun press(point: Pt) {
@@ -28,13 +32,15 @@ class Controls(private val invalidate: () -> Unit) {
     fun move(point: Pt) {
         held?.track?.invoke(point)
         val next = targets.hitAt(point)?.id
-        if (over != next) {
+        if (over != next || held?.track != null) {
             over = next
             invalidate()
         }
     }
 
-    fun release(point: Pt) {
+    fun release(point: Pt) = release(point) { it.run() }
+
+    internal inline fun release(point: Pt, activate: (Hit) -> Unit) {
         val first = held ?: return
         held = null
         val last = targets.hitAt(point)
@@ -48,7 +54,7 @@ class Controls(private val invalidate: () -> Unit) {
             }
             first.track.invoke(point)
             first.run()
-        } else if (first.id == last?.id && last.role == first.role) last.run()
+        } else if (first.id == last?.id && last.role == first.role && !last.passive) activate(last)
     }
 
     fun cancel() {

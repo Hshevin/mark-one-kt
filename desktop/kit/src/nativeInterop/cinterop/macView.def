@@ -1,0 +1,12 @@
+language = Objective-C
+package = com.rheniumnote.kit.mac
+headers = macView.h
+headerFilter = macView.h
+---
+#import <QuartzCore/QuartzCore.h>
+#import <IOSurface/IOSurfaceRef.h>
+
+// Avoid retaining each frame in a Kotlin Objective-C wrapper until the next collection.
+static void kit_present(void *layer, void *image) {
+    [(__bridge CALayer *)layer setContents:(__bridge id)image];
+}

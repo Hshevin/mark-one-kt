@@ -5,7 +5,7 @@ import com.rheniumnote.core.geometry.Rect
 import com.rheniumnote.core.model.Rgba
 import kotlin.test.*
 
-internal class Surface : Canvas {
+internal class TestCanvas : Canvas {
     var depth = 0
     var origin = Pt.ZERO
     val clips = mutableListOf<Rect>()
@@ -27,7 +27,7 @@ internal val palette = Colors(color, color, color, color, color, color, color, c
 
 class ControlsTest {
     private val box = Rect(10.0, 20.0, 40.0, 30.0)
-    private val surface = Surface()
+    private val surface = TestCanvas()
     private var events = 0
     private val controls = Controls { events++ }
     private fun scene() = controls.scene(surface, palette, 1.25)

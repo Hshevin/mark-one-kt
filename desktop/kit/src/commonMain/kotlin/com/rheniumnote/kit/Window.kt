@@ -21,13 +21,16 @@ class WindowOptions(
 enum class Appearance { SYSTEM, LIGHT, DARK }
 enum class CloseReason { WINDOW, QUIT, SESSION_END }
 /** [command] is the primary shortcut modifier, Command on Mac and Control on Windows and Linux. */
-data class Key(val name: String, val command: Boolean, val shift: Boolean, val control: Boolean, val alt: Boolean)
+data class Key(
+    val name: String, val command: Boolean = false, val shift: Boolean = false,
+    val control: Boolean = false, val alt: Boolean = false,
+)
 
-interface WindowContent {
+interface WindowContent : SurfaceContent {
     /** Declare the layout and draw it. This can also run to refresh input targets before a frame. */
     fun paint(scene: Scene, bounds: Rect)
-    fun key(event: Key): Boolean = false
     fun scroll(at: Pt, by: Pt) {}
+    override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = scroll(at, Pt(dx, dy))
     /** Called after ending text input and cancelling gestures. A session end can still be withdrawn. */
     fun mayClose(reason: CloseReason): Boolean = true
     fun closed() {}
@@ -36,12 +39,11 @@ interface WindowContent {
 /** Call on the main thread. The system event loop runs until this window closes. */
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
-internal interface WindowPeer {
-    fun redraw()
+internal interface WindowPeer : SurfacePeer {
     fun edit(token: Int, field: TextField, box: Rect, dark: Boolean): Boolean
     fun place(box: Rect, dark: Boolean)
-    fun endEdit(): String?
-    fun copy(text: String): Boolean
+    override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = edit(token, field, box, style.dark)
+    override fun place(box: Rect, style: FieldStyle) = place(box, style.dark)
     fun paste(): String?
     fun chooseFile(title: String): String?
     fun confirm(message: String, accept: String, cancel: String): Boolean
@@ -59,6 +61,8 @@ class TextField(
     val label: String,
     initial: String = "",
     val multiline: Boolean = false,
+    val onEnd: () -> Unit = {},
+    val onSubmit: () -> Unit = {},
     val onChange: (String) -> Unit = {},
 ) {
     var text: String = normalizeFieldText(initial, multiline)
@@ -78,16 +82,9 @@ class Window internal constructor(
 ) {
     private enum class State { STARTING, OPEN, ASKING, ACCEPTED, CLOSED }
     private var state = State.STARTING
-    private val controls = Controls(::redraw)
     private var lastBounds: Rect? = null
-    private var targetsDirty = false
-    private val fields = linkedMapOf<TextField, Rect>()
-    private var editing: TextField? = null
-    private var serial = 0
-    private var placed: Rect? = null
-    private var fieldDark = false
     private var scale = 1.0
-    val isEditing get() = editing != null
+    val isEditing get() = surface.editing != null
     var dark = false
         private set
     var appearance = Appearance.SYSTEM
@@ -98,18 +95,15 @@ class Window internal constructor(
         }
 
     private val content = create(this)
+    internal val surface = Surface(peer, content).apply {
+        relayout = { lastBounds?.let { render(LayoutCanvas, it, layoutOnly = true) } }
+    }
     init { state = State.OPEN }
     private val open get() = state == State.OPEN
 
-    private fun redraw() { if (open) peer.redraw() }
-
     /** Request a frame and stop using the previous content's controls for new input. */
-    fun invalidate() {
-        if (!open) return
-        targetsDirty = true
-        redraw()
-    }
-    fun copy(text: String) = open && peer.copy(text)
+    fun invalidate() { if (open) surface.invalidate() }
+    fun copy(text: String) = open && surface.copy(text)
     fun paste(): String? = if (open) peer.paste() else null
     fun chooseFile(title: String): String? = if (open) peer.chooseFile(title) else null
     fun confirm(message: String, accept: String, cancel: String) =
@@ -125,34 +119,23 @@ class Window internal constructor(
             Appearance.LIGHT -> false
             Appearance.DARK -> true
         }
-        val scaleChanged = scale != density
         scale = density
         lastBounds = bounds
-        layout(canvas, bounds)
-        val owner = editing ?: return
-        val box = fields[owner] ?: return finishText()
-        if (box != placed || fieldDark != dark || scaleChanged) {
-            placed = box
-            fieldDark = dark
-            peer.place(box, dark)
+        render(canvas, bounds, layoutOnly = false)
+    }
+
+    private fun render(canvas: Canvas, bounds: Rect, layoutOnly: Boolean) {
+        val draw = { hits: MutableList<Hit>, hover: String?, pressed: String? ->
+            content.paint(Scene(canvas, options.colors(dark), scale, hits, hover, pressed), bounds)
         }
-    }
-
-    private fun layout(canvas: Canvas, bounds: Rect) {
-        targetsDirty = false
-        fields.clear()
-        content.paint(controls.scene(canvas, options.colors(dark), scale), bounds)
-    }
-
-    private fun refreshTargets() {
-        if (targetsDirty) layout(LayoutCanvas, lastBounds ?: return)
+        if (layoutOnly) surface.layout(draw) else surface.frame(scale, draw)
     }
 
     /** Register the field for this frame. Registration order also defines Tab navigation. */
     fun field(scene: Scene, field: TextField, box: Rect) {
-        val visible = scene.fieldBounds(box) ?: return
-        fields[field] = visible
-        if (field === editing) return
+        val style = FieldStyle(dark, scene.colors.paper, scene.colors.text)
+        val visible = surface.field(scene, field, box, style) ?: return
+        if (field === surface.editing) return
         scene.inside(box) {
             if (field.text.isEmpty()) {
                 scene.label(field.label, Rect(4.0, 0.0, box.w - 8, minOf(26.0, box.h)), 14.0, scene.colors.secondary)
@@ -167,86 +150,18 @@ class Window internal constructor(
         scene.fieldHit(field, visible) { focus(field) }
     }
 
-    fun focus(field: TextField) {
-        if (!open || field === editing) return
-        refreshTargets()
-        if (field !in fields) return
-        finishText()
-        if (!open || editing != null) return
-        refreshTargets()
-        val box = fields[field] ?: return
-        editing = field
-        placed = box
-        fieldDark = dark
-        if (!peer.edit(++serial, field, box, dark)) {
-            editing = null
-            placed = null
-        }
-        invalidate()
-    }
-
-    internal fun changed(token: Int, text: String) {
-        if (open && serial == token && editing?.update(text) == true) invalidate()
-    }
-
-    /** Commit the current editor before replacing content. Safe to call again from a change callback. */
-    fun finishText() {
-        val field = editing ?: return
-        // Detaching a system editor can synchronously notify us or start another edit.
-        editing = null
-        placed = null
-        peer.endEdit()?.let(field::update)
-        invalidate()
-    }
-
-    internal fun press(at: Pt) {
-        if (!open) return
-        if (placed?.contains(at) != true) finishText()
-        if (!open) return
-        refreshTargets()
-        controls.press(at)
-    }
-    internal fun move(at: Pt) {
-        if (!open) return
-        if (!controls.pressed) refreshTargets()
-        controls.move(at)
-    }
-    internal fun release(at: Pt) {
-        if (!open) return
-        refreshTargets()
-        controls.release(at)
-    }
-    fun cancelPointer() = controls.cancel()
+    fun focus(field: TextField) { if (open) surface.focus(field) }
+    internal fun changed(token: Int, text: String) = surface.changed(token, text)
+    fun finishText() = surface.finishText()
+    internal fun press(at: Pt) = surface.press(at)
+    internal fun move(at: Pt) = surface.move(at)
+    internal fun release(at: Pt) = surface.release(at)
+    fun cancelPointer() = surface.cancelPointer()
     internal fun scroll(at: Pt, delta: Pt, steps: Boolean) {
-        if (open) content.scroll(at, if (steps) delta * 36.0 else delta)
+        val by = if (steps) delta * 36.0 else delta
+        surface.wheel(at, by.x, by.y)
     }
-
-    internal fun key(event: Key, composing: Boolean): Boolean {
-        if (!open || composing) return false
-        if (event.name == "tab" && !event.command && !event.alt) {
-            refreshTargets()
-            if (fields.isEmpty()) return content.key(event)
-            val list = fields.keys.toList()
-            val current = list.indexOf(editing)
-            val next = if (current == -1 && event.shift) list.lastIndex
-                       else (current + if (event.shift) -1 else 1).mod(list.size)
-            focus(list[next])
-            return true
-        }
-        val field = editing
-        if (field != null) {
-            if (event.name == "escape" || event.name == "enter" && (event.command || !field.multiline)) {
-                finishText()
-                return true
-            }
-            if (!event.command || event.name in setOf("a", "c", "x", "v", "z", "y")) return false
-        }
-        if (event.name == "escape" && controls.pressed) {
-            controls.cancel()
-            return true
-        }
-        return content.key(event)
-    }
+    internal fun key(event: Key, composing: Boolean) = surface.key(event, composing)
 
     internal fun mayClose(reason: CloseReason): Boolean {
         when (state) {
@@ -254,9 +169,10 @@ class Window internal constructor(
             State.ACCEPTED -> return true
             State.OPEN -> state = State.ASKING
         }
+        surface.acceptingInput = false
         try {
             finishText()
-            controls.cancel()
+            cancelPointer()
             if (!content.mayClose(reason)) return false
             // A Windows session-end query may be cancelled by another application.
             if (reason != CloseReason.SESSION_END) state = State.ACCEPTED
@@ -264,6 +180,7 @@ class Window internal constructor(
         } finally {
             if (state == State.ASKING) {
                 state = State.OPEN
+                surface.acceptingInput = true
                 invalidate()
             }
         }
@@ -272,9 +189,7 @@ class Window internal constructor(
     internal fun closed() {
         if (state == State.CLOSED) return
         state = State.CLOSED
-        controls.cancel()
-        fields.clear()
-        editing = null
+        surface.close()
         content.closed()
     }
 }
