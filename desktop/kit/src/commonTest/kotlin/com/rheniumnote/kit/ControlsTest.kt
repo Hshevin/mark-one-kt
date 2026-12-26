@@ -1,0 +1,133 @@
+package com.rheniumnote.kit
+
+import com.rheniumnote.core.geometry.Pt
+import com.rheniumnote.core.geometry.Rect
+import com.rheniumnote.core.model.Rgba
+import kotlin.test.*
+
+internal class Surface : Canvas {
+    var depth = 0
+    var origin = Pt.ZERO
+    val clips = mutableListOf<Rect>()
+    val labels = mutableListOf<String>()
+    private val stack = mutableListOf<Pt>()
+    override fun save() { depth++; stack += origin }
+    override fun restore() { depth--; origin = stack.removeLast() }
+    override fun translate(x: Double, y: Double) { origin += Pt(x, y) }
+    override fun clip(box: Rect) { clips += box.translate(origin.x, origin.y) }
+    override fun fill(box: Rect, color: Rgba) = Unit
+    override fun circle(center: Pt, radius: Double, color: Rgba) = Unit
+    override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) {
+        labels += words
+    }
+}
+
+private val color = Rgba(0, 0, 0)
+internal val palette = Colors(color, color, color, color, color, color, color, color, color, color, color)
+
+class ControlsTest {
+    private val box = Rect(10.0, 20.0, 40.0, 30.0)
+    private val surface = Surface()
+    private var events = 0
+    private val controls = Controls { events++ }
+    private fun scene() = controls.scene(surface, palette, 1.25)
+
+    @Test fun nestedClipsAndTextUseTheSameLogicalSpaceAsClicks() {
+        val items = mutableListOf<Hit>()
+        val scene = Scene(surface, palette, 2.0, items, null, null)
+        with(scene) {
+            inside(box) {
+                inside(Rect(-8.0, 6.0, 30.0, 50.0)) {
+                    button("first", "Test", Rect(0.0, 0.0, 50.0, 48.0)) {}
+                    button("last", "×", Rect(10.0, 0.0, 18.0, 18.0), name = "Close") {}
+                }
+                inside(Rect(42.0, 0.0, 10.0, 10.0)) { fail("outside") }
+            }
+        }
+        assertEquals(listOf(box, Rect(2.0, 26.0, 30.0, 50.0)), surface.clips)
+        assertEquals(Rect(10.0, 26.0, 22.0, 24.0), items.first().at)
+        assertEquals(listOf("Test", "×"), surface.labels)
+        val top = assertNotNull(items.hitAt(Pt(17.0, 34.0)))
+        assertEquals("Close", top.name)
+        assertEquals(Role.BUTTON, top.role)
+        assertNull(items.hitAt(Pt(9.0, 28.0)))
+        assertEquals(Pt.ZERO, surface.origin)
+        assertEquals(0, surface.depth)
+    }
+
+    @Test fun aFailedChildRestoresBothClipAndOrigin() {
+        var selected = false
+        with(scene()) {
+            assertFailsWith<IllegalStateException> { inside(box) { error("drawing failed") } }
+            button("ok", "Choose", box) { selected = true }
+        }
+        controls.press(box.center)
+        controls.release(box.center)
+        assertTrue(selected)
+        assertEquals(0, surface.depth)
+    }
+
+    @Test fun onlyTheSameEnabledControlInTheCurrentFrameCanFire() {
+        val calls = mutableListOf<String>()
+        fun frame(id: String, name: String, enabled: Boolean = true) {
+            scene().button(id, name, box, enabled = enabled) { calls += name }
+        }
+        frame("a", "old")
+        controls.press(box.center)
+        frame("a", "new")
+        controls.release(box.center)
+        controls.release(box.center)
+        controls.press(box.center)
+        frame("b", "reused position")
+        controls.release(box.center)
+        controls.press(box.center)
+        frame("b", "no longer available", false)
+        controls.release(box.center)
+        frame("a", "lost capture")
+        controls.press(box.center)
+        controls.cancel()
+        controls.release(box.center)
+        controls.press(box.center)
+        controls.release(Pt.ZERO)
+        assertEquals(listOf("new"), calls)
+        val before = events
+        controls.move(Pt.ZERO)
+        controls.cancel()
+        assertEquals(before, events)
+    }
+
+    @Test fun capturedDragKeepsItsOriginUntilReleasedOrCancelled() {
+        val points = mutableListOf<Pt>()
+        var cancelled = 0
+        with(scene()) {
+            inside(box) { drag("handle", Rect(0.0, 0.0, box.w, box.h), cancel = { cancelled++ }) { points += it } }
+        }
+        controls.press(box.center)
+        scene()
+        controls.move(Pt(70.0, 62.0))
+        controls.cancel()
+        controls.cancel()
+        controls.release(box.center)
+        assertEquals(listOf(Pt(20.0, 15.0), Pt(60.0, 42.0)), points)
+        assertEquals(1, cancelled)
+    }
+
+    @Test fun ellipsisNeverSplitsAClusterOrOverflowsTheAvailableSpace() {
+        fun line(value: String, width: Double): String {
+            var shown = ""
+            fitLine(value, width, { DoubleArray(it.length) { 1.0 } }, { text, start ->
+                start + if (text[start].isHighSurrogate() || text.getOrNull(start + 1) == '\u0301') 2 else 1
+            }) { text, measured ->
+                assertTrue(measured <= width)
+                shown = text
+            }
+            return shown
+        }
+        assertEquals("a…", line("a😃bc", 3.0))
+        assertEquals("x…", line("xe\u0301bc", 3.0))
+        assertEquals("x😃…", line("x😃bc", 4.0))
+        assertEquals("字", line("字", 1.0))
+        assertEquals("", line("no room", .5))
+        assertEquals("a".repeat(239) + "…", line("a".repeat(239) + "😃", 500.0))
+    }
+}

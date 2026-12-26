@@ -1,0 +1,45 @@
+package com.rheniumnote.kit
+
+import com.rheniumnote.core.geometry.Pt
+import com.rheniumnote.core.geometry.Rect
+import com.rheniumnote.core.model.Rgba
+
+interface Canvas {
+    fun save()
+    fun restore()
+    fun translate(x: Double, y: Double)
+    fun clip(box: Rect)
+    fun fill(box: Rect, color: Rgba)
+    fun circle(center: Pt, radius: Double, color: Rgba)
+    fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean)
+}
+
+class Colors(
+    val paper: Rgba, val text: Rgba, val secondary: Rgba, val disabled: Rgba, val hairline: Rgba,
+    val outline: Rgba, val hover: Rgba, val pressed: Rgba, val strong: Rgba, val onStrong: Rgba, val danger: Rgba,
+)
+
+// For renderers that supply advances per UTF-16 unit. Clip only between complete graphemes.
+inline fun fitLine(
+    words: String, width: Double, advances: (String) -> DoubleArray, next: (String, Int) -> Int,
+    draw: (String, Double) -> Unit,
+) {
+    if (words.isEmpty() || width <= 0) return
+    val limit = 240
+    val line = if (words.length <= limit) words else words.take(if (words[limit - 1].isHighSurrogate()) limit - 1 else limit)
+    val steps = advances(line)
+    val total = steps.sum()
+    if (words.length <= limit && total <= width) return draw(line, total)
+    var used = advances("…").sum()
+    if (used > width) return
+    var end = 0
+    while (end < line.length) {
+        val boundary = next(words, end)
+        if (boundary <= end || boundary > line.length) break
+        val more = (end until boundary).sumOf { steps[it] }
+        if (used + more > width) break
+        used += more
+        end = boundary
+    }
+    draw(line.take(end) + "…", used)
+}
