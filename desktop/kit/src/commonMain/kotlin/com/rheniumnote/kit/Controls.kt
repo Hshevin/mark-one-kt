@@ -2,12 +2,14 @@ package com.rheniumnote.kit
 
 import com.rheniumnote.core.geometry.Pt
 
+/** One independent pointer capture and hit list per surface. Host callbacks run on the UI thread. */
 class Controls(private val invalidate: () -> Unit) {
     private val targets = mutableListOf<Hit>()
     private var over: String? = null
     private var held: Hit? = null
     internal val pressed get() = held != null
 
+    /** Begin a frame. Discard the old targets while preserving the current gesture. */
     fun scene(canvas: Canvas, colors: Colors, density: Double): Scene {
         targets.clear()
         return Scene(canvas, colors, density, targets, over, held?.id)

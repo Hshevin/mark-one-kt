@@ -35,6 +35,7 @@ open class Scene(
     internal fun fieldHit(field: TextField, at: Rect, action: () -> Unit) =
         register(Hit(field.id, at, field.label, Role.TEXT, action))
 
+    /** Clip drawing and hit testing to [at]. Within [draw], its top left becomes the origin. */
     fun inside(at: Rect, draw: () -> Unit) {
         val clip = visible(at) ?: return
         val before = origin
@@ -59,6 +60,8 @@ open class Scene(
         register(Hit(id, visible(area) ?: return, name, Role.ITEM, action))
     }
 
+    /** [move] receives press, motion and final release in the original local coordinates.
+     * Commit the preview in [finish] and discard it in [cancel]. */
     fun drag(id: String, area: Rect, name: String = id, cancel: () -> Unit = {},
              finish: () -> Unit = {}, move: (Pt) -> Unit) {
         val base = origin

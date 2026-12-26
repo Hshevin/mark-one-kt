@@ -4,6 +4,7 @@ import com.rheniumnote.core.geometry.Pt
 import com.rheniumnote.core.geometry.Rect
 import com.rheniumnote.core.model.Rgba
 
+/** A drawing context borrowed for one frame. Coordinates are logical units from the top left. */
 interface Canvas {
     fun save()
     fun restore()
@@ -11,6 +12,7 @@ interface Canvas {
     fun clip(box: Rect)
     fun fill(box: Rect, color: Rgba)
     fun circle(center: Pt, radius: Double, color: Rgba)
+    /** Paint one vertically centred line, truncating the tail to fit [box]. */
     fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean)
 }
 

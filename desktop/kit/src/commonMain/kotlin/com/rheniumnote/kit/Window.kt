@@ -20,16 +20,19 @@ class WindowOptions(
 
 enum class Appearance { SYSTEM, LIGHT, DARK }
 enum class CloseReason { WINDOW, QUIT, SESSION_END }
+/** [command] is the primary shortcut modifier, Command on Mac and Control on Windows and Linux. */
 data class Key(val name: String, val command: Boolean, val shift: Boolean, val control: Boolean, val alt: Boolean)
 
 interface WindowContent {
     fun paint(scene: Scene, bounds: Rect)
     fun key(event: Key): Boolean = false
     fun scroll(at: Pt, by: Pt) {}
+    /** Called after ending text input and cancelling gestures. A session end can still be withdrawn. */
     fun mayClose(reason: CloseReason): Boolean = true
     fun closed() {}
 }
 
+/** Call on the main thread. The system event loop runs until this window closes. */
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
 internal interface WindowPeer {
@@ -44,6 +47,7 @@ internal interface WindowPeer {
     fun requestClose()
 }
 
+/** Retain one instance per field across frames. [onChange] receives confirmed text with LF line endings. */
 class TextField(
     val id: String,
     val label: String,
@@ -123,6 +127,7 @@ class Window internal constructor(
         }
     }
 
+    /** Register the field for this frame. Registration order also defines Tab navigation. */
     fun field(scene: Scene, field: TextField, box: Rect) {
         val visible = scene.fieldBounds(box) ?: return
         fields[field] = visible
@@ -160,6 +165,7 @@ class Window internal constructor(
         if (open && serial == token && editing?.update(text) == true) invalidate()
     }
 
+    /** Commit the current editor before replacing content. Safe to call again from a change callback. */
     fun finishText() {
         val field = editing ?: return
         // Detaching a system editor can synchronously notify us or start another edit.
