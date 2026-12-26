@@ -36,6 +36,43 @@ class MacWindowTest {
         didChangeText()
     }
 
+    @Test fun draggingOffAButtonLeavesTheOriginalEditorFocused() {
+        val title = TextField("title", "Title", "AB")
+        val button = Rect(240.0, 5.0, 100.0, 30.0)
+        var actions = 0
+        withEditor({ win, scene ->
+            win.field(scene, title, Rect(5.0, 5.0, 220.0, 30.0))
+            scene.button("done", "Done", button) { actions++ }
+        }) { host ->
+            host.owner.focus(title)
+            val window = host.native
+            if (!window.keyWindow) window.becomeKeyWindow()
+            val editor = assertNotNull(host.editor)
+            editor.setSelectedRange(NSMakeRange(1u, 0u))
+            assertEquals(editor, window.firstResponder)
+            fun mouse(type: NSEventType, x: Double) {
+                val at = host.surface.convertPoint(NSMakePoint(x, button.centerY), toView = null)
+                window.sendEvent(checkNotNull(NSEvent.mouseEventWithType(type, at, 0u,
+                    NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, 0, 1, 1f)))
+            }
+            mouse(NSEventTypeLeftMouseDown, button.centerX)
+            assertTrue(host.owner.surface.pressed)
+            assertEquals(editor, window.firstResponder)
+            mouse(NSEventTypeLeftMouseDragged, button.right + 20)
+            mouse(NSEventTypeLeftMouseUp, button.right + 20)
+            assertFalse(host.owner.surface.pressed)
+            assertEquals(0, actions)
+            assertEquals(editor, window.firstResponder)
+            editor.type("X")
+            assertEquals("AXB", title.text)
+            mouse(NSEventTypeLeftMouseDown, button.centerX)
+            mouse(NSEventTypeLeftMouseUp, button.centerX)
+            assertEquals(1, actions)
+            assertNull(host.editor)
+            assertEquals(host.surface, window.firstResponder)
+        }
+    }
+
     @Test fun tabImmediatelyAfterSwitchingContentEditsTheNewField() {
         val first = TextField("first", "First", "原文")
         val next = TextField("next", "Next")
@@ -168,6 +205,7 @@ class MacWindowTest {
         host.owner.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
         host.owner.focus(field)
         assertNotNull(host.editor)
+        host.owner.surface.after(60_000) { host.owner.invalidate() }
         host.native.close()
         assertNull(host.editor)
         return WeakReference(host) to WeakReference(view)

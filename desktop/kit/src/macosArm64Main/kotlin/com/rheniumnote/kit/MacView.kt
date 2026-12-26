@@ -64,8 +64,8 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
         override fun showEditor(visible: Boolean) {
             val input = active ?: return
             val responder = window?.firstResponder
-            if (!visible && responder == input.view) window?.makeFirstResponder(this@MacView)
             input.scroll.hidden = !visible
+            if (!visible && responder == input.view) window?.makeFirstResponder(this@MacView)
             if (visible && (responder == null || responder == this@MacView)) window?.makeFirstResponder(input.view)
         }
         override fun endEdit(): String? {
@@ -118,7 +118,8 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
 
     override fun isFlipped() = true
     override fun isOpaque() = backing != null
-    override fun acceptsFirstResponder() = true
+    // NSWindow can move focus before mouseDown. Keep an active editor until the surface ends the edit.
+    override fun acceptsFirstResponder() = active?.scroll?.hidden != false
     override fun viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
     override fun viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true }
 
@@ -143,7 +144,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     private fun point(event: NSEvent) = convertPoint(event.locationInWindow, fromView = null).useContents { Pt(x, y) }
     override fun mouseDown(event: NSEvent) {
         val target = host ?: return
-        window?.makeFirstResponder(this)
+        if (editor == null) window?.makeFirstResponder(this)
         target.press(point(event), event.clickCount.toInt(), event.modifierFlags and NSEventModifierFlagShift != 0uL)
     }
     override fun mouseDragged(event: NSEvent) { if (host?.pressed == true) host?.move(point(event)) }

@@ -131,10 +131,11 @@ class WinViewTest {
             view.wheel(at, 0.5, true, false, false)
             view.wheel(at, 1.0, false, false, true)
             assertTrue(view.key(VK_OEM_5, true, false, false))
+            assertTrue(view.key(VK_SPACE, false, false, false))
             view.keyUp(VK_SPACE)
             assertEquals(listOf(listOf(p, 2, true, true), Pt(12.0, 30.0), p,
                 listOf(p, -72.0, 0.0, false), listOf(p, 0.0, -18.0, true), listOf(p, 72.0, 0.0, false),
-                Key("\\", true, false, false, false), "space"), events)
+                Key("\\", command = true, control = true), Key("space"), "space"), events)
         }
     }
 }

@@ -35,10 +35,21 @@ interface SurfaceContent {
  * A single event and editing lifetime, shared by standalone windows and embedded native views.
  * Run on the UI thread. The host supplies the drawing context only for the duration of [frame].
  */
-class Surface(private val peer: SurfacePeer, private val content: SurfaceContent) {
+class Surface internal constructor(private val peer: SurfacePeer) {
+    constructor(peer: SurfacePeer, content: SurfaceContent) : this(peer) { attach(content) }
+
+    private lateinit var content: SurfaceContent
+    internal fun attach(content: SurfaceContent) {
+        check(!this::content.isInitialized)
+        this.content = content
+    }
+
     private data class Placement(val box: Rect, val style: FieldStyle, val density: Double)
 
+    init { MainLoop.start() }
+
     private val controls = Controls(::redraw)
+    private val timers = mutableSetOf<ViewTimer>()
     private val fields = linkedMapOf<TextField, Placement>()
     private var density = 1.0
     private var placed: Placement? = null
@@ -70,6 +81,19 @@ class Surface(private val peer: SurfacePeer, private val content: SurfaceContent
     }
 
     fun copy(text: String) = open && peer.copy(text)
+
+    /** Post UI-only work from any thread. The callback is discarded if the view has closed. */
+    fun post(work: () -> Unit) = MainLoop.post { if (!closed) work() }
+
+    /** One-shot UI timer owned by this view. Closing the view cancels all outstanding timers. */
+    fun after(milliseconds: Int, work: () -> Unit): Cancellation {
+        require(milliseconds >= 0)
+        if (closed) return Cancellation {}
+        val timer = ViewTimer(timers, work)
+        timer.schedule(milliseconds)
+        timers += timer
+        return timer
+    }
 
     /** Replace the hit list while retaining any current gesture. Never retains the drawing callback. */
     fun frame(density: Double, draw: (MutableList<Hit>, String?, String?) -> Unit) {
@@ -219,6 +243,10 @@ class Surface(private val peer: SurfacePeer, private val content: SurfaceContent
 
     fun key(event: Key, composing: Boolean = false): Boolean {
         if (!open || composing) return false
+        if (event.name == "escape" && pressed) {
+            cancelPointer()
+            return true
+        }
         val field = focused
         if (event.name == "tab" && !event.command && !event.alt && (field != null || relayout != null)) {
             refresh()
@@ -241,10 +269,6 @@ class Surface(private val peer: SurfacePeer, private val content: SurfaceContent
             }
             if (event.name != "f1" && (!event.command || event.name in editingKeys)) return false
         }
-        if (event.name == "escape" && pressed) {
-            cancelPointer()
-            return true
-        }
         return content.key(event)
     }
 
@@ -254,6 +278,7 @@ class Surface(private val peer: SurfacePeer, private val content: SurfaceContent
     fun close() {
         if (closed) return
         closed = true
+        timers.toList().forEach { it.cancel() }
         cancelPointer()
         finishText()
         relayout = null

@@ -3,6 +3,14 @@
 #include "gtkTheme.h"
 #include <math.h>
 
+unsigned kit_gtk_schedule(unsigned milliseconds, void *data, int (*run)(void *), void (*dispose)(void *)) {
+    // g_main_context_invoke can run synchronously, even on the submitting worker.
+    return g_timeout_add_full(G_PRIORITY_DEFAULT, milliseconds, run, data, dispose);
+}
+
+void kit_gtk_cancel(unsigned source) { g_source_remove(source); }
+int kit_gtk_iteration(void) { return g_main_context_iteration(NULL, FALSE); }
+
 typedef struct {
     KitEvents events;
     KitGtkPointer hosted;
@@ -119,6 +127,10 @@ static gboolean key_press(GtkWidget *widget, GdkEventKey *key, gpointer data) {
         case GDK_KEY_Return: case GDK_KEY_KP_Enter: name = "enter"; break;
         case GDK_KEY_Tab: case GDK_KEY_ISO_Left_Tab: name = "tab"; break;
         case GDK_KEY_Escape: name = "escape"; break;
+        case GDK_KEY_space: name = "space"; break;
+        case GDK_KEY_BackSpace: case GDK_KEY_Delete: name = "delete"; break;
+        case GDK_KEY_F1: name = "f1"; break;
+        case GDK_KEY_F2: name = "f2"; break;
         case GDK_KEY_Left: name = "left"; break;
         case GDK_KEY_Right: name = "right"; break;
         case GDK_KEY_Up: name = "up"; break;

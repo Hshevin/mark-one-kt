@@ -30,6 +30,8 @@ private fun COpaquePointer?.window() = this!!.asStableRef<Window>().get()
 
 private class SystemWindow : WindowPeer {
     lateinit var handle: COpaquePointer
+    fun destroy() { if (::handle.isInitialized) kit_destroy(handle) }
+
     override fun redraw() = kit_invalidate(handle)
     override fun edit(token: Int, field: TextField, box: Rect, dark: Boolean): Boolean {
         if (kit_edit(handle, token, field.label, field.text, field.multiline.flag()) == 0) return false
@@ -51,6 +53,7 @@ actual fun runWindow(options: WindowOptions, create: (Window) -> WindowContent) 
 internal fun withSystemWindow(
     options: WindowOptions, create: (Window) -> WindowContent, run: (Window, COpaquePointer) -> Unit,
 ) {
+    kit_prepare_window()
     val peer = SystemWindow()
     val window = Window(options, peer, create)
     val ref = StableRef.create(window)
@@ -89,8 +92,11 @@ internal fun withSystemWindow(
             checkNotNull(kit_create(events.ptr, options.id, options.title, options.width, options.height,
                 options.minWidth, options.minHeight)) { "Cannot create a desktop window" }
         }
-        try { run(window, peer.handle) } finally {
-            try { window.closed() } finally { kit_destroy(peer.handle) }
+        run(window, peer.handle)
+    } finally {
+        // The factory may already have posted callbacks, even when no native window was created.
+        try { window.closed() } finally {
+            try { peer.destroy() } finally { ref.dispose() }
         }
-    } finally { ref.dispose() }
+    }
 }

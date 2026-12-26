@@ -118,12 +118,12 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
             return true
         }
         val name = kit_win_key(vk)?.toKString() ?: return false
-        return surface.key(Key(name, ctrl, shift))
+        return surface.key(Key(name, ctrl, shift, control = ctrl))
     }
 
     fun keyUp(vk: Int) {
         val name = kit_win_key(vk)?.toKString() ?: return
-        surface.keyUp(Key(name, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0,
-            alt = GetKeyState(VK_MENU) < 0))
+        val ctrl = GetKeyState(VK_CONTROL) < 0
+        surface.keyUp(Key(name, ctrl, GetKeyState(VK_SHIFT) < 0, ctrl, GetKeyState(VK_MENU) < 0))
     }
 }

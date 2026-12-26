@@ -20,7 +20,10 @@ class WindowOptions(
 
 enum class Appearance { SYSTEM, LIGHT, DARK }
 enum class CloseReason { WINDOW, QUIT, SESSION_END }
-/** [command] is the primary shortcut modifier, Command on Mac and Control on Windows and Linux. */
+/**
+ * [command] is the primary shortcut modifier, Command on Mac and Control on Windows and Linux.
+ * [control] always reports the physical Control key. Space has the logical name "space".
+ */
 data class Key(
     val name: String, val command: Boolean = false, val shift: Boolean = false,
     val control: Boolean = false, val alt: Boolean = false,
@@ -94,11 +97,22 @@ class Window internal constructor(
             invalidate()
         }
 
-    private val content = create(this)
-    internal val surface = Surface(peer, content).apply {
-        relayout = { lastBounds?.let { render(LayoutCanvas, it, layoutOnly = true) } }
+    // Content may schedule its first update from inside the factory.
+    internal val surface = Surface(peer)
+    private val content: WindowContent
+
+    init {
+        try {
+            content = create(this)
+        } catch (failure: Throwable) {
+            surface.close()
+            throw failure
+        }
+        surface.attach(content)
+        surface.relayout = { lastBounds?.let { render(LayoutCanvas, it, layoutOnly = true) } }
+        state = State.OPEN
     }
-    init { state = State.OPEN }
+
     private val open get() = state == State.OPEN
 
     /** Request a frame and stop using the previous content's controls for new input. */
@@ -109,6 +123,8 @@ class Window internal constructor(
     fun confirm(message: String, accept: String, cancel: String) =
         (open || state == State.ASKING) && peer.confirm(message, accept, cancel)
     fun requestClose() { if (open) peer.requestClose() }
+    fun post(work: () -> Unit) = surface.post(work)
+    fun after(milliseconds: Int, work: () -> Unit) = surface.after(milliseconds, work)
 
     internal fun paint(canvas: Canvas, bounds: Rect, density: Double, systemDark: Boolean) {
         // Native modal loops can expose the parent while close approval is still pending.

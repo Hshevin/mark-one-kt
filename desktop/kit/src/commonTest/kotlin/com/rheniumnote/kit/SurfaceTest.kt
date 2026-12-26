@@ -72,6 +72,27 @@ class SurfaceTest {
         assertEquals(3, frames)
     }
 
+    @Test fun escapeCancelsThePressedButtonBeforeEndingAnEdit() {
+        val field = TextField("title", "Title") { events += it }
+        surface.focus(field)
+        frame {
+            surface.field(this, field, area, style)
+            button("remove", "Remove", button) { fail("cancelled action was invoked") }
+        }
+        text = "unfinished"
+        surface.press(button.center)
+        assertFalse(surface.key(Key("escape"), composing = true))
+        assertTrue(surface.pressed)
+        assertTrue(surface.key(Key("escape")))
+        assertFalse(surface.pressed)
+        surface.release(button.center)
+        assertSame(field, surface.editing)
+        assertEquals(listOf("focus title true"), events)
+        assertTrue(surface.key(Key("escape")))
+        assertNull(surface.editing)
+        assertEquals(listOf("focus title true", "detach", "unfinished"), events)
+    }
+
     @Test fun pendingFocusAndEditorEndAreBothReentrantAndTokenChecked() {
         val body = TextField("body", "Body", multiline = true) { events += it }
         val title = TextField("title", "Title", onEnd = { events += "end" },

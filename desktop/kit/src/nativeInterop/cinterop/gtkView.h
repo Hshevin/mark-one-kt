@@ -1,5 +1,11 @@
 #pragma once
 
+static inline void kit_prepare_window(void) {}
+
+unsigned kit_gtk_schedule(unsigned milliseconds, void *data, int (*run)(void *), void (*dispose)(void *));
+void kit_gtk_cancel(unsigned source);
+int kit_gtk_iteration(void);
+
 // A hosted view does not own the GtkWindow, its keyboard shortcuts or the main loop.
 #define KIT_GTK_WHEEL 5
 #define KIT_GTK_MIDDLE 8

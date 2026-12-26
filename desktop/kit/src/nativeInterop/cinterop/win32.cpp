@@ -376,7 +376,7 @@ static bool key(Kit *k, HWND receiver, int vk) {
         SendMessageW(receiver, EM_SETSEL, 0, -1);
         return true;
     }
-    const char *name = vk == VK_SPACE ? " " : kit_win_key(vk);
+    const char *name = kit_win_key(vk);
     if (!name) return false;
     return k->events.key(k->events.owner, name, (ctrl ? KIT_CTRL : 0) | (shift ? KIT_SHIFT : 0) | (alt ? KIT_ALT : 0));
 }
@@ -455,7 +455,13 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         case WM_ACTIVATE:
             if (LOWORD(wp) == WA_INACTIVE) events.pointer(events.owner, KIT_CANCEL, 0, 0);
-            else if (k->editor) SetFocus(k->editor);
+            else if (!HIWORD(wp) && k->editor && IsWindowVisible(k->editor) && !IsIconic(window)) {
+                HWND input = k->editor;
+                LRESULT result = DefWindowProcW(window, msg, wp, lp);
+                if (GetFocus() == window && k->editor == input && IsWindowVisible(input) && !IsIconic(window))
+                    SetFocus(input);
+                return result;
+            }
             break;
         case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: {
             POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
@@ -479,10 +485,14 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(window, msg, wp, lp);
 }
 
+// Do this before Window creates the dispatcher HWND, without changing the policy of embedding hosts.
+void kit_prepare_window(void) {
+    auto setDpi = (BOOL (WINAPI *)(HANDLE))GetProcAddress(GetModuleHandleW(L"user32"), "SetProcessDpiAwarenessContext");
+    if (setDpi) setDpi((HANDLE)-4);
+}
+
 void *kit_create(const KitEvents *events, const char *id, const char *title, int width, int height, int min_w, int min_h) {
     HMODULE user = GetModuleHandleW(L"user32");
-    auto setDpi = (BOOL (WINAPI *)(HANDLE))GetProcAddress(user, "SetProcessDpiAwarenessContext");
-    if (setDpi) setDpi((HANDLE)-4);
     auto systemDpi = (UINT (WINAPI *)())GetProcAddress(user, "GetDpiForSystem");
     Wide name(id);
     Wide caption(title);

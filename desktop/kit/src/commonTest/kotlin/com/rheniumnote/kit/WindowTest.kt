@@ -68,6 +68,20 @@ class WindowTest {
     private fun key(name: String, composing: Boolean = false, cmd: Boolean = false) =
         win.key(Key(name, cmd, false, cmd, false), composing)
 
+    @Test fun contentCanScheduleWorkDuringConstructionAndFailureClosesTheSurface() {
+        lateinit var pending: Window
+        assertFailsWith<IllegalArgumentException> {
+            Window(options, peer) { window ->
+                pending = window
+                assertFalse(window.isEditing)
+                window.after(0) { error("factory failed") }
+                window.post { error("factory failed") }
+                throw IllegalArgumentException("construction failed")
+            }
+        }
+        assertTrue(pending.surface.closed)
+    }
+
     @Test fun editingSurvivesRepaintAndLaterEventsCannotEditAnotherField() {
         paint()
         win.press(at.center)

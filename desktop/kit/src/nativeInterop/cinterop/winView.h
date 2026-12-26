@@ -4,6 +4,9 @@
 extern "C" {
 #endif
 
+// Only a standalone application chooses the process DPI mode.
+void kit_prepare_window(void);
+
 // The embedding shell owns the parent HWND and dispatches notifications for this EDIT.
 typedef void (*KitWinChange)(void *owner, int token, const char *text);
 void *kit_win_edit(void *parent, void *owner, KitWinChange change, int token, const char *label,
