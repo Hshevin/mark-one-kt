@@ -32,9 +32,11 @@ inline fun fitLine(
     if (words.length <= limit && total <= width) return draw(line, total)
     var used = advances("…").sum()
     if (used > width) return
+    // Let the breaker see the scalar just beyond the cut without copying an entire note per step.
+    val probe = if (words.length <= limit) words else words.take(limit + if (words[limit].isHighSurrogate()) 2 else 1)
     var end = 0
     while (end < line.length) {
-        val boundary = next(words, end)
+        val boundary = next(probe, end)
         if (boundary <= end || boundary > line.length) break
         val more = (end until boundary).sumOf { steps[it] }
         if (used + more > width) break

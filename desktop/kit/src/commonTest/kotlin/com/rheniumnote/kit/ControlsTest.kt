@@ -139,6 +139,21 @@ class ControlsTest {
         assertEquals(listOf(Pt(20.0, 15.0), Pt(23.0, 22.0), Pt(102.0, -25.0)), positions)
     }
 
+    @Test fun aLongLabelOnlySendsABoundedPrefixToTheSystemTextBreaker() {
+        val prefix = "a".repeat(239)
+        val words = prefix + "e\u0301" + "后".repeat(50_000)
+        var result = ""
+        fitLine(words, 500.0, { segment ->
+            assertTrue(segment.length <= 240)
+            DoubleArray(segment.length) { 1.0 }
+        }, { input, start ->
+            // Win32 needs a UTF-16 copy on every call. One more scalar disambiguates the last boundary.
+            assertTrue(input.length <= 242, "Unexpectedly measured ${input.length} code units")
+            start + if (input.getOrNull(start + 1) == '\u0301') 2 else 1
+        }) { text, _ -> result = text }
+        assertEquals(prefix + "…", result)
+    }
+
     @Test fun ellipsisNeverSplitsAClusterOrOverflowsTheAvailableSpace() {
         fun line(value: String, width: Double): String {
             var shown = ""
