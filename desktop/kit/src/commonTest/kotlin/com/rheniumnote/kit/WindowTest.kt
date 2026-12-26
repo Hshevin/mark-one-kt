@@ -1,0 +1,211 @@
+package com.rheniumnote.kit
+
+import com.rheniumnote.core.geometry.Pt
+import com.rheniumnote.core.geometry.Rect
+import kotlin.test.*
+
+internal val options = WindowOptions("org.example.kittest", "Kit test", colors = { palette })
+
+class WindowTest {
+    private val changes = mutableListOf<String>()
+    private val title = TextField("title", "Title") { changes += it }
+    private val body = TextField("body", "Body", multiline = true) { changes += it }
+    private val at = Rect(5.0, 10.0, 200.0, 26.0)
+    private var showTitle = true
+    private var redraws = 0
+    private var edits = 0
+    private var canEdit = true
+    private var moved = 0
+    private var finishes = 0
+    private var closed = 0
+    private var accept = false
+    private var attempts = 0
+    private var observed = ""
+    private var token = 0
+    private var native = ""
+    private var wheel = Pt.ZERO
+    private val peer = object : WindowPeer {
+        override fun redraw() { redraws++ }
+        override fun edit(token: Int, field: TextField, box: Rect, dark: Boolean): Boolean {
+            edits++
+            this@WindowTest.token = token
+            native = field.text
+            return canEdit
+        }
+        override fun place(box: Rect, dark: Boolean) { moved++ }
+        override fun endEdit(): String {
+            finishes++
+            win.changed(token, "stale")
+            win.finishText()
+            return native
+        }
+        override fun copy(text: String) = error("unexpected copy")
+        override fun paste() = error("unexpected paste")
+        override fun chooseFile(title: String) = error("unexpected chooser")
+        override fun confirm(message: String, accept: String, cancel: String) = error("unexpected dialog")
+        override fun requestClose() = error("unexpected close")
+    }
+    private val win: Window = Window(options, peer) { window ->
+        object : WindowContent {
+            override fun paint(scene: Scene, bounds: Rect) {
+                if (showTitle) window.field(scene, title, at)
+                window.field(scene, body, at.translate(0.0, 40.0))
+            }
+            override fun scroll(at: Pt, by: Pt) { wheel += by }
+            override fun mayClose(reason: CloseReason): Boolean {
+                attempts++
+                assertFalse(window.mayClose(reason))
+                observed = title.text
+                return accept
+            }
+            override fun closed() { closed++ }
+        }
+    }
+
+    private fun paint(scale: Double = 1.0) = win.paint(Surface(), Rect(0.0, 0.0, 500.0, 400.0), scale, false)
+    private fun key(name: String, composing: Boolean = false, cmd: Boolean = false) =
+        win.key(Key(name, cmd, false, cmd, false), composing)
+
+    @Test fun editingSurvivesRepaintAndLaterEventsCannotEditAnotherField() {
+        paint()
+        win.press(at.center)
+        win.release(at.center)
+        assertTrue(win.isEditing)
+        repeat(5) { paint() }
+        assertEquals(1, edits)
+        assertEquals(0, moved)
+        win.appearance = Appearance.DARK
+        paint()
+        assertTrue(win.dark)
+        assertEquals(1, moved)
+        val old = token
+        for (name in listOf("escape", "enter", "tab")) assertFalse(key(name, composing = true))
+        assertFalse(key("c", cmd = true))
+        assertEquals(0, finishes)
+        native = "已确认"
+        win.changed(token, native)
+        assertTrue(key("tab"))
+        assertEquals(listOf("已确认"), changes)
+        win.changed(old, "old editor")
+        assertEquals("", body.text)
+        assertFalse(key("enter"))
+        native = "双行\n输入"
+        assertTrue(key("enter", cmd = true))
+        win.finishText()
+        assertFalse(win.isEditing)
+        assertEquals(2, finishes)
+        assertEquals(listOf("已确认", "双行\n输入"), changes)
+    }
+
+    @Test fun removingAFieldCommitsExactlyOnce() {
+        paint()
+        win.focus(title)
+        native = "draft"
+        showTitle = false
+        paint()
+        paint()
+        assertEquals("draft", title.text)
+        assertEquals(1, finishes)
+        assertFalse(win.isEditing)
+    }
+
+    @Test fun exitIsVetoableAndOnlyTheAcceptedCloseCanTearDownTheWindow() {
+        paint()
+        win.focus(title)
+        native = "中文"
+        assertFalse(win.mayClose(CloseReason.QUIT))
+        assertEquals("中文", observed)
+        assertEquals(0, closed)
+        paint()
+        win.focus(title)
+        assertEquals("中文", native)
+        native += "草稿"
+        accept = true
+        assertTrue(win.mayClose(CloseReason.WINDOW))
+        assertTrue(win.mayClose(CloseReason.QUIT))
+        assertEquals(2, attempts)
+        assertEquals("中文草稿", observed)
+        win.closed()
+        win.closed()
+        val frames = redraws
+        win.invalidate()
+        win.changed(token, "after close")
+        assertEquals(1, closed)
+        assertEquals(frames, redraws)
+        assertEquals(listOf("中文", "中文草稿"), changes)
+    }
+
+    @Test fun densityOnlyChangeMovesTheSameNativeEditor() {
+        paint()
+        win.focus(title)
+        native = "草稿"
+        paint(1.5)
+        paint(1.5)
+        assertEquals(1, moved)
+        assertEquals(1, edits)
+        win.finishText()
+        assertEquals("草稿", title.text)
+    }
+
+    @Test fun unavailableEditorCanBeRetriedWithoutLosingText() {
+        paint()
+        title.update("One\r\nTwo")
+        canEdit = false
+        win.focus(title)
+        assertFalse(win.isEditing)
+        win.changed(token, "not an editor")
+        canEdit = true
+        win.focus(title)
+        assertEquals("One Two", native)
+        assertTrue(win.isEditing)
+        assertEquals(0, finishes)
+    }
+
+    @Test fun aSessionEndQueryDoesNotPermanentlyAcceptClose() {
+        paint()
+        win.focus(body)
+        native = "一\r\n二"
+        accept = true
+        assertTrue(win.mayClose(CloseReason.SESSION_END))
+        assertEquals("一\n二", body.text)
+        accept = false
+        assertFalse(win.mayClose(CloseReason.WINDOW))
+        win.focus(body)
+        assertTrue(win.isEditing)
+        assertEquals(2, attempts)
+    }
+
+    @Test fun escapeRollsBackAPointerOperationWithoutClosingThePanel() {
+        var cancelled = false
+        var committed = false
+        var dismissed = false
+        val host = Window(options, peer) {
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    scene.drag("marker", at, cancel = { cancelled = true }, finish = { committed = true }) {}
+                }
+                override fun key(event: Key): Boolean {
+                    dismissed = event.name == "escape"
+                    return dismissed
+                }
+            }
+        }
+        val escape = Key("escape", false, false, false, false)
+        host.paint(Surface(), Rect(0.0, 0.0, 500.0, 380.0), 1.0, false)
+        host.press(at.center)
+        host.move(Pt.ZERO)
+        assertTrue(host.key(escape, false))
+        host.release(at.center)
+        assertTrue(cancelled)
+        assertFalse(committed)
+        assertFalse(dismissed)
+        assertTrue(host.key(escape, false))
+        assertTrue(dismissed)
+    }
+
+    @Test fun wheelUnitsAreConvertedExactlyOnce() {
+        win.scroll(Pt.ZERO, Pt(1.0, -1.0), true)
+        win.scroll(Pt.ZERO, Pt(.75, 1.5), false)
+        assertEquals(Pt(36.75, -34.5), wheel)
+    }
+}

@@ -31,6 +31,10 @@ open class Scene(
 
     protected fun register(target: Hit) { targets.add(target) }
 
+    internal fun fieldBounds(box: Rect) = visible(box)
+    internal fun fieldHit(field: TextField, at: Rect, action: () -> Unit) =
+        register(Hit(field.id, at, field.label, Role.TEXT, action))
+
     fun inside(at: Rect, draw: () -> Unit) {
         val clip = visible(at) ?: return
         val before = origin
@@ -55,9 +59,10 @@ open class Scene(
         register(Hit(id, visible(area) ?: return, name, Role.ITEM, action))
     }
 
-    fun drag(id: String, area: Rect, name: String = id, cancel: () -> Unit = {}, move: (Pt) -> Unit) {
+    fun drag(id: String, area: Rect, name: String = id, cancel: () -> Unit = {},
+             finish: () -> Unit = {}, move: (Pt) -> Unit) {
         val base = origin
-        register(Hit(id, visible(area) ?: return, name, Role.DRAG_HANDLE, track = { move(it - base) }, cancel = cancel))
+        register(Hit(id, visible(area) ?: return, name, Role.DRAG_HANDLE, finish, track = { move(it - base) }, cancel = cancel))
     }
 
     fun fill(box: Rect, color: Rgba) {

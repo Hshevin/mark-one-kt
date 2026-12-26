@@ -6,6 +6,7 @@ class Controls(private val invalidate: () -> Unit) {
     private val targets = mutableListOf<Hit>()
     private var over: String? = null
     private var held: Hit? = null
+    internal val pressed get() = held != null
 
     fun scene(canvas: Canvas, colors: Colors, density: Double): Scene {
         targets.clear()
@@ -38,8 +39,14 @@ class Controls(private val invalidate: () -> Unit) {
         over = last?.id
         invalidate()
         // Keep the drag's initial coordinate system, but use the current button's action.
-        if (first.track != null) first.track.invoke(point)
-        else if (first.id == last?.id && last.role == first.role) last.run()
+        if (first.track != null) {
+            if (targets.none { it.id == first.id && it.role == first.role }) {
+                first.cancel()
+                return
+            }
+            first.track.invoke(point)
+            first.run()
+        } else if (first.id == last?.id && last.role == first.role) last.run()
     }
 
     fun cancel() {

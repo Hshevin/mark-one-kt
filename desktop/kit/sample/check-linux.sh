@@ -1,0 +1,69 @@
+#!/bin/sh
+# Use a private display and clipboard. The script never sends input to the user's session.
+set -eu
+app=${1:-"$(dirname "$0")/build/bin/linuxX64/debugExecutable/KitSample.kexe"}
+test -x "$app"
+export GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1
+export GDK_SCALE=${GDK_SCALE:-1}
+timeout 60 xvfb-run -a -s '-screen 0 2048x1400x24 -nolisten tcp' sh -eu -s -- "$app" <<'CHECK'
+start() {
+    "$1" </dev/null &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true' EXIT
+    window=$(xdotool search --sync --onlyvisible --name '^Kit Notes$' | head -1)
+    xdotool windowfocus --sync "$window"
+    sleep .3
+}
+click() { xdotool mousemove --window "$window" "$(($1 * GDK_SCALE))" "$(($2 * GDK_SCALE))" click 1; }
+copy() {
+    click 290 30
+    for tick in $(seq 1 40); do
+        if [ "$(xclip -selection clipboard -o 2>/dev/null | head -1)" = "$1" ]; then return; fi
+        sleep .05
+    done
+    echo "Unexpected body after copying the note" >&2
+    exit 1
+}
+close() {
+    xdotool key ctrl+w
+    wait "$pid"
+    trap - EXIT
+}
+
+start "$1"
+copy '带上相机、胶卷和笔记本。'
+xdotool mousemove --window "$window" "$((65 * GDK_SCALE))" "$((110 * GDK_SCALE))" click --repeat 5 5
+sleep .15
+click 65 90
+copy '去旧书店，再沿着河堤走一圈。'
+click 176 30
+click 360 90
+xdotool type 'Title'
+xdotool key Tab
+xdotool type 'Body'
+xdotool key Return
+printf '中文输入' | xclip -selection clipboard
+xdotool key ctrl+v
+sleep .2
+xdotool key ctrl+Return
+copy 'Body'
+test "$(xclip -selection clipboard -o)" = "$(printf 'Body\n中文输入')"
+click 780 30
+xdotool key ctrl+w
+sleep .4
+xdotool key Escape
+sleep .2
+kill -0 "$pid"
+printf '继续编辑' | xclip -selection clipboard
+click 365 30
+copy 'Body'
+test "$(xclip -selection clipboard -o | tail -1)" = '继续编辑'
+click 710 526
+close
+
+# Cancelling a drag leaves a pristine note, so closing must not open a dialog.
+start "$1"
+xdotool mousemove --window "$window" "$((395 * GDK_SCALE))" "$((455 * GDK_SCALE))" mousedown 1 \
+    mousemove_relative 100 10 key Escape mouseup 1
+close
+CHECK

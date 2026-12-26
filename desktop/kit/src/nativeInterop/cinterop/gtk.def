@@ -1,0 +1,4 @@
+package = com.rheniumnote.kit.system
+headers = window.h
+headerFilter = window.h
+linkerOpts = -lgtk-3 -lgdk-3 -latk-1.0 -lgobject-2.0 -lglib-2.0 -lcairo -lpangocairo-1.0 -lpango-1.0

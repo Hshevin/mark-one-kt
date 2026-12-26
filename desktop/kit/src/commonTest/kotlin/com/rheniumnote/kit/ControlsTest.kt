@@ -112,6 +112,33 @@ class ControlsTest {
         assertEquals(1, cancelled)
     }
 
+    @Test fun removingADragHandleBeforeReleaseRollsBackThePreview() {
+        var cancelled = false
+        scene().drag("old", box, cancel = { cancelled = true }, finish = { fail("stale drag committed") }) {}
+        controls.press(box.center)
+        scene().drag("replacement", box) { fail("another handle should not receive the old gesture") }
+        controls.release(box.center)
+        assertTrue(cancelled)
+    }
+
+    @Test fun dragFinishesOnceInTheInitialCoordinateSpaceAcrossFrames() {
+        val positions = mutableListOf<Pt>()
+        var finishes = 0
+        with(scene()) {
+            inside(box) {
+                drag("marker", Rect(0.0, 0.0, box.w, box.h), finish = { finishes++ }) { positions += it }
+            }
+        }
+        controls.press(box.center)
+        scene().drag("marker", box.translate(8.0, 2.0)) { fail("new frame must not restart the drag") }
+        controls.move(Pt(33.0, 42.0))
+        controls.release(Pt(112.0, -5.0))
+        controls.release(Pt(112.0, -5.0))
+        controls.cancel()
+        assertEquals(1, finishes)
+        assertEquals(listOf(Pt(20.0, 15.0), Pt(23.0, 22.0), Pt(102.0, -25.0)), positions)
+    }
+
     @Test fun ellipsisNeverSplitsAClusterOrOverflowsTheAvailableSpace() {
         fun line(value: String, width: Double): String {
             var shown = ""
