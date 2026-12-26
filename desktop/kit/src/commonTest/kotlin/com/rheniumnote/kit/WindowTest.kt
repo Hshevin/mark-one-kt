@@ -129,6 +129,31 @@ class WindowTest {
         assertEquals(title.id, picked)
     }
 
+    @Test fun hoverAndClickSeeTheSameRowsBeforeTheNextFrame() {
+        var rows = listOf("a", "b")
+        var hover: String? = null
+        var picked: String? = null
+        val host = Window(options, peer) {
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    hover = rows.firstOrNull(scene::active)
+                    rows.forEachIndexed { i, id -> scene.hit(id, at.translate(0.0, i * 40.0)) { picked = id } }
+                }
+            }
+        }
+        fun draw() = host.paint(Surface(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        draw()
+        rows = listOf("new") + rows
+        host.invalidate()
+        val second = at.center + Pt(0.0, 40.0)
+        host.move(second)
+        draw()
+        assertEquals("a", hover)
+        host.press(second)
+        host.release(second)
+        assertEquals(hover, picked)
+    }
+
     @Test fun removingAFieldCommitsExactlyOnce() {
         paint()
         win.focus(title)

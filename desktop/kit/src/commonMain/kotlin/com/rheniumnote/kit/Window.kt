@@ -48,6 +48,11 @@ internal interface WindowPeer {
     fun requestClose()
 }
 
+internal fun normalizeFieldText(value: String, multiline: Boolean): String {
+    val lines = value.replace("\r\n", "\n").replace('\r', '\n')
+    return if (multiline) lines else lines.replace('\n', ' ').replace('\u2028', ' ').replace('\u2029', ' ')
+}
+
 /** Retain one instance per field across frames. [onChange] receives confirmed text with LF line endings. */
 class TextField(
     val id: String,
@@ -56,16 +61,11 @@ class TextField(
     val multiline: Boolean = false,
     val onChange: (String) -> Unit = {},
 ) {
-    private fun normalize(value: String): String {
-        val lines = value.replace("\r\n", "\n").replace('\r', '\n')
-        return if (multiline) lines else lines.replace('\n', ' ')
-    }
-
-    var text: String = normalize(initial)
+    var text: String = normalizeFieldText(initial, multiline)
         private set
 
     internal fun update(value: String): Boolean {
-        val next = normalize(value)
+        val next = normalizeFieldText(value, multiline)
         if (text == next) return false
         text = next
         onChange(next)
@@ -206,7 +206,11 @@ class Window internal constructor(
         refreshTargets()
         controls.press(at)
     }
-    internal fun move(at: Pt) { if (open) controls.move(at) }
+    internal fun move(at: Pt) {
+        if (!open) return
+        if (!controls.pressed) refreshTargets()
+        controls.move(at)
+    }
     internal fun release(at: Pt) {
         if (!open) return
         refreshTargets()

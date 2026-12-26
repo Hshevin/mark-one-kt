@@ -95,6 +95,31 @@ class MacWindowTest {
         }
     }
 
+    @Test fun insertingAndPastingLineBreaksKeepsTheWholeTitleEditable() {
+        val title = TextField("title", "Title")
+        withEditor({ win, scene ->
+            win.field(scene, title, Rect(5.0, 5.0, 250.0, 30.0))
+        }) { host ->
+            host.owner.focus(title)
+            val view = assertNotNull(host.editor)
+            view.type("A\nB")
+            view.type("Z")
+            assertEquals("A BZ", view.string)
+            assertEquals(view.string, title.text)
+            view.setSelectedRange(NSMakeRange(2u, 1u))
+            val pasteboard = NSPasteboard.pasteboardWithUniqueName()
+            try {
+                assertTrue(pasteboard.setString("甲\r\n乙\n丙", NSPasteboardTypeString))
+                view.readSelectionFromPasteboard(pasteboard)
+            } finally { pasteboard.releaseGlobally() }
+            assertEquals("A 甲 乙 丙Z", view.string)
+            assertEquals(view.string, title.text)
+            assertEquals(7uL, view.selectedRange.useContents { location })
+            view.type("!")
+            assertEquals("A 甲 乙 丙!Z", title.text)
+        }
+    }
+
     @Test fun switchingFieldsEndsThePreviousUndoHistory() {
         val title = TextField("title", "Title", "A")
         val body = TextField("body", "Body", multiline = true)

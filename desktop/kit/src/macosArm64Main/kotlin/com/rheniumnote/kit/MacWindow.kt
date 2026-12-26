@@ -218,6 +218,17 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         owner.changed(token, view.string)
     }
 
+    override fun textView(textView: NSTextView, shouldChangeTextInRange: CValue<NSRange>,
+                          replacementString: String?): Boolean {
+        if (textView != editor || !textView.horizontallyResizable || textView.hasMarkedText()) return true
+        val text = replacementString ?: return true
+        val line = normalizeFieldText(text, multiline = false)
+        if (line == text) return true
+        // Insert the same text the model will keep, so the caret and undo ranges stay valid.
+        textView.insertText(line, shouldChangeTextInRange)
+        return false
+    }
+
     override fun textView(textView: NSTextView, doCommandBySelector: COpaquePointer?): Boolean {
         if (textView != editor || textView.hasMarkedText()) return false
         val key = when (doCommandBySelector) {
