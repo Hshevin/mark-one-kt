@@ -41,7 +41,7 @@ GDK_SCALE=2 kit/sample/check-linux.sh
 kit/sample/build/bin/linuxX64/debugExecutable/KitSample.kexe
 ```
 
-[窗口测试](sample/check-linux.sh) 每次启动专用的 Xvfb，使用其中的剪贴板。检查滚动选中、输入和换焦、中文粘贴、深浅切换、取消关闭后继续编辑和拖动取消。
+[窗口测试](sample/check-linux.sh) 每次启动专用的 Xvfb，使用其中的剪贴板。检查滚动选中、输入和换焦、中文粘贴、深浅切换、取消关闭后继续编辑和拖动取消。单行与多行输入框都用 GTK 自带的 Unicode 输入，按回车确认「拼」，按 Esc 取消「取」，再检查焦点和最终文字。
 
 在 Wayland 桌面用 `GTK_THEME=Adwaita` 和 `GTK_THEME=Adwaita:dark` 分别启动示例，保留「跟随系统」。新建便笺并输入几行，按 Ctrl+W，确认对话框后面的文字仍在、配色没有反转。按 Esc 取消后应能接着编辑。切换到另一个窗口，再回到示例，重复检查。
 
