@@ -72,6 +72,19 @@ test "$(xclip -selection clipboard -o | tail -1)" = '继续编辑'
 click 710 526
 close
 
+# Tab can arrive before the first frame for the newly created note.
+start "$1"
+xdotool key --delay 0 ctrl+n Tab x
+xdotool key ctrl+a ctrl+c
+expect_first_line 'x'
+xdotool key Escape
+click 65 145
+click 360 90
+xdotool key ctrl+a ctrl+c
+expect_first_line '旅途清单'
+click 710 526
+close
+
 # Cancelling a drag leaves a pristine note, so closing must not open a dialog.
 start "$1"
 xdotool mousemove --window "$window" "$((395 * GDK_SCALE))" "$((455 * GDK_SCALE))" mousedown 1 \

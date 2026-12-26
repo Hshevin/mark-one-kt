@@ -24,6 +24,7 @@ enum class CloseReason { WINDOW, QUIT, SESSION_END }
 data class Key(val name: String, val command: Boolean, val shift: Boolean, val control: Boolean, val alt: Boolean)
 
 interface WindowContent {
+    /** Declare the layout and draw it. This can also run to refresh input targets before a frame. */
     fun paint(scene: Scene, bounds: Rect)
     fun key(event: Key): Boolean = false
     fun scroll(at: Pt, by: Pt) {}
@@ -77,7 +78,9 @@ class Window internal constructor(
 ) {
     private enum class State { STARTING, OPEN, ASKING, ACCEPTED, CLOSED }
     private var state = State.STARTING
-    private val controls = Controls(::invalidate)
+    private val controls = Controls(::redraw)
+    private var lastBounds: Rect? = null
+    private var targetsDirty = false
     private val fields = linkedMapOf<TextField, Rect>()
     private var editing: TextField? = null
     private var serial = 0
@@ -98,7 +101,14 @@ class Window internal constructor(
     init { state = State.OPEN }
     private val open get() = state == State.OPEN
 
-    fun invalidate() { if (open) peer.redraw() }
+    private fun redraw() { if (open) peer.redraw() }
+
+    /** Request a frame and stop using the previous content's controls for new input. */
+    fun invalidate() {
+        if (!open) return
+        targetsDirty = true
+        redraw()
+    }
     fun copy(text: String) = open && peer.copy(text)
     fun paste(): String? = if (open) peer.paste() else null
     fun chooseFile(title: String): String? = if (open) peer.chooseFile(title) else null
@@ -117,9 +127,8 @@ class Window internal constructor(
         }
         val scaleChanged = scale != density
         scale = density
-        fields.clear()
-        val scene = controls.scene(canvas, options.colors(dark), density)
-        content.paint(scene, bounds)
+        lastBounds = bounds
+        layout(canvas, bounds)
         val owner = editing ?: return
         val box = fields[owner] ?: return finishText()
         if (box != placed || fieldDark != dark || scaleChanged) {
@@ -127,6 +136,16 @@ class Window internal constructor(
             fieldDark = dark
             peer.place(box, dark)
         }
+    }
+
+    private fun layout(canvas: Canvas, bounds: Rect) {
+        targetsDirty = false
+        fields.clear()
+        content.paint(controls.scene(canvas, options.colors(dark), scale), bounds)
+    }
+
+    private fun refreshTargets() {
+        if (targetsDirty) layout(LayoutCanvas, lastBounds ?: return)
     }
 
     /** Register the field for this frame. Registration order also defines Tab navigation. */
@@ -149,9 +168,12 @@ class Window internal constructor(
     }
 
     fun focus(field: TextField) {
-        if (!open || field === editing || field !in fields) return
+        if (!open || field === editing) return
+        refreshTargets()
+        if (field !in fields) return
         finishText()
         if (!open || editing != null) return
+        refreshTargets()
         val box = fields[field] ?: return
         editing = field
         placed = box
@@ -180,10 +202,16 @@ class Window internal constructor(
     internal fun press(at: Pt) {
         if (!open) return
         if (placed?.contains(at) != true) finishText()
-        if (open) controls.press(at)
+        if (!open) return
+        refreshTargets()
+        controls.press(at)
     }
     internal fun move(at: Pt) { if (open) controls.move(at) }
-    internal fun release(at: Pt) { if (open) controls.release(at) }
+    internal fun release(at: Pt) {
+        if (!open) return
+        refreshTargets()
+        controls.release(at)
+    }
     fun cancelPointer() = controls.cancel()
     internal fun scroll(at: Pt, delta: Pt, steps: Boolean) {
         if (open) content.scroll(at, if (steps) delta * 36.0 else delta)
@@ -191,7 +219,9 @@ class Window internal constructor(
 
     internal fun key(event: Key, composing: Boolean): Boolean {
         if (!open || composing) return false
-        if (event.name == "tab" && !event.command && !event.alt && fields.isNotEmpty()) {
+        if (event.name == "tab" && !event.command && !event.alt) {
+            refreshTargets()
+            if (fields.isEmpty()) return content.key(event)
             val list = fields.keys.toList()
             val current = list.indexOf(editing)
             val next = if (current == -1 && event.shift) list.lastIndex

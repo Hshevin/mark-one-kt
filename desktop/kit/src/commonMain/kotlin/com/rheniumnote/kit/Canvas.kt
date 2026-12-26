@@ -16,6 +16,18 @@ interface Canvas {
     fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean)
 }
 
+// A key or click can arrive after a model change but before the next native frame.
+// Recompute input targets without keeping a drawing context alive between frames.
+internal object LayoutCanvas : Canvas {
+    override fun save() {}
+    override fun restore() {}
+    override fun translate(x: Double, y: Double) {}
+    override fun clip(box: Rect) {}
+    override fun fill(box: Rect, color: Rgba) {}
+    override fun circle(center: Pt, radius: Double, color: Rgba) {}
+    override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) {}
+}
+
 class Colors(
     val paper: Rgba, val text: Rgba, val secondary: Rgba, val disabled: Rgba, val hairline: Rgba,
     val outline: Rgba, val hover: Rgba, val pressed: Rgba, val strong: Rgba, val onStrong: Rgba, val danger: Rgba,

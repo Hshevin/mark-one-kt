@@ -99,6 +99,36 @@ class WindowTest {
         assertEquals(listOf("已确认", "双行\n输入"), changes)
     }
 
+    @Test fun inputBeforeTheNextPaintUsesTheCurrentFieldsAndButtons() {
+        var current = title
+        var picked = ""
+        val button = at.translate(0.0, 40.0)
+        val host = Window(options, peer) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    val item = current
+                    window.field(scene, item, at)
+                    scene.button("open", "Open", button) { picked = item.id }
+                }
+            }
+        }
+        host.paint(Surface(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        current = body
+        host.invalidate()
+        host.press(at.center)
+        host.release(at.center)
+        assertTrue(host.isEditing)
+        host.changed(token, "New")
+        assertEquals("New", body.text)
+        assertEquals("", title.text)
+        native = "New"
+        host.press(button.center)
+        current = title
+        host.invalidate()
+        host.release(button.center)
+        assertEquals(title.id, picked)
+    }
+
     @Test fun removingAFieldCommitsExactlyOnce() {
         paint()
         win.focus(title)
