@@ -10,8 +10,9 @@ import kotlinx.cinterop.*
 private fun COpaquePointer?.view() = checkNotNull(this).asStableRef<GtkView>().get()
 
 /**
- * A GTK 3 view for an existing application. Mount [widget] in its container and forward keys
- * after checking [composing]. The Cairo context is borrowed only for the duration of [draw].
+ * A GTK 3 view for an existing application. Mount [widget] in its container. Forward key releases
+ * even during [composing], but leave key presses to the IME until composition ends.
+ * The Cairo context is borrowed only for the duration of [draw].
  * Call [close] before removing the widget. No GtkApplication or main loop is created here.
  */
 class GtkView(

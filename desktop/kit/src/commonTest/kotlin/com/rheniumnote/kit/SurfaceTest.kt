@@ -107,7 +107,12 @@ class SurfaceTest {
             assertFalse(surface.key(Key(name, command = name == "s"), composing = true))
         assertTrue(surface.key(Key("enter")))
         assertSame(body, surface.focused)
-        assertNull(surface.editing)
+        // Before the next frame the old title is still the only registered field.
+        for (shift in listOf(false, true)) {
+            assertTrue(surface.key(Key("tab", shift = shift)))
+            assertSame(body, surface.focused)
+            assertNull(surface.editing)
+        }
         frame { surface.field(this, body, area, style) }
         surface.changed(first, "late")
         assertFalse(surface.key(Key("tab")))

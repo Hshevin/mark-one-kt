@@ -249,6 +249,8 @@ class Surface internal constructor(private val peer: SurfacePeer) {
         }
         val field = focused
         if (event.name == "tab" && !event.command && !event.alt && (field != null || relayout != null)) {
+            // While a new editor awaits its first frame, Tab would traverse the previous frame's fields.
+            if (field != null && placed == null) return true
             refresh()
             if (fields.size == 1 && field != null && field in fields) return !field.multiline
             if (fields.isEmpty() && field != null && relayout != null) {
