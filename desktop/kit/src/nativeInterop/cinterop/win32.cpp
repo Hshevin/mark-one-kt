@@ -281,7 +281,11 @@ void kit_win_show(void *handle, int visible) {
     HWND window = (HWND)handle;
     if (visible) {
         ShowWindow(window, SW_SHOWNA);
-        SetFocus(window);
+        // A background paint may uncover an editor after a panel closes.
+        HWND root = GetAncestor(window, GA_ROOT);
+        HWND focus = GetFocus();
+        if (root && root == GetActiveWindow() && !IsIconic(root) && IsWindowVisible(window)
+            && (!focus || focus == root || focus == GetParent(window))) SetFocus(window);
     } else {
         if (GetFocus() == window) SetFocus(GetParent(window));
         ShowWindow(window, SW_HIDE);

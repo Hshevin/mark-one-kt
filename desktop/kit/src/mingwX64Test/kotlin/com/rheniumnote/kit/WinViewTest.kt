@@ -96,6 +96,49 @@ class WinViewTest {
             assertNotEquals(0, IsWindow(window))
         }
 
+    @Test fun uncoveringAnEditorKeepsFocusInTheActiveWindowOrSiblingControl() =
+        embedded(object : SurfaceContent {}) { view, parent ->
+            val outside = GetSystemMetrics(SM_XVIRTUALSCREEN) - 1000
+            val other = assertNotNull(CreateWindowExW(WS_EX_TOOLWINDOW.toUInt(), "STATIC", "", WS_POPUP.toUInt(),
+                outside, 0, 200, 100, null, null, GetModuleHandleW(null), null))
+            try {
+                SetWindowPos(parent, null, outside, 0, 400, 250, (SWP_NOZORDER or SWP_SHOWWINDOW).toUInt())
+                SetActiveWindow(parent)
+                SetFocus(parent)
+                val field = TextField("title", "Title")
+                val area = Rect(0.0, 0.0, 400.0, 250.0)
+                val box = Rect(12.0, 16.0, 220.0, 30.0)
+                view.surface.focus(field)
+                view.paint(LayoutCanvas, area, 1.0, null) {
+                    view.surface.frame(1.0) { hits, hover, pressed ->
+                        val scene = Scene(LayoutCanvas, palette, 1.0, hits, hover, pressed)
+                        view.surface.field(scene, field, box, FieldStyle(false, palette.paper, palette.text))
+                    }
+                }
+                val input = assertNotNull(view.editor)
+                assertEquals(input, GetFocus())
+                view.surface.cover(area)
+                ShowWindow(other, SW_SHOW)
+                SetActiveWindow(other)
+                SetFocus(other)
+                assertEquals(other, GetFocus())
+                view.surface.cover(null)
+                assertNotEquals(0, IsWindowVisible(input))
+                assertEquals(other, GetFocus())
+
+                SetActiveWindow(parent)
+                val sibling = assertNotNull(CreateWindowExW(0u, "EDIT", "", (WS_CHILD or WS_VISIBLE).toUInt(),
+                    1, 1, 80, 20, parent, null, GetModuleHandleW(null), null))
+                SetFocus(sibling)
+                view.surface.cover(area)
+                view.surface.cover(null)
+                assertEquals(sibling, GetFocus())
+                SetFocus(parent)
+                view.surface.resume()
+                assertEquals(input, GetFocus())
+            } finally { DestroyWindow(other) }
+        }
+
     @Test fun embeddedPointerUsesLocalUnitsAndRestoresTheHostsDrawingState() {
         val events = mutableListOf<Any>()
         val content = object : SurfaceContent {
