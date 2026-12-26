@@ -5,7 +5,7 @@
 有两个入口供对照。
 
 - [Kit Notes](sample/src/commonMain/kotlin/sample/Notes.kt) 是独立示例，三端用同一份界面和事件处理。便笺只保存在内存中。选择文件只显示路径，不打开文件。示例不随 Rhenium 打包。
-- Rhenium 的[画布与项目](../light/src/readerMain/kotlin/com/rheniumnote/light/workbench/BookView.kt)把指针、快捷键分发和系统文本框交给 `Surface`。阅读器继续管理标签、保存和文档绘制。[F1 快捷键面板](../light/src/readerMain/kotlin/com/rheniumnote/light/workbench/DeskShortcuts.kt)只需复用 `Controls`。
+- Rhenium 的[画布与项目](../light/src/readerMain/kotlin/com/rheniumnote/light/workbench/BookView.kt)把指针、快捷键分发和系统文本框交给 `Surface`。阅读器继续管理标签、保存和文档绘制。[F1 快捷键面板](../light/src/readerMain/kotlin/com/rheniumnote/light/workbench/DeskShortcuts.kt)、[批注侧栏](../light/src/readerMain/kotlin/com/rheniumnote/light/workbench/MarkPanel.kt)和 [GTK 首页、PDF 的自绘控件](../light/src/linuxMain/kotlin/linux/Content.kt)复用 `Controls`。
 
 ## 运行示例
 
@@ -69,9 +69,11 @@ fun main() = runWindow(sample) { window ->
 ```
 
 - [Scene](src/commonMain/kotlin/com/rheniumnote/kit/Scene.kt) 只在当前绘制回调中有效。坐标从左上角开始，使用逻辑单位。`inside` 同时变换画面与命中区域，并在退出时恢复裁剪。状态改变后用 `window.invalidate()` 请求重绘。如果点击或 Tab 键先于新画面到达，框架会先调用 `paint` 重新确定控件和输入框的位置。这一次只计算布局。把保存、请求和编辑等操作放在事件回调里。
-- [Controls](src/commonMain/kotlin/com/rheniumnote/kit/Controls.kt) 每帧重建命中列表。同一窗口中，控件标识要稳定且唯一。按钮在相同控件上按下并松开才执行。拖动以按下时的局部坐标为准，`finish` 提交，`cancel` 回滚预览。替换内容前调用 `window.cancelPointer()`。
-- [TextField 和 Window](src/commonMain/kotlin/com/rheniumnote/kit/Window.kt) 按对象身份复用编辑器。把字段存在内容对象中，避免每次重绘重新创建。Tab 和 Shift+Tab 按绘制顺序换焦。多行编辑用 ⌘Enter 或 Ctrl+Enter 结束。组字时由系统处理按键。切换内容前调用 `finishText()`。Mac 的单行编辑器会横向滚动以显示光标。每次编辑都有独立的撤销记录，换焦时结束。
-- [Key](src/commonMain/kotlin/com/rheniumnote/kit/Window.kt) 的 `command` 表示主快捷键修饰键，在 Mac 对应 ⌘，在 Windows 和 Linux 对应 Ctrl。`control` 始终报告真实的 Ctrl 状态。空格键名为 `space`。需要按住一个键的操作，在 `keyUp` 时结束，窗口失焦时也要在 `blur` 里清除状态。组字以外，按住按钮时按 Esc 会先取消这次按压，保留编辑焦点。
+- [Controls](src/commonMain/kotlin/com/rheniumnote/kit/Controls.kt) 每帧重建命中列表。同一窗口中，控件标识要稳定且唯一。按钮在相同控件上按下并松开才执行。拖动以按下时的局部坐标为准，`finish` 提交，`cancel` 回滚预览。替换内容前调用 `window.cancelPointer()`。自行管理 `Controls` 的面板在移除时调用 `clear()`，让拖动取消并清掉旧的命中区域。破坏性操作还要由应用核对操作对象。在嵌入视图里，`surface.pressedId` 标识按住的控件，选区变化时可以用它取消特定按压。
+- 需要读取控件状态时，用 `scene.describeControls { … }` 包住当前绘制代码。返回的 `ControlInfo` 只保留裁剪后的位置、名称、角色、启用、选中和焦点状态，不持有动作回调。禁用控件和已经交给系统编辑的字段仍有描述。按钮的 `on` 只表示视觉强调，表示选中时传 `selected`。打开模态层后用 `scene.clearControls()` 同时清掉下层的描述和命中。
+- [TextField 和 Window](src/commonMain/kotlin/com/rheniumnote/kit/Window.kt) 按对象身份复用编辑器。把字段存在内容对象中，避免每次重绘重新创建。Tab 和 Shift+Tab 按绘制顺序换焦。多行编辑用 ⌘Enter 或 Ctrl+Enter 结束。组字时由系统处理按键。切换内容前调用 `finishText()`。Mac 的单行编辑器会横向滚动以显示光标。每次编辑都有独立的撤销记录，换焦时结束。`window.field` 和 `surface.field` 使用同一套 `FieldStyle`。`selectAll` 只在进入编辑时生效，移动和换色保留原选区。
+- [Key](src/commonMain/kotlin/com/rheniumnote/kit/Window.kt) 的 `command` 表示主快捷键修饰键，在 Mac 对应 ⌘，在 Windows 和 Linux 对应 Ctrl。`control` 始终报告真实的 Ctrl 状态。空格键名为 `space`，等号键与小键盘加号均用 `+`。需要按住一个键的操作，在 `keyUp` 时结束，窗口失焦时也要在 `blur` 里清除状态。组字以外，按住按钮时按 Esc 会先取消这次按压，保留编辑焦点。
+- 空白处的 `press` 会收到点击次数、Shift 和中键信息。中键拖动从控件上开始时也交给内容。`wheel` 的 `zoom` 标明缩放意图，`dx`、`dy` 已换算为逻辑单位。独立窗口的离散滚轮每格 36，连续滚动不会再乘一次步长。
 - 关闭时先结束编辑、取消手势，再调用 `mayClose`。应用可用 `window.confirm` 询问。返回 `false` 时保留窗口。Windows 注销查询可能被撤销，收到 `SESSION_END` 时应用应直接答复。实际销毁后 `closed()` 只调用一次。
 
 ## 嵌入已有窗口
@@ -80,7 +82,7 @@ fun main() = runWindow(sample) { window ->
 
 1. 内容实现 `SurfaceContent`，接收控件动作、未被控件接住的手势和按键。平台宿主实现 `SurfacePeer`，负责请求重绘、复制文字，以及创建、移动和结束系统编辑器。可直接用现有的 [MacView](src/macosArm64Main/kotlin/com/rheniumnote/kit/MacView.kt)、[WinView](src/mingwX64Main/kotlin/com/rheniumnote/kit/WinView.kt) 或 [GtkView](src/linuxX64Main/kotlin/com/rheniumnote/kit/GtkView.kt)。
 2. 在一次真实绘制中调用 `surface.frame(density)`，用回调给出的命中列表、悬停和按下标识构造 `Scene`。用 `surface.field` 登记编辑位置。嵌入内容只在实际绘制时更新命中区域。图形上下文在本次回调结束时归还，不能跨帧保存。
-3. `surface.focus(field)` 可早于声明该字段的第一帧。等待第一帧时，Tab 和 Shift+Tab 保留新字段的焦点，防止重开已经移除的编辑器。普通按钮在同一控件上松开时才结束输入并执行动作，拖出取消不打断编辑。点击画布或开始拖动前先结束输入。编辑器回传时携带本次编辑的编号。
+3. 已知输入框位置时，在打开编辑的事件中调用 `surface.focus(field, box, style)`，把视图内的逻辑坐标直接交给系统编辑器。下一帧仍用同一个 `field` 登记实际位置。尚无布局时可用 `surface.focus(field)` 等待首帧，此时系统还不能接收文字。新字段首次登记前，Tab 和 Shift+Tab 不会跳回上一帧的旧字段。普通按钮在同一控件上松开时才结束输入并执行动作，拖出取消不打断编辑。点击画布或开始拖动前先结束输入。编辑器回传时携带本次编辑的编号。
 4. 输入法组字期间把按下事件交给系统，松键仍要传给 `surface.keyUp()`，以便结束之前按住的操作。捕获丢失时调用 `cancelPointer()`，窗口失焦时调用 `blur()`。标签被隐藏、移走或关闭前由应用结束编辑并取消手势。需要询问能否关闭时，保留实例直到用户确认。销毁系统控件前调用 `surface.close()`，Mac 和 GTK 还须通过各自宿主的 `detach()` 或 `close()` 解除原生引用。
 
 ## 主线程和后台队列
@@ -97,4 +99,4 @@ fun main() = runWindow(sample) { window ->
 
 [AppKit 宿主](src/macosArm64Main/kotlin/com/rheniumnote/kit/MacWindow.kt) 直接使用系统绑定。[Win32](src/nativeInterop/cinterop/win32.cpp) 和 [GTK](src/nativeInterop/cinterop/gtk.c) 通过同一份 [C 接口](src/nativeInterop/cinterop/window.h) 连接 [Kotlin 回调](src/interopMain/kotlin/com/rheniumnote/kit/SystemWindow.kt)。cinterop 把实现编进 klib。业务存储、文档渲染、网络和凭据不进入该接口。
 
-单窗口示例不包含标签、托盘、文件持久化或文档编辑。控件带名称和角色，完整的系统无障碍接入、真实输入法、多显示器和原生设备上的性能仍需分别验收。
+单窗口示例不包含标签、托盘、文件持久化或文档编辑。控件描述可供宿主读取，尚未接入各系统的读屏接口。真实输入法、多显示器和原生设备上的性能仍需分别验收。
