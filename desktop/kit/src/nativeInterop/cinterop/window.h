@@ -11,6 +11,7 @@ extern "C" {
 #define KIT_CTRL 1
 #define KIT_SHIFT 2
 #define KIT_ALT 4
+#define KIT_KEY_UP 8
 #define KIT_CLOSE 1
 #define KIT_QUIT 2
 #define KIT_SESSION_END 3
@@ -21,6 +22,7 @@ typedef struct {
     void (*pointer)(void *, int, double, double);
     void (*wheel)(void *, double, double, double, double, int);
     int (*key)(void *, const char *, int);
+    void (*blur)(void *);
     void (*change)(void *, int, const char *);
     int (*allow)(void *, int);
 } KitEvents;

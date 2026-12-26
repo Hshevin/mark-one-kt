@@ -8,6 +8,34 @@ import platform.windows.*
 import kotlin.test.*
 
 class WinWindowTest {
+    @Test fun windowDeliversReleasesAndFocusLossThroughTheNativeLoop() {
+        val calls = mutableListOf<String>()
+        val id = "org.example.keys.${GetCurrentProcessId()}"
+        val settings = WindowOptions(id, "Key events", colors = { palette })
+        withSystemWindow(settings, {
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {}
+                override fun key(event: Key): Boolean { calls += event.name; return true }
+                override fun keyUp(event: Key) { calls += "up ${event.name}" }
+                override fun blur() { calls += "blur" }
+            }
+        }) { window, handle ->
+            val hwnd = assertNotNull(FindWindowW(id, settings.title))
+            MainLoop.post {
+                calls.clear()
+                for (key in listOf(VK_SPACE, 'A'.code)) {
+                    PostMessageW(hwnd, WM_KEYDOWN.toUInt(), key.toULong(), 0)
+                    PostMessageW(hwnd, WM_KEYUP.toUInt(), key.toULong(), 0)
+                }
+                PostMessageW(hwnd, WM_CANCELMODE.toUInt(), 0uL, 0)
+                PostMessageW(hwnd, WM_ACTIVATE.toUInt(), WA_INACTIVE.toULong(), 0)
+                window.requestClose()
+            }
+            kit_run(handle)
+        }
+        assertEquals(listOf("space", "up space", "a", "up a", "blur"), calls)
+    }
+
     @Test fun nativeEditCompositionAndVetoSurviveARepaintAndASecondWindow() {
         val id = "org.example.kit.${GetCurrentProcessId()}"
         val settings = WindowOptions(id, "Kit window test", colors = { palette })

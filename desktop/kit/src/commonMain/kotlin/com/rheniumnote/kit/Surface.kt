@@ -250,7 +250,11 @@ class Surface internal constructor(private val peer: SurfacePeer) {
         val field = focused
         if (event.name == "tab" && !event.command && !event.alt && (field != null || relayout != null)) {
             refresh()
-            if (fields.size == 1 && field != null) return !field.multiline
+            if (fields.size == 1 && field != null && field in fields) return !field.multiline
+            if (fields.isEmpty() && field != null && relayout != null) {
+                finishText()
+                return true
+            }
             if (fields.isNotEmpty()) {
                 val list = fields.keys.toList()
                 val current = list.indexOf(field)

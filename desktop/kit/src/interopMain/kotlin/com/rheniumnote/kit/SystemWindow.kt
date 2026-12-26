@@ -79,8 +79,13 @@ internal fun withSystemWindow(
             events.key = staticCFunction { target, name, flags ->
                 val ctrl = flags and KIT_CTRL != 0
                 val event = Key(name!!.toKString(), ctrl, flags and KIT_SHIFT != 0, ctrl, flags and KIT_ALT != 0)
-                target.window().key(event, false).flag()
+                val window = target.window()
+                if (flags and KIT_KEY_UP != 0) {
+                    window.surface.keyUp(event)
+                    0 // Let the native control handle the release too.
+                } else window.key(event, false).flag()
             }
+            events.blur = staticCFunction { target -> target.window().surface.blur() }
             events.change = staticCFunction { target, token, text -> target.window().changed(token, text!!.toKString()) }
             events.allow = staticCFunction { target, reason ->
                 target.window().mayClose(when (reason) {

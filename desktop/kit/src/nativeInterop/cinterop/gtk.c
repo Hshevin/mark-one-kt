@@ -109,16 +109,17 @@ static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
 static gboolean blur(GtkWidget *widget, GdkEvent *event, gpointer data) {
     (void)widget; (void)event;
     Kit *w = data;
-    w->events.pointer(w->events.owner, KIT_CANCEL, 0, 0);
+    w->events.blur(w->events.owner);
     return FALSE;
 }
 
-static gboolean key_press(GtkWidget *widget, GdkEventKey *key, gpointer data) {
+static gboolean key_event(GtkWidget *widget, GdkEventKey *key, gpointer data) {
     (void)widget;
     Kit *w = data;
-    if (w->composing) return FALSE;
+    gboolean up = key->type == GDK_KEY_RELEASE;
+    if (!up && w->composing) return FALSE;
     int ctrl = key->state & GDK_CONTROL_MASK, alt = key->state & GDK_MOD1_MASK;
-    if (ctrl && alt) return FALSE;
+    if (!up && ctrl && alt) return FALSE;
     int flags = (ctrl ? KIT_CTRL : 0) | (alt ? KIT_ALT : 0) | (key->state & GDK_SHIFT_MASK ? KIT_SHIFT : 0);
     guint symbol = gdk_keyval_to_lower(key->keyval);
     const char *name;
@@ -142,6 +143,10 @@ static gboolean key_press(GtkWidget *widget, GdkEventKey *key, gpointer data) {
         default:
             if (symbol < 32 || symbol > 126) return FALSE;
             ascii[0] = (char)symbol; name = ascii;
+    }
+    if (up) {
+        w->events.key(w->events.owner, name, flags | KIT_KEY_UP);
+        return FALSE;
     }
     if (ctrl && (symbol == 'w' || symbol == 'q')) {
         if (w->events.allow(w->events.owner, symbol == 'q' ? KIT_QUIT : KIT_CLOSE)) gtk_widget_destroy(w->window);
@@ -211,7 +216,8 @@ void *kit_create(const KitEvents *events, const char *id, const char *title, int
     gtk_widget_set_size_request(w->window, min_w, min_h);
     create_view(w);
     gtk_container_add(GTK_CONTAINER(w->window), w->overlay);
-    g_signal_connect(w->window, "key-press-event", G_CALLBACK(key_press), w);
+    g_signal_connect(w->window, "key-press-event", G_CALLBACK(key_event), w);
+    g_signal_connect(w->window, "key-release-event", G_CALLBACK(key_event), w);
     g_signal_connect(w->window, "focus-out-event", G_CALLBACK(blur), w);
     g_signal_connect(w->window, "delete-event", G_CALLBACK(closing), w);
     g_signal_connect(w->window, "destroy", G_CALLBACK(destroyed), w);

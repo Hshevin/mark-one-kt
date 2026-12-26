@@ -363,22 +363,23 @@ const char *kit_win_key(int vk) {
     }
 }
 
-static bool key(Kit *k, HWND receiver, int vk) {
+static bool key(Kit *k, HWND receiver, int vk, bool up) {
     bool ctrl = GetKeyState(VK_CONTROL) < 0;
     bool alt = GetKeyState(VK_MENU) < 0;
-    if (kit_win_composing(k->editor) || (ctrl && alt)) return false;
+    if (!up && (kit_win_composing(k->editor) || (ctrl && alt))) return false;
     bool shift = GetKeyState(VK_SHIFT) < 0;
-    if (ctrl && (vk == 'W' || vk == 'Q')) {
+    if (!up && ctrl && (vk == 'W' || vk == 'Q')) {
         PostMessageW(k->window, WM_CLOSE, vk == 'Q' ? KIT_QUIT : KIT_CLOSE, 0);
         return true;
     }
-    if (receiver == k->editor && ctrl && vk == 'A') {
+    if (!up && receiver == k->editor && ctrl && vk == 'A') {
         SendMessageW(receiver, EM_SETSEL, 0, -1);
         return true;
     }
     const char *name = kit_win_key(vk);
     if (!name) return false;
-    return k->events.key(k->events.owner, name, (ctrl ? KIT_CTRL : 0) | (shift ? KIT_SHIFT : 0) | (alt ? KIT_ALT : 0));
+    int flags = (ctrl ? KIT_CTRL : 0) | (shift ? KIT_SHIFT : 0) | (alt ? KIT_ALT : 0);
+    return k->events.key(k->events.owner, name, up ? flags | KIT_KEY_UP : flags);
 }
 
 static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
@@ -454,7 +455,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             events.pointer(events.owner, KIT_CANCEL, 0, 0);
             break;
         case WM_ACTIVATE:
-            if (LOWORD(wp) == WA_INACTIVE) events.pointer(events.owner, KIT_CANCEL, 0, 0);
+            if (LOWORD(wp) == WA_INACTIVE) events.blur(events.owner);
             else if (!HIWORD(wp) && k->editor && IsWindowVisible(k->editor) && !IsIconic(window)) {
                 HWND input = k->editor;
                 LRESULT result = DefWindowProcW(window, msg, wp, lp);
@@ -528,7 +529,10 @@ void kit_run(void *window) {
     UpdateWindow(k->window);
     MSG m;
     while (!k->ended && GetMessageW(&m, nullptr, 0, 0) > 0) {
-        if ((m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN) && key(k, m.hwnd, (int)m.wParam)) continue;
+        if (m.hwnd == k->window || (k->editor && m.hwnd == k->editor)) {
+            bool up = m.message == WM_KEYUP || m.message == WM_SYSKEYUP;
+            if ((up || m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN) && key(k, m.hwnd, (int)m.wParam, up)) continue;
+        }
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }

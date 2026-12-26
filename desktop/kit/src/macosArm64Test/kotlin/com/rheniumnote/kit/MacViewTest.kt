@@ -94,17 +94,19 @@ class MacViewTest {
 
             view.keyDown(space(NSEventTypeKeyDown))
             view.keyUp(space(NSEventTypeKeyUp))
+            view.keyUp(checkNotNull(NSEvent.keyEventWithType(NSEventTypeKeyUp, NSMakePoint(0.0, 0.0), 0u,
+                NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, "a", "a", false, 0u)))
             view.mouseDown(mouse(NSEventTypeLeftMouseDown))
             view.mouseDragged(mouse(NSEventTypeLeftMouseDragged))
             surface.blur()
             view.mouseDragged(mouse(NSEventTypeLeftMouseDragged))
             view.mouseUp(mouse(NSEventTypeLeftMouseUp))
             assertEquals(listOf(Pt(44.0, 22.0)), points)
-            assertEquals(listOf("space", "up space", "press 2 true false", "drag", "cancel"), events)
+            assertEquals(listOf("space", "up space", "up a", "press 2 true false", "drag", "cancel"), events)
             view.detach()
             view.mouseDown(mouse(NSEventTypeLeftMouseDown))
             view.mouseUp(mouse(NSEventTypeLeftMouseUp))
-            assertEquals(5, events.size)
+            assertEquals(6, events.size)
             assertTrue(surface.closed)
         }
     }

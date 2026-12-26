@@ -177,7 +177,8 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
         if (event.key()?.let { host?.key(it, editor?.hasMarkedText() == true) } != true) super.keyDown(event)
     }
     override fun keyUp(event: NSEvent) {
-        if (event.keyCode.toInt() == 49) event.key()?.let { host?.keyUp(it) } else super.keyUp(event)
+        event.key()?.let { host?.keyUp(it) }
+        super.keyUp(event)
     }
     override fun performKeyEquivalent(event: NSEvent): Boolean {
         val target = window?.firstResponder

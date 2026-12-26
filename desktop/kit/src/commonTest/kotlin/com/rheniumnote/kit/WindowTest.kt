@@ -168,6 +168,20 @@ class WindowTest {
         assertEquals(hover, picked)
     }
 
+    @Test fun tabMovesToTheRemainingFieldEvenBeforeTheNextPaint() {
+        paint()
+        win.focus(title)
+        native = "last title"
+        showTitle = false
+        win.invalidate()
+        assertTrue(key("tab"))
+        assertSame(body, win.surface.editing)
+        assertEquals(1, finishes)
+        win.changed(token, "first line")
+        assertEquals("last title", title.text)
+        assertEquals("first line", body.text)
+    }
+
     @Test fun removingAFieldCommitsExactlyOnce() {
         paint()
         win.focus(title)
