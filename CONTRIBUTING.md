@@ -1,0 +1,74 @@
+# MarkI 协作与升级
+
+## 改动放在哪里
+
+| 场景 | 实现与验证 |
+| --- | --- |
+| 选择文件夹、绘图、测量文字、分栏、滚动、焦点和系统读屏 | 改 MarkI。公共规则放在 commonMain，平台只连接系统 API。补对应的公共测试或平台测试，并让示例或独立接入检查覆盖公开入口 |
+| Git 查询、提交图的排布、差异解析、搜索结果和历史导航 | 改 Git 查看器。把能独立复现的通用能力需求交给 MarkI |
+| PDF、画布、批注、命令、保存和文档锁 | 改 Rhenium。应用自己核实操作对象和数据生命周期 |
+| 一个需求需要同时改框架和应用 | 先商定最小接口和一个能复现的场景。两个仓库分别提交，框架推送后应用再升级 |
+
+同一时间由一个维护者改 MarkI 的公共接口。应用开发者可用已有版本继续开发，在应用仓库内单独提交接入修改。应用里的依赖目录只用于构建和锁定版本，框架补丁回到本仓库处理。
+
+## 固定版本和本机联调
+
+推荐在应用仓库固定 MarkI 的完整 Git 提交。可用 Git 子模块，也可在应用中保存一份只含完整提交号的锁文件，在构建前取到独立的依赖目录。回退时还原应用的依赖提交和与之配套的接入修改。不同应用独立升级。正常构建不跟踪远端分支最新状态。
+
+[消费端示例](checks/consumer/settings.gradle.kts) 使用 Gradle 组合构建，根项目坐标为 `io.github.hshevin:mark-one-kt`。要允许临时使用本机开发版本，可以在应用的 `settings.gradle.kts` 中配置
+
+```kotlin
+val source = providers.gradleProperty("markiSource").orNull
+includeBuild(source ?: "vendor/mark-one-kt")
+```
+
+平时使用固定依赖。联调时传 `-PmarkiSource=/绝对路径/mark-one-kt`，不要将机器路径写进项目。若多个工程同时构建同一份框架，请使用各自的依赖检出目录和项目缓存，避免共享增量构建输出。合入应用前去掉本机覆盖，用已推送的提交再构建一次。仓库是私有的，构建机需要读取权限。
+
+从早期内嵌版本迁移时，移除原有 `:kit` 源码依赖，保留应用自身的目标、图标、打包和系统库链接参数。把框架和几何、颜色类型的导入合并为 `io.github.hshevin.marki.*`。若应用仍在使用自己的同名类型，在应用侧的接口边界显式转换。原生 C 接口的符号前缀已改为 `marki_`。普通窗口只需要 Kotlin 接口。
+
+## 交接清单
+
+1. 应用报告复现方式、系统及缩放、预期效果和当前框架提交。能用短数据或临时文件演示就不提交用户资料。
+2. 框架维护者交付仓库地址、完整提交号、改动的接口、迁移示例和实际验证范围。应用开发者先确认该提交已可从远端拉取。
+3. 应用在自己的仓库更新锁定提交并验证真实操作。涉及拖动或输入时同时验证取消、失焦或关闭。升级失败时保留上一版依赖，把最小复现发回框架。
+4. 只有确认多个应用都需要相同的行为时，才收拢新的业务抽象。独立仓库不改变已有产品的交付与许可安排。
+
+## 验证
+
+构建要求和各平台命令见 [README](README.md#运行示例)。独立消费端不加入主构建的子项目，避免它在编译时意外访问内部接口。可用两种方式检查。下面以 macOS 为例，在 MarkI 根目录使用 JDK 21。
+
+```sh
+./gradlew checkMarkIBoundary macosArm64Test :sample:linkDebugExecutableMacosArm64
+./gradlew -p checks/consumer linkDebugExecutableMacosArm64
+checks/consumer/build/bin/macosArm64/debugExecutable/Consumer.kexe
+```
+
+再用独立目录模拟 Maven 仓库，确保消费端可以只依赖产物。命令不会向公共服务器发布。
+
+```sh
+./gradlew -Dmaven.repo.local="$PWD/tmp/maven" publishToMavenLocal
+./gradlew -p checks/consumer -PmarkiRepo="$PWD/tmp/maven" clean linkDebugExecutableMacosArm64
+checks/consumer/build/bin/macosArm64/debugExecutable/Consumer.kexe
+```
+
+Linux 与 Windows 的消费端链接任务分别是 `linkDebugExecutableLinuxX64` 和 `linkDebugExecutableMingwX64`。从 Mac 交叉编译 Linux 时，框架和应用两边都传入绝对的 `-PlinuxSysroot`。实际运行会开窗、绘图、自动关闭并检查关闭通知只执行一次。
+
+## 来源
+
+初次导入从 Rhenium 的 `6ccc5d0ad922ff8589c03365a204659d54f5b60e` 提取 `desktop/kit` 的 22 次相关提交。筛选历史会改变提交号，提取后的末次提交是 `217c4c6`。同一版本的 `Pt`、`Rect`、`Rgba`、Gradle Wrapper 及许可单独导入。历史中早期提交用于溯源，独立构建从 `b5675f1` 起可用。
+
+随后按路径引入 Git 查看器的通用改动，来源提交包括 `651c5ec`（目录、曲线和等宽绘制）、`395472b`（文字测量）、`f752837`（平台图标与按键）和 `0f47b6d`（AppKit 最后一个窗口退出）。Git 的执行、解析、测试仓库和应用资源均留在原项目。
+
+## 首次拆仓验收
+
+源码提交 `dbcc984` 的调试构建使用 JDK 21、Gradle 8.13 和 Kotlin/Native 2.2.21。公共用例在每个目标上分别计入。所有新增的测试通过。
+
+| 环境 | 框架用例 | 独立消费应用 |
+| --- | ---: | --- |
+| macOS ARM64，AppKit | 108/108 | 打开、测量、绘制、定时关窗和退出通过 |
+| Debian 12 虚拟机，Rosetta 执行 Linux x64，Xvfb | 87/87 | 同上 |
+| 同一虚拟机，Wine 11 执行 Windows x64 | 97/99 | 同上 |
+
+两个依赖路径都已链接三端调试程序。组合构建在上述三种环境运行，临时 Maven 目录中的产物另在 Mac 运行。GTK 在 1 倍和 2 倍缩放下通过键鼠输入、独立 ATK 和外部 AT-SPI 检查，包括分栏、横向滚动、路径中带中文和空格的目录选择及取消。读屏测试使用一个连续的客户端会话。另在测试期间反复连接外部客户端时，系统 ATK 桥接库曾发出状态集告警，仅含 GTK 的对照程序也能复现。
+
+Wine 的临时字体只放在隔离测试环境。两条未通过的原有测试分别涉及系统 UI Automation 客户端的 `GetCurrentPatternAs(Invoke)` 返回未实现，以及原生多行输入框名称读成正文。UI Automation 提供程序的直接调用、方向查询和范围调整已通过。保留原始断言，仍需在 Windows 实机复验。实际读屏软件、Wayland、真实输入法和多显示器未在本轮验收。
