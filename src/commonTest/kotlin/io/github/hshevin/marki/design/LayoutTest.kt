@@ -150,6 +150,16 @@ class LayoutTest {
         assertEquals(0.0, ui.scroll.offset)
     }
 
+    @Test fun passwordDoesNotEnterMeasurementDrawingOrAccessibilityValues() {
+        val secret = TextField("secret", "Private", "hidden value", password = true)
+        val controls = scene.describeControls { render(400.0) { textField(secret) } }
+        assertTrue(controls.single().password)
+        assertNull(controls.single().value)
+        assertTrue(canvas.calls.none { it.first == secret.text })
+        assertEquals("•".repeat(secret.text.length), canvas.recording.labels.single())
+        assertFailsWith<IllegalArgumentException> { render(300.0) { searchField(secret) } }
+    }
+
     @Test fun sameFrameMustNotSilentlyPublishAmbiguousIdentities() {
         assertFailsWith<IllegalArgumentException> {
             render(350.0) {

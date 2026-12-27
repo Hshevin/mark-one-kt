@@ -5,10 +5,20 @@ import io.github.hshevin.marki.*
 /** 单行搜索框。跨帧保留 TextField，在 onChange 或 onSubmit 中处理业务。 */
 fun Ui.searchField(field: TextField, size: Size = Size.Natural) {
     require(!field.multiline && !field.password) { "Search needs a non-secret single-line field" }
+    input(field, "SearchField", Icon.SEARCH, size)
+}
+
+/** 单行原生编辑器，支持只读和保密字段。密码在非编辑状态只绘制掩码。 */
+fun Ui.textField(field: TextField, size: Size = Size.Natural) {
+    require(!field.multiline) { "Use Window.field or Surface.field for a multiline editor" }
+    input(field, "TextField", null, size)
+}
+
+private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Size) {
     val id = field.id
     val face = theme.type.body
     val sizes = theme.sizes
-    add(Node(id, "SearchField", theme, size, measure = {
+    add(Node(id, component, theme, size, measure = {
         Extent(sizes.field, maxOf(sizes.control, face.lineHeight + 4), sizes.minField)
     }, draw = { _, at, _ ->
         val host = state.host
@@ -17,8 +27,8 @@ fun Ui.searchField(field: TextField, size: Size = Size.Natural) {
         val edge = if (focus) colors.focus else if (scene.active(id)) colors.muted else colors.outline
         scene.outlined(at, colors.surface, edge, theme.shape.corner, if (focus) theme.shape.focus else theme.shape.border)
         val padding = theme.space.sm
-        val lead = padding + theme.icons.size + theme.space.xs
-        scene.icon(Icon.SEARCH, Rect(at.x + padding, at.y, theme.icons.size, at.h), colors.muted, theme.icons)
+        val lead = if (icon == null) padding else padding + theme.icons.size + theme.space.xs
+        if (icon != null) scene.icon(icon, Rect(at.x + padding, at.y, theme.icons.size, at.h), colors.muted, theme.icons)
         val inset = maxOf(2.0, theme.shape.focus)
         val edit = Rect(at.x + lead, at.y + inset, (at.w - lead - padding).coerceAtLeast(0.0),
             (at.h - 2 * inset).coerceAtLeast(0.0))
@@ -30,11 +40,16 @@ fun Ui.searchField(field: TextField, size: Size = Size.Natural) {
                 scene.fieldHit(field, visible) { host.focus(field) }
             }
         } else if (scene.describing) {
-            scene.describe(ControlInfo(id, edit, field.label, Role.FIELD, readOnly = field.readOnly))
+            scene.describe(ControlInfo(id, edit, field.label, Role.FIELD, readOnly = field.readOnly, password = field.password))
         }
         if (host?.editing !== field) {
             val placeholder = field.text.isEmpty()
-            label(id, if (placeholder) field.label else field.text, edit.outset(-1.0), face,
+            val display = when {
+                placeholder -> field.label
+                field.password -> "•".repeat(field.text.length)
+                else -> field.text
+            }
+            label(id, display, edit.outset(-1.0), face,
                 if (placeholder) colors.muted else colors.text, colors.surface, Overflow.ELLIPSIS)
         }
     }))
