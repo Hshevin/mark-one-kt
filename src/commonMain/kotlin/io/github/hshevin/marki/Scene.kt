@@ -40,7 +40,8 @@ open class Scene(
         try { draw() } finally { scope = previous }
     }
 
-    private fun scoped(subject: String?): String? {
+    /** Effective subject for the current scope, shared by painting and control registration. */
+    internal fun scoped(subject: String?): String? {
         val prefix = scope ?: return subject
         return if (subject == null) prefix else "${prefix.length}:$prefix$subject"
     }
