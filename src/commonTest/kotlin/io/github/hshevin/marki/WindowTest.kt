@@ -24,6 +24,7 @@ class WindowTest {
     private var native = ""
     private var wheel = Pt.ZERO
     private var editorStyle: FieldStyle? = null
+    private var select: (String, Boolean) -> String? = { _, _ -> error("unexpected chooser") }
     private val peer = object : WindowPeer {
         override fun redraw() { redraws++ }
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
@@ -42,7 +43,8 @@ class WindowTest {
         }
         override fun copy(text: String) = error("unexpected copy")
         override fun paste() = error("unexpected paste")
-        override fun chooseFile(title: String) = error("unexpected chooser")
+        override fun chooseFile(title: String) = select(title, false)
+        override fun chooseDirectory(title: String) = select(title, true)
         override fun confirm(message: String, accept: String, cancel: String) = error("unexpected dialog")
         override fun requestClose() = error("unexpected close")
     }
@@ -62,6 +64,33 @@ class WindowTest {
             }
             override fun closed() { closed++ }
         }
+    }
+
+    internal fun pickerCallbacks(pump: (() -> Boolean) -> Unit) {
+        val events = mutableListOf<String>()
+        var nested = false
+        select = { title, directory ->
+            events += if (directory) "directory $title" else "file $title"
+            nested = win.chooseFile("nested") { events += "nested result" }
+            if (directory) "example dir" else null
+        }
+        assertTrue(win.chooseDirectory("open") { events += "result $it" })
+        assertFalse(win.chooseFile("second") { events += "second result" })
+        assertNull(win.chooseDirectory("blocked"))
+        assertTrue(events.isEmpty())
+        pump { events.isNotEmpty() }
+        assertFalse(nested)
+        assertEquals(listOf("directory open", "result example dir"), events)
+        assertTrue(win.chooseFile("cancel") { events += "result $it" })
+        pump { events.size > 2 }
+        assertEquals(listOf("file cancel", "result null"), events.takeLast(2))
+        assertTrue(win.chooseDirectory("after close") { events += "stale" })
+        win.closed()
+        assertFalse(win.chooseFile("closed") { events += "unexpected" })
+        var done = false
+        MainLoop.post { done = true }
+        pump { done }
+        assertEquals(4, events.size)
     }
 
     private fun paint(scale: Double = 1.0) = win.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 400.0), scale, false)

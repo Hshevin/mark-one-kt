@@ -77,7 +77,9 @@ private class InputExample(private val window: Window, private val back: () -> U
         }
         label("输入示例", Rect(x, 12.0, width - 116, 36.0), 20.0, strong = true)
         button("directory", "选择文件夹…", Rect(x + width - 110, 14.0, 110.0, 32.0)) {
-            window.chooseDirectory("选择示例文件夹")?.let { directory = it; window.invalidate() }
+            window.chooseDirectory("选择示例文件夹") { path ->
+                if (path != null) { directory = path; window.invalidate() }
+            }
         }
         line(x, 59.0, width)
         label("只读内容", Rect(x, 82.0, width, 25.0), strong = true)
@@ -215,9 +217,13 @@ private class Notes(private val window: Window) : WindowContent {
 
     private fun choose() {
         window.finishText()
-        val path = window.chooseFile("选择参考文件") ?: return
-        current.file = path
-        dirty()
+        val note = current
+        window.chooseFile("选择参考文件") { path ->
+            if (path != null && current === note) {
+                note.file = path
+                dirty()
+            }
+        }
     }
 
     private fun copy() {

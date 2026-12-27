@@ -22,10 +22,35 @@ unset NO_AT_BRIDGE AT_SPI_BUS_ADDRESS GTK_MODULES
 timeout 75 xvfb-run -a -s '-screen 0 2048x1400x24 -nolisten tcp' dbus-run-session -- sh -eu -s -- \
     "$app" "$local_test" "$client" <<'CHECK'
 NO_AT_BRIDGE=1 G_DEBUG=fatal-criticals "$2"
-"$1" </dev/null &
+folder=$(mktemp -d)
+export HOME="$folder" XDG_CONFIG_HOME="$folder/config" XDG_DATA_HOME="$folder/data" XDG_CACHE_HOME="$folder/cache"
+chosen="$folder/示例 目录"
+mkdir "$chosen"
+app=$(realpath "$1")
+(cd "$chosen" && HOME="$chosen" G_DEBUG=fatal-criticals exec "$app" </dev/null) &
 pid=$!
-trap 'kill "$pid" 2>/dev/null || true' EXIT
+trap 'kill "$pid" 2>/dev/null || true; rm -rf "$folder"' EXIT
 window=$(xdotool search --sync --onlyvisible --name '^MarkI Notes$' | head -1)
 xdotool windowfocus --sync "$window"
-"$3" "$pid"
+# The accessibility client invokes the button inside GTK's modal event loop.
+# Answer the two dialogs on this X server, using the test home as the selected folder.
+(
+    for answer in open cancel; do
+        dialog=$(xdotool search --sync --onlyvisible --name '^选择示例文件夹$' | head -1)
+        xdotool windowfocus --sync "$dialog"
+        sleep .5
+        if [ "$answer" = open ]; then
+            xdotool key alt+Home
+            sleep .4
+            xdotool key alt+o
+        else
+            xdotool key Escape
+        fi
+        while xdotool getwindowname "$dialog" >/dev/null 2>&1; do sleep .04; done
+        xdotool windowfocus --sync "$window"
+    done
+) &
+driver=$!
+"$3" "$pid" "$chosen"
+wait "$driver"
 CHECK

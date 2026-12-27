@@ -120,8 +120,35 @@ class Window internal constructor(
     fun invalidate() { if (open) surface.invalidate() }
     fun copy(text: String) = open && surface.copy(text)
     fun paste(): String? = if (open) peer.paste() else null
-    fun chooseFile(title: String): String? = if (open) peer.chooseFile(title) else null
-    fun chooseDirectory(title: String): String? = if (open) peer.chooseDirectory(title) else null
+    private var picking = false
+
+    /** Synchronous entry points for callers outside system action callbacks. */
+    fun chooseFile(title: String): String? = pick { peer.chooseFile(title) }
+    fun chooseDirectory(title: String): String? = pick { peer.chooseDirectory(title) }
+
+    /** Open after returning from the current input or screen-reader request.
+     * False means the window is closed or already has a picker. Cancellation returns null.
+     * Closing the window discards any pending request or result. */
+    fun chooseFile(title: String, result: (String?) -> Unit) = queuePicker({ peer.chooseFile(title) }, result)
+    fun chooseDirectory(title: String, result: (String?) -> Unit) = queuePicker({ peer.chooseDirectory(title) }, result)
+
+    private fun pick(show: () -> String?): String? {
+        if (!open || picking) return null
+        picking = true
+        return try { show().takeIf { open } } finally { picking = false }
+    }
+
+    private fun queuePicker(show: () -> String?, result: (String?) -> Unit): Boolean {
+        if (!open || picking) return false
+        picking = true
+        post {
+            picking = false
+            val path = pick(show)
+            if (open) result(path)
+        }
+        return true
+    }
+
     fun confirm(message: String, accept: String, cancel: String) =
         (open || state == State.ASKING) && peer.confirm(message, accept, cancel)
     fun requestClose() { if (open) peer.requestClose() }

@@ -10,6 +10,10 @@ import kotlin.native.runtime.GC
 import kotlin.test.*
 
 class MainLoopTest {
+    @Test fun pickerYieldsToTheSystemAndDropsStaleRequests() {
+        WindowTest().pickerCallbacks(::pump)
+    }
+
     @Test fun changingAnotherEmbeddedFieldWaitsForItsCurrentLayout() {
         SemanticsTest().deferredTextChange(::pump)
     }

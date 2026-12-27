@@ -164,13 +164,36 @@ static void check_example(AtspiAccessible *app) {
     g_print("AT-SPI modal menu, virtualized reveal, read-only and protected fields OK\n");
 }
 
+// Use a single client throughout. Activating the button enters a nested GTK modal loop.
+// The helper waits for the chooser on this test's private X server before sending any key.
+static void check_folder(AtspiAccessible *app, const char *expected, gboolean cancel) {
+    AtspiAccessible *button = expect(app, ATSPI_ROLE_PUSH_BUTTON, "选择文件夹");
+    g_print("Opening folder picker for %s\n", cancel ? "cancel" : "selection");
+    click(button);
+    g_object_unref(button);
+    AtspiAccessible *dialog = expect(app, ATSPI_ROLE_FILE_CHOOSER, "选择示例文件夹");
+    for (int i = 0; i < 120 && state(dialog, ATSPI_STATE_SHOWING); ++i) tick();
+    g_assert_false(state(dialog, ATSPI_STATE_SHOWING));
+    g_object_unref(dialog);
+    AtspiAccessible *caption = expect(app, ATSPI_ROLE_STATIC, expected);
+    char *path = atspi_accessible_get_name(caption, NULL);
+    g_assert_cmpstr(path, ==, expected);
+    g_free(path);
+    g_object_unref(caption);
+    g_print("Native folder picker %s OK\n", cancel ? "cancel" : "selection");
+}
+
 int main(int argc, char **argv) {
-    g_assert_cmpint(argc, ==, 2);
+    g_assert_true(argc == 2 || argc == 3);
     g_assert_cmpint(atspi_init(), ==, 0);
     AtspiAccessible *app = application(atoi(argv[1]));
     check_list(app);
     check_editor(app);
     check_example(app);
+    if (argc == 3) {
+        check_folder(app, argv[2], FALSE);
+        check_folder(app, argv[2], TRUE);
+    }
     g_object_unref(app);
     atspi_exit();
     return 0;

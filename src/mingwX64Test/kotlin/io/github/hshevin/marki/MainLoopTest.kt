@@ -10,6 +10,13 @@ import kotlin.test.*
 import platform.windows.*
 
 class MainLoopTest {
+    @Test fun pickerYieldsToTheSystemAndDropsStaleRequests() {
+        val window = start()
+        WindowTest().pickerCallbacks { done ->
+            while (!done()) dispatch(take(window, WM_APP))
+        }
+    }
+
     @Test fun delayedHintsFollowTheLiveTargetAndNeverTakeInput() {
         val window = start()
         SemanticsTest().delayedHint { done ->
