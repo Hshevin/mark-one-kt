@@ -70,6 +70,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     var focused: TextField? = null
         private set
     val editing get() = if (placed != null) focused else null
+    /** Last placement in this surface's logical coordinates, including any Scene offsets and clip. */
+    internal val editingBounds: Rect? get() = placed?.box
     var closed = false
         private set
 

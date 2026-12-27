@@ -48,6 +48,20 @@ class LayoutInputTest {
         }
     }
 
+    @Test fun placementIsSurfaceLocalClippedAndOnlyAvailableDuringEditing() {
+        val explicit = Rect(70.0, 8.0, 90.0, 20.0)
+        surface.focus(field, explicit, style)
+        assertEquals(explicit, surface.editingBounds)
+        frame()
+        assertEquals(Rect(35.0, 70.0, 90.0, 25.0), surface.editingBounds)
+        origin = Pt(750.0, 30.0)
+        frame()
+        assertEquals(Rect(765.0, 70.0, 35.0, 25.0), surface.editingBounds)
+        surface.finishText()
+        assertNull(surface.editingBounds)
+        surface.close()
+    }
+
     @Test fun layoutDragKeepsOriginalCoordinatesAndEditorThroughCancelBlurAndRelease() {
         frame()
         surface.focus(field)
