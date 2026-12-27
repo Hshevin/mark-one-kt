@@ -9,8 +9,10 @@ internal class DockInput(private val view: DockView) : SurfaceContent {
     private var active: String? = null
     private val keys = mutableMapOf<String, String>()
 
+    private fun accepts(id: String) = view.modalOwner == null || view.modalOwner == id
+
     private fun visible(id: String): Boolean {
-        if (view.retired) return false
+        if (view.retired || !accepts(id)) return false
         if (id.isEmpty()) return view.key == 0
         val layout = workspace.layout
         val tabs = layout.tabs(id) ?: return false
@@ -28,6 +30,7 @@ internal class DockInput(private val view: DockView) : SurfaceContent {
         val leaf = area.leaves.lastOrNull { it.bounds.contains(p) } ?: return null
         if (leaf.tabs?.collapsed == true) return null
         val id = leaf.tabs?.active.orEmpty()
+        if (!accepts(id)) return null
         val input = inputs[id] ?: return null
         val top = leaf.bounds.y + if (leaf.tabs == null) 0.0 else workspace.style.header
         if (p.y < top) return null
@@ -50,9 +53,15 @@ internal class DockInput(private val view: DockView) : SurfaceContent {
         target.input.press(at - target.origin, clicks, shift, middle, hit?.takeUnless { it.id.startsWith(view.prefix) })
     }
 
-    override fun drag(at: Pt) { held?.let { it.input.drag(at - it.origin) } }
+    override fun drag(at: Pt) {
+        if (held == null) return
+        view.refreshInput()
+        held?.let { it.input.drag(at - it.origin) }
+    }
 
     override fun release(at: Pt) {
+        if (held == null) return
+        view.refreshInput()
         val target = held ?: return
         held = null
         target.input.release(at - target.origin)
@@ -71,16 +80,19 @@ internal class DockInput(private val view: DockView) : SurfaceContent {
 
     override fun key(event: Key): Boolean {
         if (view.retired || view.hasMenu) return false
-        val id = keys[event.name] ?: active ?: inputs.keys.firstOrNull(::visible) ?: return false
+        val id = view.modalOwner ?: keys[event.name] ?: active ?: inputs.keys.firstOrNull(::visible) ?: return false
+        val receiver = inputs[id] ?: return false
         if (!visible(id)) return false
         active = id
         keys[event.name] = id
-        return inputs.getValue(id).key(event)
+        return receiver.key(event)
     }
 
     override fun keyUp(event: Key) {
+        if (event.name !in keys) return
+        view.refreshInput()
         val id = keys.remove(event.name) ?: return
-        inputs.getValue(id).keyUp(event)
+        if (visible(id)) inputs.getValue(id).keyUp(event)
     }
 
     /** Clear owners before application callbacks, which can themselves change the layout. */

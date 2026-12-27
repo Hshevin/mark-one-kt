@@ -5,6 +5,9 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     private val style get() = workspace.style
     val input = DockInput(this)
     val hasMenu get() = menu != null
+    // Null means no child modal. The empty id is a real input owner (the center).
+    var modalOwner: String? = null
+        private set
     val prefix = "${workspace.id}/dock/"
     private val context = PanelContext(window, workspace::invalidate)
     var retired = false
@@ -53,12 +56,17 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val field = observed
         val surface = window?.surface
         val watch = field != null && surface != null && !surface.declares(field)
-        workspace.paintPanel(id, context, scene, box)
+        if (scene.modalLayer { workspace.paintPanel(id, context, scene, box) }) {
+            modalOwner = id
+            registeredBy = null
+        }
         if (watch && surface.declares(field)) registeredBy = id
     }
 
     fun paint(scene: Scene, at: Rect) {
         if (retired) return
+        val previousModal = modalOwner
+        modalOwner = null
         observed = pendingFocus?.field ?: window?.surface?.editing
         registeredBy = null
         bounds = Rect(0.0, 0.0, at.w, at.h)
@@ -67,7 +75,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val areas = workspace.geometry.areas(layout, bounds, key)
         val preview = workspace.drag?.preview?.takeIf { it.window == key }
         scene.inside(at) {
-            scene.scope(workspace.id) {
+            scene.inputGroup(workspace.id) {
                 scene.fill(bounds, scene.colors.paper)
                 for ((index, area) in areas.withIndex()) {
                     val floating = index != 0
@@ -92,6 +100,11 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
                 if (preview != null) preview(scene, preview)
                 menu?.paint(scene, "${prefix}menu", "工作区面板", anchor, bounds, ::dismiss, workspace::invalidate)
             }
+        }
+        if (modalOwner != null && previousModal != modalOwner) {
+            if (window?.surface?.pressed == true) window.cancelPointer()
+            input.reconcile()
+            modalOwner?.let(input::select)
         }
         val transfer = pendingFocus ?: return
         pendingFocus = null
@@ -359,10 +372,19 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     }
 
     fun dismiss() { menu = null }
+
+    /** Wheel and key events can arrive after a popup opens but before the next native paint.
+     * Reuse Window's layout pass. Embedded hosts supply their input targets with each frame. */
+    fun refreshInput() {
+        val surface = window?.surface ?: return
+        if (!retired && surface.canAct && surface.needsFrame) surface.refreshActions()
+    }
+
     fun key(event: Key): Boolean {
         if (retired) return false
-        if (workspace.docking == null) return input.key(event)
+        refreshInput()
         menu?.let { return it.key(event, ::dismiss, workspace::invalidate) }
+        if (modalOwner != null || workspace.docking == null) return input.key(event)
         if (event.name == "f2" && !event.command && !event.alt && !event.control) {
             showPanels()
             return true
@@ -375,6 +397,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     }
 
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
+        refreshInput()
         val current = menu ?: return input.wheel(at, dx, dy, zoom)
         if (current.scroll(dy)) workspace.invalidate()
     }
