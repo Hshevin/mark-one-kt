@@ -60,6 +60,77 @@ class InteractionTest {
 
     @AfterTest fun close() = win.closed()
 
+    @Test fun focusFeedbackUsesTheLiveSerialAndNeverResurrectsPreviousFocus() {
+        var enabled = true
+        var visible = true
+        var modal = false
+        var duringPaint: String? = null
+        val host = Window(design.options("focus", "Focus"), peer) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    duringPaint = window.surface.focusedControlId
+                    if (visible) scene.button("first", "First", Rect(0.0, 0.0, 90.0, 36.0), enabled = enabled) {}
+                    scene.button("second", "Second", Rect(100.0, 0.0, 90.0, 36.0)) {}
+                    if (modal) {
+                        scene.modal()
+                        scene.button("close", "Close", Rect(8.0, 8.0, 90.0, 36.0)) {}
+                    }
+                }
+            }
+        }
+        val access = host.surface
+        fun paint() = host.paint(canvas, Rect(0.0, 0.0, 400.0, 300.0), 1.0, false)
+        fun focusFirst() {
+            val first = access.semantics.nodes.single { it.info.id == "first" }
+            assertTrue(access.perform(first.serial, Act.FOCUS))
+            assertEquals("first", access.focusedControlId)
+        }
+        try {
+            paint()
+            assertNull(access.focusedControlId)
+            assertSame(Semantics.EMPTY, access.semantics)
+            assertTrue(access.key(Key("f6")))
+            assertEquals("first", access.focusedControlId)
+            paint()
+            assertEquals("first", duringPaint)
+            repeat(3) { assertTrue(access.key(Key("tab"))) }
+            assertEquals("second", access.focusedControlId)
+            paint()
+            assertEquals("second", duringPaint)
+            assertTrue(access.key(Key("escape")))
+            assertNull(access.focusedControlId)
+            paint()
+            focusFirst()
+            access.press(Pt(5.0, 5.0))
+            assertNull(access.focusedControlId)
+            access.cancelPointer()
+            focusFirst()
+            access.blur()
+            assertNull(access.focusedControlId)
+            focusFirst()
+            access.cover(Rect(0.0, 0.0, 20.0, 20.0))
+            assertNull(access.focusedControlId)
+            access.cover(null)
+            paint()
+            focusFirst()
+            enabled = false
+            paint()
+            assertNull(access.focusedControlId)
+            enabled = true
+            paint()
+            focusFirst()
+            visible = false
+            paint()
+            assertNull(access.focusedControlId)
+            visible = true
+            paint()
+            focusFirst()
+            modal = true
+            paint()
+            assertNull(access.focusedControlId)
+        } finally { host.closed() }
+    }
+
     @Test fun pointerCancelAndChangingSubjectsRetireActionsIncludingReaderSerials() {
         draw()
         assertTrue(surface.semantics.nodes.isEmpty())
