@@ -59,7 +59,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
                 for ((index, area) in areas.withIndex()) {
                     val floating = index != 0
                     if (floating) {
-                        scene.rounded(area.bounds.outset(4.0).translate(0.0, 2.0), Rgba(0, 0, 0, 22))
+                        scene.fill(area.bounds.outset(4.0).translate(0.0, 2.0), Rgba(0, 0, 0, 22))
                         scene.fill(area.bounds, scene.colors.paper)
                         scene.shield("${prefix}frame/${area.key}", area.bounds) {
                             if (workspace.docking != null) workspace.update(workspace.layout.front(area.leaves.first().tabs!!.active))
@@ -139,8 +139,13 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         scene.button("${prefix}actions/$active", "…", strip.menu, name = "${title}面板选项",
             hint = "移动、合并或切换标签") { actions(tabs, strip.menu) }
         val fold = if (tabs.collapsed) "展开" else "折叠"
-        scene.button("${prefix}fold/$active", if (tabs.collapsed) "＋" else "−", strip.fold,
+        scene.button("${prefix}fold/$active", "", strip.fold,
             name = fold + title, hint = fold + title) { workspace.collapse(active, !tabs.collapsed) }
+        if (strip.fold.w >= 10) {
+            val p = strip.fold.center
+            scene.fill(Rect(p.x - 4, p.y - .75, 8.0, 1.5), c.text)
+            if (tabs.collapsed) scene.fill(Rect(p.x - .75, p.y - 4, 1.5, 8.0), c.text)
+        }
         scene.button("${prefix}close/$active", "×", strip.close, danger = true,
             name = "关闭$title", hint = "关闭$title · F2 重新打开") { workspace.close(active) }
         scene.line(box.x, bar.bottom - 1, box.w)
@@ -205,8 +210,10 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val split = divider.split
         val axis = split.axis
         val pane = split.first
-        val owner = divider.node.pane.panels().first()
-        val id = "${prefix}split/${divider.node.side}/$owner"
+        // Nested panes can share the same leading panel and side, but not the same membership.
+        val members = divider.node.pane.panels()
+        val owner = members.first()
+        val id = "${prefix}split/${divider.node.side}/${members.size}/$owner"
         fun track(width: Double) = axis.slice(pane, split.position - width / 2, width)
         scene.fill(track(1.0), if (scene.active(id)) scene.colors.secondary else scene.colors.hairline)
         if (!divider.adjustable || split.maximum <= split.minimum) return
@@ -217,8 +224,14 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         if (scene.describing) {
             val range = ControlRange(split.minimum, split.maximum, split.position,
                 minOf(10.0, split.maximum - split.minimum), axis.other)
-            scene.adjustable(id, title, box, Role.SPLITTER, range, null, { split.position }) {
-                workspace.update(change(it))
+            var position = split.position
+            var current = layout
+            scene.adjustable(id, title, box, Role.SPLITTER, range, null, { position }) {
+                if (workspace.layout === current) {
+                    position = it
+                    current = change(it)
+                    workspace.update(current)
+                }
             }
         }
         resizeDrag(scene, id, box, title, layout) { delta ->
@@ -317,9 +330,11 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         action("float", "在主窗口内浮动") {
             workspace.dock(id, Dock.Floating(Rect(40.0, 40.0, 260.0, 300.0)))
         }
-        if (workspace.canDetach && key == 0) {
+        if (workspace.canDetach && (key == 0 || workspace.layout.frame(key)?.root?.panels()?.size != 1)) {
             action("detach", "移至独立窗口") { workspace.detach(id) }
         }
+        val adjust = adjustments(tabs)
+        if (adjust.isNotEmpty()) action("adjust", "排列与尺寸…") { open(adjust, at) }
         for (target in workspace.panels.values) {
             if (target.id !in tabs.ids && workspace.isSelected(target.id)) {
                 action("tab/${target.id}", "与「${target.title}」合并") { workspace.dock(id, Dock.Tab(target.id)) }

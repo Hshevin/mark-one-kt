@@ -93,7 +93,7 @@ class Workspace internal constructor(
     /** Open a real platform window. Returns false without changing layout if unavailable. */
     fun detach(id: String): Boolean {
         if (!canDetach || !isOpen(id)) return false
-        if (isDetached(id)) {
+        if (isDetached(id) && layout.frameOf(id)?.root?.panels()?.size == 1) {
             windows.activate(id)
             return false
         }

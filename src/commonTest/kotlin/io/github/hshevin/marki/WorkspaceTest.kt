@@ -141,7 +141,7 @@ class WorkspaceTest {
 
     @Test fun splitterDragAndAccessibleRangeRespectMinimaAndCaptureLifetime() {
         frame()
-        val id = "split/LEFT/tools"
+        val id = "split/LEFT/1/tools"
         val start = press(id)
         val saved = workspace.save()
         controls.move(start + Pt(-200.0, 0.0))
@@ -157,13 +157,14 @@ class WorkspaceTest {
         assertEquals(bounds.x + 230, hit(id).x)
         val splitter = controls.semantics.nodes.single { it.info.id.endsWith(id) }
         assertTrue(controls.perform(splitter.serial, Act.INCREMENT))
+        assertTrue(controls.perform(splitter.serial, Act.INCREMENT))
         frame()
-        assertEquals(bounds.x + 240, hit(id).x)
+        assertEquals(bounds.x + 250, hit(id).x)
         workspace.collapse("tools")
         frame()
         assertFalse(controls.perform(splitter.serial, Act.INCREMENT))
         click("expand/tools")
-        assertEquals(bounds.x + 240, hit(id).x)
+        assertEquals(bounds.x + 250, hit(id).x)
     }
 
     @Test fun presetsKeepContentAndCommandsAndStaleReleasesCannotResurrectPanels() {
@@ -225,6 +226,48 @@ class WorkspaceTest {
         frame()
         invoke("reset")
         assertTrue(workspace.panelIds.all { workspace.isOpen(it) })
+    }
+
+    @Test fun nestedSplitsOnTheSameSideKeepSeparateLiveAccessibleHandles() {
+        val nested = Workspace("nested", {}, docking = DockOptions()) {
+            panel("first", "First", Dock.left(430.0)) { _, _ -> }
+            panel("second", "Second", Dock.left(190.0, "first")) { _, _ -> }
+        }
+        fun draw(): List<SemanticNode> {
+            val scene = controls.scene(TestCanvas(), palette, 1.0)
+            controls.describe(scene, outer) { nested.paint(scene, bounds) }
+            return controls.semantics.nodes.filter { it.info.role == Role.SPLITTER }
+        }
+        val bars = draw()
+        assertEquals(listOf(190.0, 430.0), bars.map { it.info.range?.current })
+        assertTrue(controls.perform(bars.first().serial, Act.INCREMENT))
+        assertEquals(listOf(200.0, 430.0), draw().map { it.info.range?.current })
+        assertTrue(controls.perform(bars.last().serial, Act.DECREMENT))
+        assertEquals(listOf(200.0, 420.0), draw().map { it.info.range?.current })
+    }
+
+    @Test fun panelMenuCanReorderSplitAndMoveWithoutPointerCapture() {
+        frame()
+        fun invoke(id: String) {
+            val entry = controls.semantics.nodes.single { it.info.id == "studio/dock/$id" }
+            assertTrue(controls.perform(entry.serial, Act.PRESS))
+            frame()
+        }
+        fun adjust(id: String) {
+            invoke("actions/layers")
+            invoke("move/adjust")
+            invoke("adjust/$id")
+        }
+        adjust("tab/1")
+        assertEquals(listOf("history", "layers"), workspace.layout.tabs("layers")?.ids)
+        adjust("split/BOTTOM")
+        assertEquals(listOf("layers"), workspace.layout.tabs("layers")?.ids)
+        assertTrue(hit("drag/layers").y > hit("drag/history").y)
+        workspace.dock("layers", Dock.Floating(Rect(90.0, 130.0, 260.0, 320.0)))
+        workspace.collapse("layers")
+        frame()
+        adjust("float/1")
+        assertEquals(Rect(114.0, 130.0, 260.0, 320.0), workspace.layout.frameOf("layers")?.bounds)
     }
 
     @Test fun invalidDeclarationsFailBeforeAFrameIsDrawn() {
