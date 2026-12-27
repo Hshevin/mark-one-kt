@@ -62,6 +62,8 @@ internal class DockWindows(
     }
 
     fun preview(session: DockDrag, from: DockView, point: Pt): DockPreview? {
+        // Avoid native screen and stacking queries for ordinary in-window drags.
+        if (children.isEmpty() && from === main && from.bounds.contains(point)) return session.over(from, point)
         val host = desktop ?: return session.over(from, point)
         val source = from.window?.desktop?.frame
         val global = source?.toDesktop(from.origin + point)
@@ -105,9 +107,11 @@ internal class DockWindows(
 
     /** Finish editing on the old Surface before changing trees. A completion callback can itself
      * change the layout. The caller checks the revision again before publishing the move. */
-    fun endMovingEdit(before: DockLayout, after: DockLayout): Pair<String, TextField>? {
-        if (before.detached.isEmpty() && after.detached.isEmpty()) return null
+    fun endMovingEdits(before: DockLayout, after: DockLayout): List<Pair<String, TextField>> {
+        if (before.detached.isEmpty() && after.detached.isEmpty()) return emptyList()
+        val edits = mutableListOf<Pair<String, TextField>>()
         for (view in views()) {
+            if (main.retired || workspace.layout !== before) break
             val surface = view.window?.surface ?: continue
             val field = surface.editing ?: continue
             val id = view.editingPanel(field, before) ?: continue
@@ -118,15 +122,19 @@ internal class DockWindows(
             val key = after.detached.find { it.root.tabs(id) != null }?.key ?: 0
             if (key == view.key) continue
             surface.finishText()
-            return if (surface.focused == null) id to field else null
+            if (surface.focused == null) edits += id to field
         }
-        return null
+        return edits
     }
 
-    fun transfer(edit: Pair<String, TextField>?, layout: DockLayout) {
-        val (id, field) = edit ?: return
-        val key = layout.detached.find { it.root.tabs(id) != null }?.key ?: 0
-        view(key)?.focusAfterPaint(id, field, layout)
+    fun transfer(edits: List<Pair<String, TextField>>, layout: DockLayout) {
+        if (edits.isEmpty()) return
+        // A preset can swap several live editors at once. Each receiving surface has one slot.
+        val assigned = mutableSetOf<Int>()
+        for ((id, field) in edits) {
+            val key = layout.detached.find { it.root.tabs(id) != null }?.key ?: 0
+            if (assigned.add(key)) view(key)?.focusAfterPaint(id, field, layout)
+        }
     }
 
     fun sync(previous: DockLayout, next: DockLayout, restoring: Boolean): Boolean {

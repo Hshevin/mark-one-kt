@@ -16,7 +16,8 @@ class DockWindowsTest {
 
     private inner class Peer(var location: DesktopFrame?) : WindowPeer, DesktopWindow {
         override val desktop get() = this
-        override val frame get() = location
+        var frameReads = 0
+        override val frame get() = location.also { frameReads++ }
         lateinit var window: Window
         var activations = 0
         var closes = 0
@@ -70,14 +71,16 @@ class DockWindowsTest {
         for (child in children.toList()) child.window.closed()
     }
 
-    private fun start(native: Boolean = true, inputEvents: SurfaceContent? = null) {
+    private fun start(native: Boolean = true, inputEvents: SurfaceContent? = null, other: TextField? = null) {
         main.window = Window(options, main) { window ->
             workspace = window.workspace("desk", docking = DockOptions(nativeWindows = native)) {
                 center { _, _ -> }
                 panel("tools", "Tools", Dock.left(170.0), input = inputEvents) { scene, _ ->
                     this.window!!.field(scene, input, Rect(5.0, 4.0, 115.0, 25.0))
                 }
-                panel("layers", "Layers", Dock.right()) { _, _ -> }
+                panel("layers", "Layers", Dock.right()) { scene, _ ->
+                    if (other != null) this.window!!.field(scene, other, Rect(5.0, 4.0, 115.0, 25.0))
+                }
                 panel("props", "Properties", Dock.Tab("layers")) { _, _ -> }
             }
             object : WindowContent by workspace {
@@ -85,6 +88,14 @@ class DockWindowsTest {
             }
         }
         main.draw()
+    }
+
+    @Test fun localMotionDoesNotQueryTheNativeWindowStack() {
+        start()
+        main.drag("props", Pt(360.0, 250.0), true)
+        assertTrue(workspace.isFloating("props"))
+        assertEquals(0, main.frameReads)
+        main.window.closed()
     }
 
     @Test fun capturedDragCrossesOriginAndDpiWithoutMovingAnythingUntilRelease() {
@@ -319,6 +330,35 @@ class DockWindowsTest {
         assertEquals(1, endings)
         assertNull(children.single().window.surface.focused)
         main.window.closed()
+    }
+
+    internal fun swapEditors(pump: (() -> Boolean) -> Unit) {
+        val other = TextField("other", "Layer", "B")
+        start(other = other)
+        assertTrue(workspace.detach("layers"))
+        val child = children.single()
+        main.draw()
+        child.draw()
+        main.window.focus(input)
+        child.window.focus(other)
+        main.draw()
+        child.draw()
+        assertSame(input, main.window.surface.editing)
+        assertSame(other, child.window.surface.editing)
+        val frame = workspace.layout.detached.single()
+        val layout = DockLayout(
+            root = DockSplit(DockSide.RIGHT, 240.0, DockTabs(listOf("layers")), DockCenter),
+            detached = listOf(frame.copy(root = DockTabs(listOf("tools")))), closed = setOf("props"))
+        assertTrue(workspace.restore(layout.encode()))
+        assertEquals("confirmed", input.text)
+        assertEquals("confirmed", other.text)
+        assertNull(main.window.surface.editing)
+        assertNull(child.window.surface.editing)
+        child.draw()
+        main.draw()
+        pump { main.window.surface.editing === other && child.window.surface.editing === input }
+        main.window.closed()
+        child.window.closed()
     }
 
     internal fun restoreDuringCreation(pump: (() -> Boolean) -> Unit) {

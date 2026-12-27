@@ -185,7 +185,7 @@ class Workspace internal constructor(
     internal fun update(next: DockLayout, restoring: Boolean = false): Boolean {
         if (disposed) return false
         val previous = layout
-        val edit = windows.endMovingEdit(previous, next)
+        val edits = windows.endMovingEdits(previous, next)
         if (disposed || layout !== previous) return false
         drag = null
         resize = null
@@ -193,7 +193,7 @@ class Workspace internal constructor(
         layout = next
         val ok = windows.sync(previous, next, restoring)
         if (!ok) layout = previous
-        windows.transfer(edit, layout)
+        windows.transfer(edits, layout)
         windows.reconcileInput()
         invalidate()
         return ok && previous != next

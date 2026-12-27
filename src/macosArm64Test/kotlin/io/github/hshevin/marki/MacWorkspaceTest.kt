@@ -120,6 +120,10 @@ class MacWorkspaceTest {
         DockWindowsTest().restoreDuringCreation(::pump)
     }
 
+    @Test fun aPresetCanSwapTwoEditingPanelsBetweenExistingWindows() {
+        DockWindowsTest().swapEditors(::pump)
+    }
+
     @Test fun aPaletteOverTheCanvasReceivesADropEvenAfterTheOwnerBecomesKey() = host { main ->
         assertTrue(workspace.detach("props"))
         val child = paletteWindow()
