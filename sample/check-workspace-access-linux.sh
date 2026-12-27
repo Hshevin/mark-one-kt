@@ -53,6 +53,26 @@ for mode in dock fixed; do
     fi
     "$2" "$pid" "$mode"
     if [ -n "$driver" ]; then wait "$driver"; driver=; fi
+    if [ -z "$server" ] && [ "$mode" = fixed ]; then
+        # At 108% zoom, move 19 by 3. Snap the right edge to the bars and leave 22 document
+        # units both below the title and above the wave. The two axes use different constraints.
+        # Read the application's accessible X/Y fields during preview, after Escape and at rest.
+        move() { xdotool mousemove --window "$main" "$(($1 * GDK_SCALE))" "$(($2 * GDK_SCALE))"; }
+        drag() { move 349 404; xdotool mousedown 1; move 368 407; }
+        "$2" "$pid" position 44 156
+        drag
+        "$2" "$pid" position 66 158
+        xdotool key Escape mouseup 1
+        "$2" "$pid" position 44 156
+        drag
+        xdotool mouseup 1
+        "$2" "$pid" position 66 158
+        move 373 404
+        xdotool mousedown 1 keydown space
+        move 377 407
+        xdotool mouseup 1 keyup space
+        "$2" "$pid" position 70 161
+    fi
     xdotool windowfocus --sync "$main" key --delay 160 ctrl+w
     if [ -n "$server" ]; then
         # Weston may still be animating the previous surface after the AT-SPI focus change.

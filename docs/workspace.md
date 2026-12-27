@@ -150,7 +150,7 @@ fun align(session: SnapSession, proposal: Rect, zoom: Double, bypass: Boolean): 
 
 | 系统 | 支持范围 |
 | --- | --- |
-| macOS ARM64 | AppKit 的独立 NSWindow，共用应用事件循环。按屏幕可用区域放置，使用点坐标 |
+| macOS ARM64 | AppKit 的独立 NSWindow，共用应用事件循环。面板位于文档上层，切换到其他应用时隐藏。按屏幕可用区域放置，使用点坐标 |
 | Linux x64，GTK 3 / X11 | 独立 GTK 顶层窗口，支持跨窗拖动，使用 GDK 逻辑坐标。窗口管理器可以约束或取整最终位置 |
 | Linux x64，GTK 3 / Wayland | 仍可请求独立窗口。位置由合成器决定，无法用全局坐标判定另一窗口的落点。使用面板选项中的停靠、合并或主窗口内浮动命令返回 |
 | Windows x64 | 独立 Win32 窗口。按各窗口和目标显示器的 DPI 换算客户区与桌面坐标，适配负坐标显示器 |
@@ -170,6 +170,8 @@ MARKI_TEST_WESTON=1 sample/check-workspace-access-linux.sh
 MARKI_TEST_WESTON=1 GDK_SCALE=2 sample/check-workspace-access-linux.sh
 ```
 
-[鼠标和键盘检查](../sample/check-workspace-linux.sh) 验证拆窗、回靠、焦点、预设位置与固定模式。[AT-SPI 检查](../sample/check-workspace-access-linux.sh) 使用[独立进程](../sample/tests/workspace-atspi.c) 操作实际的分隔条、菜单、字段和面板。模拟环境无法覆盖所有系统策略。实机验收可把独立窗口移到另一缩放比的屏幕，在两边各拖一次，保存预设并移除副屏，再检查标题栏是否可见、能否回靠、Esc 是否取消，以及关闭主窗后是否还有子窗。
+[鼠标和键盘检查](../sample/check-workspace-linux.sh) 验证拆窗、回靠、焦点、预设位置与固定模式。Openbox 模式另测两个窗口重叠时的标签合并。[AT-SPI 检查](../sample/check-workspace-access-linux.sh) 使用[独立进程](../sample/tests/workspace-atspi.c) 操作实际的分隔条、菜单、字段和面板。在 X11 下，客户端还会读取固定工作区中的图形坐标，核对吸附预览、Esc 取消、提交与空格绕过。
 
 `MARKI_TEST_WESTON=1` 在私有 Xvfb 内运行 Weston，不使用 Xwayland。被测应用通过 Wayland 连接合成器。此项验证拆窗、菜单回靠、跨窗编辑、固定布局和退出，不依赖跨窗指针坐标。
+
+模拟环境无法覆盖所有系统策略。实机验收可把独立窗口移到另一缩放比的屏幕，在两边各拖一次，保存预设并移除副屏，再检查标题栏是否可见、能否回靠、Esc 是否取消，以及关闭主窗后是否还有子窗。

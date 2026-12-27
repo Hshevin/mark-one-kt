@@ -77,18 +77,18 @@ click "$main" 970 505
 xdotool key ctrl+a
 xdotool type 'Solar'
 expect Solar
-xdotool key Escape
 # The final position is outside the window. A preview and a cancellation never create a toplevel.
 drag "$main" 955 442 "$main" 1340 250
 single
 xdotool key Escape
 drop
 single
+expect Solar
 drag "$main" 955 442 "$main" 1340 250
 single
 drop
 palette
-click "$child" 70 82
+# No field click here or after docking back. The keyboard must follow the same editor.
 expect Solar
 xdotool type 'Orbit'
 expect Orbit
@@ -97,7 +97,6 @@ drag "$child" 70 16 "$main" 1000 74
 drop
 single
 focus "$main"
-click "$main" 970 136
 expect Orbit
 xdotool key Escape
 # Restore the default layout, then save a preset with a real window. Switch away and back.

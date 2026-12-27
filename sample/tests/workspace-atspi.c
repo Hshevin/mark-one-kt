@@ -16,6 +16,20 @@ static void select_tab(AtspiAccessible *root, const char *name) {
     g_object_unref(tab);
 }
 
+static void metric(AtspiAccessible *root, const char *axis, const char *expected) {
+    AtspiAccessible *node = expect(root, ATSPI_ROLE_STATIC, axis);
+    char *value = NULL;
+    for (int i = 0; i < 100; ++i) {
+        tick();
+        g_free(value);
+        value = atspi_accessible_get_description(node, NULL);
+        if (g_strcmp0(value, expected) == 0) break;
+    }
+    g_assert_cmpstr(value, ==, expected);
+    g_free(value);
+    g_object_unref(node);
+}
+
 static void exercise_docks(AtspiAccessible *app, AtspiAccessible *root) {
     AtspiAccessible *grip = expect(root, ATSPI_ROLE_SPLIT_PANE, "调整工具分栏");
     AtspiValue *range = atspi_accessible_get_value_iface(grip);
@@ -75,18 +89,24 @@ static void exercise_docks(AtspiAccessible *app, AtspiAccessible *root) {
 
 int main(int argc, char **argv) {
     setlocale(LC_ALL, "");
-    g_assert_cmpint(argc, ==, 3);
+    g_assert_true(argc == 3 || (argc == 5 && g_str_equal(argv[2], "position")));
     g_assert_cmpint(atspi_init(), ==, 0);
     AtspiAccessible *app = application(atoi(argv[1]));
     AtspiAccessible *root = expect(app, ATSPI_ROLE_FRAME, "MarkI Studio");
-    select_tab(root, "色板");
-    select_tab(root, "图层");
+    if (argc == 5) {
+        metric(root, "X", argv[3]);
+        metric(root, "Y", argv[4]);
+        g_print("Canvas position %s, %s\n", argv[3], argv[4]);
+    } else {
+        select_tab(root, "色板");
+        select_tab(root, "图层");
+    }
     if (g_str_equal(argv[2], "fixed")) {
         g_assert_null(find(root, ATSPI_ROLE_SPLIT_PANE, "分栏", 0));
         g_assert_null(find(root, ATSPI_ROLE_PUSH_BUTTON, "面板选项", 0));
         g_assert_null(find(root, ATSPI_ROLE_PUSH_BUTTON, "关闭工具", 0));
         g_object_unref(expect(root, ATSPI_ROLE_CHECK_BOX, "智能吸附"));
-    } else exercise_docks(app, root);
+    } else if (g_str_equal(argv[2], "dock")) exercise_docks(app, root);
     g_print("AT-SPI workspace %s passed\n", argv[2]);
     g_object_unref(root);
     g_object_unref(app);
