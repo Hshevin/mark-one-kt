@@ -47,8 +47,7 @@ internal fun Ui.exampleThemeEditor(model: GalleryModel) {
         text("brand.label", "品牌色", theme.type.label)
         row("brand.row") {
             textField(model.brand)
-            for ((name, color) in listOf("蓝" to Scheme.light.accent, "绿" to Rgba(0, 120, 94),
-                "紫" to Rgba(104, 68, 186))) {
+            for ((name, color) in model.presets) {
                 themed(theme.branded(color)) {
                     button("preset.$name", name, ButtonStyle.PRIMARY, selected = model.accent == color) {
                         model.preset(color)

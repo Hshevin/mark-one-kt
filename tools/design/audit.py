@@ -1,0 +1,173 @@
+"""Checks over observed native frames, plus narrow source rules for design declarations."""
+from functools import lru_cache
+from itertools import combinations
+from pathlib import Path
+import math
+import re
+
+from catalog import GALLERY, STARTER, closing, code_only, location, relative
+
+
+CHECK_SOURCES = (GALLERY / "Gallery.kt", GALLERY / "Pages.kt", GALLERY / "Recipes.kt", STARTER)
+FIXTURES = ("Broken", "Intentional", "Subpixel")
+ACTIONABLE = {"BUTTON", "FIELD", "ITEM", "MENU_ITEM", "CHECK_BOX", "SCROLL_BAR", "SPLITTER"}
+EPS = 0.001
+
+
+def style_issues(path):
+    """Inspect application declarations only. Custom Scene code has its own coordinate and color model."""
+    text = path.read_text(encoding="utf-8")
+    mask = code_only(text)
+    allowed = []
+    for item in re.finditer(r"\bcustom\s*\(", mask):
+        try:
+            end = closing(mask, item.end() - 1) + 1
+            brace = re.match(r"\s*\{", mask[end:])
+            if brace:
+                start = end + brace.end() - 1
+                allowed.append((start, closing(mask, start, "{", "}")))
+        except ValueError:
+            # A compiler error must not silently exempt the rest of the file.
+            continue
+    pattern = re.compile(
+        r"\b(?:Rgba(?:\.from(?:Hex|Argb|List))?|TextStyle|IconStyle|Shape|Spacing|Sizes)\s*\(\s*(?=[\d.]|0x)"
+        r"|\bRgba\.fromHex\s*\("
+        r"|\b(?:fontSize|lineHeight|corner|radius|stroke|border|hoverMs|toggleMs|padding|gap)\s*=\s*[\d.]"
+        r"|\b(?:color|background|foreground|accent|ink)\s*=\s*0x[0-9a-fA-F]+"
+        r"|\b(?:label|fixed)\s*\([^()\n]*?,\s*[^,\n]+,\s*(?:size\s*=\s*)?[\d.]"
+    )
+    for match in pattern.finditer(mask):
+        if any(a < match.start() < b for a, b in allowed):
+            continue
+        if "fromHex" in match[0] and not re.match(r'\s*["\x27]', text[match.end():]):
+            continue
+        line = text.count("\n", 0, match.start()) + 1
+        yield {"code": "style.literal", "id": "source", "location": f"{relative(path)}:{line}",
+               "message": "将硬编码颜色、排版或尺寸移到主题，声明里使用 theme 的语义值"}
+
+
+def source_issues(paths):
+    for path in paths:
+        if not path.exists() or (path.is_file() and path.suffix != ".kt"):
+            raise ValueError(f"需要 Kotlin 文件或目录，无法读取 {path}")
+        files = [path] if path.is_file() else sorted(path.rglob("*.kt"))
+        for source in files:
+            if not any(part in {"build", ".gradle", ".git", ".kotlin"} for part in source.relative_to(path.parent).parts):
+                yield from style_issues(source)
+
+
+@lru_cache(maxsize=None)
+def source_at(key, page):
+    for name in ("Snapshot", "Recipes", "Pages", "Gallery", "Model"):
+        path = GALLERY / (name + ".kt")
+        source = path.read_text(encoding="utf-8")
+        # Prefer the story itself when short ids such as 'save' are reused between examples.
+        start = source.find("fun Ui.example" + page + "(")
+        token = '"' + key + '"'
+        offset = source.find(token, max(0, start))
+        if offset == -1:
+            offset = source.find(token)
+        if offset >= 0:
+            return location(path, source, offset)
+    for name in ("Recipes", "Pages"):
+        path = GALLERY / (name + ".kt")
+        source = path.read_text(encoding="utf-8")
+        offset = source.find("fun Ui.example" + page + "(")
+        if offset >= 0:
+            return location(path, source, offset)
+    return relative(GALLERY / "Snapshot.kt")
+
+
+def within(box, outer):
+    x, y, w, h = box
+    a, b, c, d = outer
+    return x >= a - EPS and y >= b - EPS and x + w <= a + c + EPS and y + h <= b + d + EPS
+
+
+def intersects(one, other):
+    x, y, w, h = one
+    a, b, c, d = other
+    return min(x + w, a + c) - max(x, a) > EPS and min(y + h, b + d) - max(y, b) > EPS
+
+
+def check_frame(frame):
+    page, scale = frame["page"], frame["scale"]
+    viewport = [0, 0, frame["width"], frame["height"]]
+    issues = []
+    seen = set()
+    boxes = {}
+    siblings = {}
+
+    def report(code, key, message):
+        if (code, key) not in seen:
+            seen.add((code, key))
+            issues.append({"code": code, "id": key, "page": page, "location": source_at(key, page),
+                           "message": message, "width": frame["width"], "height": frame["height"],
+                           "scale": scale, "theme": frame["theme"], "density": frame["density"],
+                           "state": frame["state"]})
+
+    for node in frame["layout"]:
+        key, parent, box = node["id"], node["parent"], node["bounds"]
+        if key in boxes:
+            report("id.duplicate", key, "同一帧的 ID 必须唯一")
+        boxes[key] = node
+        if any(not math.isfinite(v) for v in box) or min(box[2:]) < 0:
+            report("layout.invalid", key, "修复无效的坐标或尺寸")
+            continue
+        if node["component"] == "Spacer":
+            continue
+        if node["layer"] not in {"SCROLL", "OVERLAY"}:
+            limit = boxes[parent]["bounds"] if parent in boxes else viewport
+            if not within(box, limit):
+                report("layout.bounds", key, f"内容越出 {parent or '窗口'}，检查内边距、固定高度和最小宽度")
+        if node["layer"] != "OVERLAY":
+            siblings.setdefault(parent, []).append(node)
+        if any(v + EPS < low for v, low in zip(box[2:], node["minimum"])):
+            report("layout.minimum", key, "空间小于组件的最小尺寸，允许换行或增加空间")
+
+    for peers in siblings.values():
+        for a, b in combinations(peers, 2):
+            if intersects(a["bounds"], b["bounds"]):
+                report("layout.overlap", b["id"], f'与同级 {a["id"]} 重叠，检查约束与留白')
+
+    for text in frame["labels"]:
+        key, box = text["id"], text["bounds"]
+        if text["advance"] is None:
+            report("text.measure", key, "当前画布没有提供真实文字测量")
+        elif text["overflow"] != "ELLIPSIS" and text["advance"] > box[2] + EPS:
+            report("text.truncated", key, f'文字需要 {text["advance"]:.1f}，可用 {box[2]:.1f}。放宽约束或明确允许省略')
+        if box[3] + EPS < text["lineHeight"] or (key in boxes and not within(box, boxes[key]["bounds"])):
+            report("text.bounds", key, "文字超出组件或行高不足，检查固定高度和字体样式")
+        large = text["size"] >= 24 or (text["weight"] == "BOLD" and text["size"] >= 18.667)
+        minimum = 3.0 if large else 4.5
+        if text["enabled"] and text["contrast"] < minimum:
+            report("text.contrast", key, f'对比度 {text["contrast"]:.2f} 低于 {minimum:.1f}，调整前景色或背景色')
+
+    actions = []
+    ids = set()
+    for node in frame["accessibility"]:
+        key = node["id"]
+        ids.add(key)
+        if node["role"] in ACTIONABLE and not node["name"].strip():
+            report("access.name", key, "缺少无障碍名称，提供可读的 name 或 label")
+        if node["offscreen"]:
+            continue
+        if not within(node["bounds"], viewport):
+            report("access.bounds", key, "控件命中区域超出窗口，检查局部坐标和裁剪")
+        if node["role"] in ACTIONABLE and node["enabled"]:
+            x, y, w, h = node["bounds"]
+            if min(round((x + w) * scale) - round(x * scale),
+                   round((y + h) * scale) - round(y * scale)) < 1:
+                report("scale.empty", key, "控件在此缩放下不足一个物理像素，检查最小尺寸和滚动边界")
+            if "PRESS" in node["actions"]:
+                actions.append(node)
+    # A modal Scene has already removed its underlying targets. Compare peers within that layer only.
+    for a, b in combinations(actions, 2):
+        if a["parent"] == b["parent"] and intersects(a["bounds"], b["bounds"]):
+            report("access.overlap", b["id"], f'与可操作控件 {a["id"]} 重叠，检查命中区域和弹层')
+    if not any(n["role"] == "MENU" for n in frame["accessibility"]):
+        for key, item in boxes.items():
+            if item["component"] in {"Button", "IconButton", "Switch", "MenuButton", "SearchField", "TextField", "List"}:
+                if intersects(item["bounds"], viewport) and key not in ids:
+                    report("access.missing", key, "可见组件缺少语义节点，检查 ID、父项与裁剪")
+    return issues

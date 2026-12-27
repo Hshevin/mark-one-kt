@@ -1,0 +1,25 @@
+<!-- 由 ./marki generate 生成 -->
+# 组件索引
+
+参数和默认值取自 Kotlin 签名。所有用例均在独立消费工程内编译。
+
+| 组件 | 用途 |
+| --- | --- |
+| [Toolbar · 工具栏](Toolbar.md) | 窄窗中先缩短标题和搜索框，再将放不下的操作移到下一行。 |
+| [SettingsPanel · 设置页](SettingsPanel.md) | 设置区域自动添加标题。注入开关与操作，应用保留每个值和保存策略。 |
+| [MasterDetail · 主从布局](MasterDetail.md) | 宽窗显示两列，窄窗按声明顺序纵向堆叠。用稳定行 ID 保存选择。 |
+| [Button · 按钮](Button.md) | 普通操作默认次按钮。主要操作用 PRIMARY，破坏性操作用 DANGER 并传 subject 绑定目标。 |
+| [IconButton · 图标按钮](IconButton.md) | 纯图标操作必须有可读名称，默认也将名称用作悬停提示。 |
+| [Switch · 开关](Switch.md) | 开关使用 CHECK_BOX 语义。checked 由宿主提供，回调只提交下一值。 |
+| [MenuButton · 菜单](MenuButton.md) | 每次打开时创建菜单项。菜单沿用 MenuState 的方向键、Esc、焦点与滚动。 |
+| [SearchField · 搜索框](SearchField.md) | 单行搜索框。跨帧保留 TextField，在 onChange 或 onSubmit 中处理业务。 |
+| [TextField · 单行输入](TextField.md) | 单行原生编辑器，支持只读和保密字段。密码在非编辑状态只绘制掩码。 |
+| [List · 虚拟列表](List.md) | 等高虚拟列表。按内容给行分配稳定 ID，不能用排序后可能改变的下标作身份。 |
+| [Title · 标题](Title.md) | 标题保留完整的读屏名称。可收缩标题默认允许尾部省略。 |
+| [Text · 正文](Text.md) | 正文按系统字体测量。允许省略的单行摘要需显式选择 ELLIPSIS。 |
+| [Row · 行](Row.md) | 沿横向分配宽度，按子项最小宽度换行。关闭 wrap 前先检查窄窗。 |
+| [Column · 列](Column.md) | 从上到下排列，默认撑满可用宽度。用 align 指定短内容的水平位置。 |
+| [Panel · 内容分组](Panel.md) | 带主题表面色与边框的列。嵌套时优先用普通 column 减少视觉层次。 |
+| [Spacer · 弹性空白](Spacer.md) | 沿父容器主轴按权重分掉剩余空间。固定留白用 gap 或 padding。 |
+| [Themed · 局部主题](Themed.md) | 局部替换主题。只影响此块内的声明，跨深浅色时用 panel 同时提供背景。 |
+| [Custom · 自绘区域](Custom.md) | 在裁剪后的局部坐标绘制画布。内部的语义和命中由绘制者通过 Scene 注册。 |

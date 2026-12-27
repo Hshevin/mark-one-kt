@@ -83,12 +83,17 @@ internal fun render(options: Options): Snapshot {
     return snapshot
 }
 
-internal val fixtures = setOf("Broken", "Intentional")
+internal val fixtures = setOf("Broken", "Intentional", "Subpixel")
 
 /** These are rendered failure cases, never edits to the observation stream. */
 private fun fixture(
     name: String, scene: Scene, state: UiState, bounds: Rect, theme: Theme, observer: LayoutObserver,
 ) {
+    if (name == "Subpixel") {
+        scene.fill(bounds, theme.palette.surface)
+        scene.item("tiny", Rect(8.0, 8.0, 0.4, 24.0), "Small target", role = Role.BUTTON) {}
+        return
+    }
     if (name == "Intentional") {
         state.paint(scene, bounds, theme, observer) {
             title("abbreviated", "Example ".repeat(120), overflow = Overflow.ELLIPSIS)

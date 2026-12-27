@@ -18,6 +18,7 @@ internal class GalleryModel(private val options: Options) {
     var reduced = options.reduced
     var square = false
     var accent = options.accent
+    val presets = listOf("蓝" to Scheme.light.accent, "绿" to Rgba(0, 120, 94), "紫" to Rgba(104, 68, 186))
     var invalidColor = false
     var brand = colorField()
     val search = TextField("query", "搜索文件")
