@@ -62,7 +62,8 @@ fun Ui.list(
             }
         }, invalidate = owner::invalidate) { index, box ->
             val entry = checkNotNull(current)
-            val paint = theme.palette.button(ButtonStyle.QUIET, frame.control(entry.id, entry.enabled, index == selected))
+            val paint = frame.animatedPaint(entry.id, theme, ButtonStyle.QUIET,
+                frame.control(entry.id, entry.enabled, index == selected), background)
             val fill = paint.fill ?: background
             if (paint.fill != null || paint.focus != null) {
                 outlined(box.outset(-1.0), fill, paint.focus, theme.shape.corner, theme.shape.focus)

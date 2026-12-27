@@ -28,6 +28,7 @@ class UiState(internal val host: Surface? = null) : SurfaceContent {
     constructor(window: Window) : this(window.surface)
 
     val scroll = ScrollState()
+    internal val transitions = host?.let { Transitions(it::after, it::redraw) }
     private val lists = mutableMapOf<String, ListBinding>()
     private val visible = mutableSetOf<String>()
     private var activeList: String? = null
@@ -55,6 +56,7 @@ class UiState(internal val host: Surface? = null) : SurfaceContent {
         root.arrange(Rect(0.0, -scroll.offset, width, height))
         visible.clear()
         popup?.anchor = null
+        transitions?.begin()
         scene.inside(bounds) {
             val frame = Frame(scene, this, bounds, observer)
             scene.fill(frame.viewport, theme.palette.background)
@@ -66,6 +68,7 @@ class UiState(internal val host: Surface? = null) : SurfaceContent {
                 else popup.menu.paint(scene, "${popup.id}.menu", popup.name, anchor, frame.viewport, ::dismiss, ::invalidate)
             }
         }
+        transitions?.end()
         lists.keys.retainAll(visible)
         if (activeList !in visible) activeList = null
     }
@@ -150,6 +153,7 @@ class UiState(internal val host: Surface? = null) : SurfaceContent {
     /** Release captured row providers and menu callbacks when replacing this region. */
     fun clear() {
         dismiss()
+        transitions?.clear()
         lists.clear()
         visible.clear()
         activeList = null

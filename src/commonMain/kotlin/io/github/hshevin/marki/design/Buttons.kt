@@ -41,7 +41,7 @@ private fun Ui.actionButton(
         val open = menu != null && owner.popup?.id == id
         if (open && enabled) owner.popup?.anchor = at
         val control = control(id, enabled, selected || open)
-        val paint = theme.palette.button(style, control)
+        val paint = animatedPaint(id, theme, style, control, background)
         val fill = paint.fill ?: background
         if (paint.fill != null || paint.border != null || paint.focus != null) {
             scene.outlined(at, fill, paint.focus ?: paint.border, theme.shape.corner,
@@ -85,7 +85,7 @@ fun Ui.switch(
         val owner = state
         val control = control(id, enabled, checked)
         val colors = theme.palette
-        val paint = colors.button(ButtonStyle.QUIET, control.copy(selected = false))
+        val paint = animatedPaint(id, theme, ButtonStyle.QUIET, control.copy(selected = false), background)
         val fill = paint.fill ?: background
         if (paint.fill != null || paint.focus != null) {
             scene.outlined(at, fill, paint.focus, theme.shape.corner, theme.shape.focus)
@@ -94,14 +94,12 @@ fun Ui.switch(
         label(id, label, box, face, paint.ink, fill, Overflow.ELLIPSIS, enabled)
         val h = sizes.thumb + 4
         val track = Rect(at.right - pad - sizes.track, at.centerY - h / 2, sizes.track, h)
-        val rail = when {
-            !enabled -> colors.divider
-            checked -> colors.accent
-            else -> colors.muted
-        }
-        val knob = if (checked && enabled) colors.onAccent else colors.surface
+        val duration = if (theme.motion.reduced || !enabled) 0 else theme.motion.toggleMs
+        val progress = owner.transitions?.fraction("$id/toggle", checked, duration) ?: if (checked) 1.0 else 0.0
+        val rail = if (enabled) colors.muted.mix(colors.accent, progress) else colors.divider
+        val knob = if (enabled) colors.surface.mix(colors.onAccent, progress) else colors.surface
         scene.rounded(track, rail, h / 2)
-        val x = if (checked) track.right - sizes.thumb - 2 else track.x + 2
+        val x = track.x + 2 + (track.w - sizes.thumb - 4) * progress
         scene.rounded(Rect(x, track.y + 2, sizes.thumb, sizes.thumb), knob, sizes.thumb / 2)
         scene.item(id, at, label, checked, enabled, role = Role.CHECK_BOX, subject = subject, hint = label) {
             onChange(!checked)
