@@ -77,6 +77,11 @@ open class Scene(
         targets.add(Hit(id, visible(area) ?: return, id, Role.ITEM, action, subject = scope))
     }
 
+    /** Cover lower hits but retain the Surface's raw gesture. Declare before child controls. */
+    internal fun passiveArea(id: String, area: Rect) {
+        targets.add(Hit(id, visible(area) ?: return, id, Role.ITEM, passive = true, subject = scope))
+    }
+
     /** Non-pointer elements and custom actions. [ControlInfo.at] is local to this scene. */
     fun describe(info: ControlInfo, action: ((Act, String?) -> Boolean)? = null) {
         if (!describing) return

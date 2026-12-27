@@ -48,6 +48,30 @@ class LayoutInputTest {
         }
     }
 
+    @Test fun passiveBackgroundIsClippedScopedAndLeavesChildActivationAndSemanticsAlone() {
+        val controls = Controls {}.apply { enableSemantics() }
+        val scene = controls.scene(TestCanvas(), palette, 2.0)
+        val box = Rect(20.0, 30.0, 120.0, 60.0)
+        controls.describe(scene, box) {
+            scene.shield("behind", box) { fail("lower hit received a click") }
+            scene.inside(box) {
+                scene.scope("layer") {
+                    scene.passiveArea("raw", Rect(-10.0, -5.0, 190.0, 55.0))
+                    scene.button("press", "Press", Rect(5.0, 5.0, 40.0, 25.0)) { calls += "press" }
+                }
+            }
+        }
+        val raw = controls.hits.single { it.id == "raw" }
+        assertEquals("layer", raw.subject)
+        assertEquals(Rect(20.0, 30.0, 120.0, 50.0), raw.at)
+        assertTrue(raw.passive)
+        assertFalse(controls.press(raw.at.center))
+        assertEquals("press", controls.semantics.nodes.single().info.id)
+        assertTrue(controls.press(grip))
+        controls.release(grip)
+        assertEquals(listOf("press"), calls)
+    }
+
     @Test fun registrationIsLocalToThisLayoutAndEvenACoveredFocusIsClearedByAModal() {
         val bounds = Rect(0.0, 0.0, 200.0, 80.0)
         frame()
