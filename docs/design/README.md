@@ -2,6 +2,8 @@
 
 从[组件索引](components/README.md)选控件，用[界面配方](recipes.md)组合。需要自己绘制图形时仍可直接使用 [Scene](../../src/commonMain/kotlin/io/github/hshevin/marki/Scene.kt)。窗口、输入、滚动、键盘、系统读屏和取消由原有 MarkI 负责。设计包与旧 API 使用同一个框架依赖。
 
+需要固定侧栏或可停靠面板时，参见[工作区的可选主题适配](../workspace.md#可选主题适配)。布局默认固定，只有应用显式传入 `DockOptions()` 才允许用户调整面板结构。
+
 ## 先跑一个页面
 
 使用 [MarkI 平台工具链](../../README.md#运行示例) 和 JDK 21。开发命令另需 Python 3.9 或更新版本，无第三方 Python 依赖。以下命令在仓库根目录执行。macOS 和 Linux 用 `./marki`，Windows PowerShell 用 `.\marki.cmd`。首次预览会通过 Gradle Wrapper 编译本机目标。

@@ -2,7 +2,11 @@ package io.github.hshevin.marki
 
 /** Visual appearance follows the current Scene unless overridden. */
 data class WorkspaceStyle(val header: Double = 32.0, val accent: Rgba? = null) {
-    init { require(header in 22.0..96.0) }
+    init { require(header in headerRange) }
+
+    internal companion object {
+        val headerRange = 22.0..96.0
+    }
 }
 
 /** Pass explicitly to enable user-customizable layout. All distances are logical screen units. */

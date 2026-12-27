@@ -76,6 +76,42 @@ fun openEditor(options: WindowOptions, allowDocking: Boolean = false) = runWindo
 - 点击和拖动回调可以调用 `PanelContext.invalidate()` 或 `workspace.invalidate()` 刷新关联窗口。不要跨帧持有 Scene。绘制也可能用于输入前的布局复核，避免在绘制中写入文件、编辑模型或启动任务。
 - 如果应用自绘工具条，用 `object : WindowContent by workspace` 复用事件和关闭流程，覆盖 `paint` 并在最后调用 `workspace.paint(scene, area)`。覆盖按键或滚轮时先处理工作区的菜单。在自管 Surface 下把输入和失焦交给工作区，移除前取消指针、结束编辑并调用 `workspace.closed()`。单独使用 Controls 时还要由宿主负责 Esc、丢失捕获和重绘。
 
+## 可选主题适配
+
+在已有的[设计系统](design/README.md)中，导入 `io.github.hshevin.marki.integration.workspaceStyle` 即可将 `Theme` 转为 `WorkspaceStyle`。标签栏高度取自 `sizes.control`，限制在 22–96 个逻辑单位内。无参数调用会使用该主题的强调色。窗口需要跟随系统切换深浅色时，可传 `accent = null`，让每一帧使用当前 `Scene.colors.strong`。
+
+下面是一个独立的 Kotlin 文件。搜索框保留原生编辑和滚动功能，右侧面板的位置固定。若应用要开放布局调整，在 `window.workspace` 中另外传入 `docking = DockOptions()`。
+
+```kotlin
+import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
+import io.github.hshevin.marki.integration.workspaceStyle
+
+fun openSearch() {
+    val design = DesignSystem()
+    runWindow(design.options("org.example.search", "查找")) { window ->
+        val query = TextField("search.query", "关键词")
+        val page = UiState(window, "search")
+        val style = design.theme(false).workspaceStyle(accent = null)
+        window.workspace("files", style = style) {
+            center(input = page) { scene, box ->
+                page.paint(scene, box, design.theme(window.dark)) {
+                    column("search.body", padding = Space.MD) {
+                        searchField(query)
+                        text("search.summary", query.text.ifEmpty { "全部文件" })
+                    }
+                }
+            }
+            panel("help", "帮助", Dock.right(220.0)) { scene, box ->
+                scene.label("输入关键词查找文件", box, center = true)
+            }
+        }
+    }
+}
+```
+
+中心区域始终属于主窗。若把设计组件放在可拆出的面板中，使用 `PanelContext.window` 获取实际宿主。换窗时清理旧 `UiState`，用新的宿主创建区域状态，继续使用原来的 `TextField` 和业务数据。需要转发按键或滚轮时，让 `input` 指向当前区域状态。可参考[跨窗编辑测试](../src/macosArm64Test/kotlin/io/github/hshevin/marki/integration/MacWorkspaceThemeTest.kt)。
+
 ## 保存、恢复和预设
 
 `workspace.save()` 产生带版本号的字符串，`workspace.restore(value)` 返回是否恢复成功。只保存树、分栏首选尺寸、标签次序和选择、折叠和关闭状态、浮动及原生窗口的位置与大小。应用持有文档、控件内容、历史记录和文件读写策略。框架不会自动访问磁盘，也不会在启动时自动应用上次布局。

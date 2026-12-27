@@ -6,4 +6,6 @@
 4. 用 `./marki preview SettingsPanel` 操作示例。自己的文件用 `./marki preview --recipe MyScreen.kt`。同一参数可传给 `screenshot`、`inspect --tree` 和 `check --json`。先修复检查报告中的文件和 ID，再复测窄窗、深色、长文本、F6、Tab、空格、Esc 和读屏名称。
 5. 维护组件时同步修改公开签名、[Gallery 目录](gallery/src/commonMain/kotlin/gallery/Gallery.kt)和[编译用例](checks/design/src/commonMain/kotlin/starter/Examples.kt)，运行 `./marki generate`、`./marki check` 及[对应平台测试](CONTRIBUTING.md#验证)。设计层不依赖开发工具或停靠系统。
 
+需要多面板时，先读[工作区说明](docs/workspace.md)。默认保留固定布局和内容操作。仅在应用明确允许用户调整布局时传入 `DockOptions()`。主题适配和画布吸附均可独立使用。
+
 [框架入口和平台工具链](README.md) · [接入与验证约定](CONTRIBUTING.md) · [布局与交互配方](docs/design/recipes.md)
