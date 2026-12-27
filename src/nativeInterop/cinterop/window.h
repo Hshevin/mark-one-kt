@@ -78,6 +78,18 @@ typedef struct {
 
 void *marki_create(const KitEvents *events, const char *id, const char *title,
                  int width, int height, int min_width, int min_height);
+// Optional desktop services. Origins are native desktop coordinates. Client sizes are
+// logical, screen work areas are native units. No new callbacks in the KitEvents ABI.
+typedef struct {
+    double x, y, width, height, units;
+    int visible, order;
+} KitDesktopFrame;
+int marki_desktop_frame(void *window, KitDesktopFrame *out);
+int marki_desktop_screen(void *window, double x, double y, KitDesktopFrame *out);
+int marki_desktop_place(void *window, double x, double y, double width, double height);
+void marki_desktop_show(void *parent, void *child, void (*closed)(void *owner));
+void marki_desktop_activate(void *window);
+
 void marki_run(void *window);
 void marki_destroy(void *window);
 void marki_close(void *window);

@@ -45,6 +45,7 @@ kotlin {
             inputs.files(bindings.resolve("window.h"), bindings.resolve(source))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkView.h" else "winView.h"))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkAccess.h" else "winAccess.h"))
+            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkDesktop.h" else "winDesktop.h"))
             if (source == "gtk.c") inputs.file(publicHeaders.resolve("marki/gtk-host.h"))
         }
     }
