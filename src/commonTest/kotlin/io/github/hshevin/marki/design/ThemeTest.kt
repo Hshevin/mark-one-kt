@@ -24,6 +24,7 @@ class ThemeTest {
                     val paint = scheme.button(style, state)
                     assertTrue(contrastRatio(paint.ink, paint.fill ?: scheme.surface) >= 4.5)
                     assertEquals(state.focused, paint.focus != null)
+                    paint.focus?.let { assertTrue(contrastRatio(it, paint.fill ?: scheme.surface) >= 3.0) }
                 }
                 val disabled = scheme.button(style, ControlState(enabled = false))
                 assertEquals(disabled, scheme.button(style, ControlState(false, true, true, true, true)))

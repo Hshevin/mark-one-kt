@@ -7,6 +7,7 @@ internal class Frame(
     val scene: Scene, val state: UiState, val area: Rect, val observer: LayoutObserver?,
 ) {
     val viewport = Rect(0.0, 0.0, area.w, area.h)
+    private val focus = if (state.popup == null) state.host?.focusedControlId else null
 
     fun absolute(box: Rect) = box.translate(area.x, area.y)
 
@@ -43,12 +44,8 @@ internal class Frame(
     }
 
     fun control(id: String, enabled: Boolean, selected: Boolean): ControlState {
-        val surface = state.host
         val over = enabled && scene.active(id)
-        val focused = surface?.semantics?.let { tree ->
-            tree.focus?.let { serial -> tree.nodes.firstOrNull { it.serial == serial }?.info?.id == id }
-        } == true
-        return ControlState(enabled, over, over && surface?.pressedId == id, selected, focused)
+        return ControlState(enabled, over, over && state.host?.pressedId == id, selected, enabled && focus == id)
     }
 }
 

@@ -150,7 +150,7 @@ fun Scheme.button(style: ButtonStyle, state: ControlState): ControlPaint {
             else -> 0.0
         }
         val shade = if (ink.luminance() > 0.5) rgb(0) else rgb(0xffffff)
-        return ControlPaint(base.mix(shade, amount), ink, ink.takeIf { state.selected }, focusInk)
+        return ControlPaint(base.mix(shade, amount), ink, ink.takeIf { state.selected }, ink.takeIf { state.focused })
     }
     val fill = when {
         state.pressed -> pressed

@@ -44,8 +44,13 @@ private fun Ui.actionButton(
         val paint = animatedPaint(id, theme, style, control, background)
         val fill = paint.fill ?: background
         if (paint.fill != null || paint.border != null || paint.focus != null) {
-            scene.outlined(at, fill, paint.focus ?: paint.border, theme.shape.corner,
-                if (paint.focus != null) theme.shape.focus else theme.shape.border)
+            val shape = theme.shape
+            scene.outlined(at, fill, paint.border, shape.corner, shape.border)
+            if (paint.focus != null) {
+                // Leave room for the existing Controls ring, even on an accent-filled button.
+                val inset = maxOf(1.0, shape.focus)
+                scene.outlined(at.outset(-inset), fill, paint.focus, (shape.corner - inset).coerceAtLeast(0.0), shape.focus)
+            }
         }
         val width = (at.w - 2 * pad - glyph - gap).coerceAtLeast(0.0)
         val textWidth = minOf(advance, width)
