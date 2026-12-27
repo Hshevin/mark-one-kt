@@ -6,6 +6,12 @@ test -x "$app"
 export GDK_BACKEND=x11 GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 GTK_USE_PORTAL=0
 export GDK_SCALE=${GDK_SCALE:-1}
 timeout 75 xvfb-run -a -s '-screen 0 3328x1940x24 -nolisten tcp' sh -eu -s -- "$app" <<'CHECK'
+# Optional decorated-window pass. The private X server owns the window manager's lifetime.
+if [ "${MARKI_TEST_OPENBOX:-0}" = 1 ]; then
+    command -v openbox >/dev/null
+    openbox --sm-disable </dev/null &
+    sleep .4
+fi
 start() {
     "$@" </dev/null &
     pid=$!
@@ -36,6 +42,19 @@ palette() {
     child=$(xdotool search --sync --onlyvisible --name '^MarkI Studio .+' | head -1)
     test "$(children)" = "$child" && test "$child" != "$main" || exit 1
     focus "$child"
+}
+placement() {
+    xdotool getwindowgeometry --shell "$child" | grep -E '^(X|Y|WIDTH|HEIGHT)='
+}
+same_placement() {
+    # X11 reports physical pixels. A border may put the initial client between GDK's integral
+    # logical positions. Only the first restore may round it. Subsequent restores must be exact.
+    printf '%s\n%s\n' "$1" "$2" | awk -F= -v scale="$GDK_SCALE" '
+        NR <= 4 { initial[$1]=$2; next }
+        { delta=$2-initial[$1]; if (delta < 0) delta=-delta }
+        ($1 == "WIDTH" || $1 == "HEIGHT") && delta != 0 { exit 1 }
+        delta >= scale { exit 1 }
+        END { if (NR != 8) exit 1 }'
 }
 expect() {
     printf 'stale' | xclip -selection clipboard
@@ -86,13 +105,22 @@ click "$main" 924 26
 drag "$main" 955 442 "$main" 1340 250
 drop
 palette
-focus "$main"
-click "$main" 835 26
-click "$main" 750 26
-sleep .2
-single
-click "$main" 669 26
-palette
+before=$(placement)
+for pass in 1 2; do
+    focus "$main"
+    click "$main" 835 26
+    click "$main" 750 26
+    sleep .2
+    single
+    click "$main" 669 26
+    palette
+    after=$(placement)
+    if ! same_placement "$before" "$after" || { [ "$pass" -gt 1 ] && [ "$after" != "$last" ]; }; then
+        printf 'Preset changed client position or size on pass %s\n%s\n%s\n' "$pass" "$before" "$after" >&2
+        exit 1
+    fi
+    last=$after
+done
 click "$child" 70 82
 expect Orbit
 xdotool key ctrl+w

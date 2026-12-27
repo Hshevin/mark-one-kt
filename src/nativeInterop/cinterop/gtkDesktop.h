@@ -39,6 +39,9 @@ int marki_desktop_place(void *window, double x, double y, double width, double h
     KitDesktopFrame screen;
     if (!marki_desktop_screen(w, x, y, &screen)) return 0;
     GtkWindow *top = GTK_WINDOW(w->window);
+    // The stored anchor is the client origin. Using frame gravity before the first map
+    // would add the title bar and borders again on every preset restore.
+    gtk_window_set_gravity(top, GDK_GRAVITY_STATIC);
     int left = 0, up = 0, right = 0, down = 0;
     KitDesktopFrame client;
     if (marki_desktop_frame(w, &client) && client.visible) {
@@ -53,7 +56,7 @@ int marki_desktop_place(void *window, double x, double y, double width, double h
     int ch = MAX(1, MIN((int)round(height), (int)screen.height - up - down));
     int px = MAX(screen.x, MIN(round(x) - left, screen.x + screen.width - cw - left - right));
     int py = MAX(screen.y, MIN(round(y) - up, screen.y + screen.height - ch - up - down));
-    gtk_window_move(top, px, py);
+    gtk_window_move(top, px + left, py + up);
     gtk_window_resize(top, cw, ch);
     return 1;
 }
