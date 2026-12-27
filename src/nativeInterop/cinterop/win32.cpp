@@ -8,8 +8,7 @@
 #include <commctrl.h>
 #include <imm.h>
 #include <oleacc.h>
-#include <d2d1.h>
-#include <dwrite.h>
+#include "winCanvas.h"
 #include <math.h>
 #include <wchar.h>
 #include "window.h"
@@ -52,28 +51,17 @@ static char *utf8(const wchar_t *text) {
 }
 void marki_dispose(char *value) { free(value); }
 
-struct Saved {
-    D2D1_MATRIX_3X2_F transform;
-    int clips;
-    Saved *previous;
-};
-
 struct Kit {
     KitEvents events;
     HWND window, editor;
     void *accessOwner, *access;
     KitAccessAction accessAction;
     ATOM kind;
-    int minWidth, minHeight, clips;
+    int minWidth, minHeight;
     double scale;
     bool ended, retry;
     UINT releaseMessage;
-    wchar_t locale[LOCALE_NAME_MAX_LENGTH];
-    ID2D1Factory *d2d;
-    IDWriteFactory *write;
-    ID2D1HwndRenderTarget *target;
-    ID2D1SolidColorBrush *brush;
-    Saved *top;
+    WinCanvas drawing;
 };
 
 static bool systemDark() {
@@ -86,12 +74,12 @@ static bool systemDark() {
 static D2D1_RECT_F rect(double x, double y, double w, double h) {
     return D2D1::RectF((float)x, (float)y, (float)(x+w), (float)(y+h));
 }
-static ID2D1SolidColorBrush *ink(Kit *k, unsigned argb) {
+static ID2D1SolidColorBrush *ink(WinCanvas *k, unsigned argb) {
     k->brush->SetColor(D2D1::ColorF(argb & 0xffffff, (argb >> 24) / 255.f));
     return k->brush;
 }
 void marki_save(void *canvas) {
-    Kit *k = (Kit *)canvas;
+    WinCanvas *k = (WinCanvas *)canvas;
     Saved *item = (Saved *)malloc(sizeof(Saved));
     if (!item) abort();
     k->target->GetTransform(&item->transform);
@@ -100,7 +88,7 @@ void marki_save(void *canvas) {
     k->top = item;
 }
 void marki_restore(void *canvas) {
-    Kit *k = (Kit *)canvas;
+    WinCanvas *k = (WinCanvas *)canvas;
     Saved *item = k->top;
     if (!item) return;
     while (k->clips > item->clips) {
@@ -112,7 +100,7 @@ void marki_restore(void *canvas) {
     free(item);
 }
 void marki_translate(void *canvas, double x, double y) {
-    Kit *k = (Kit *)canvas;
+    WinCanvas *k = (WinCanvas *)canvas;
     D2D1_MATRIX_3X2_F matrix;
     k->target->GetTransform(&matrix);
     matrix._31 += (float)x;
@@ -120,21 +108,21 @@ void marki_translate(void *canvas, double x, double y) {
     k->target->SetTransform(matrix);
 }
 void marki_clip(void *canvas, double x, double y, double w, double h) {
-    Kit *k = (Kit *)canvas;
+    WinCanvas *k = (WinCanvas *)canvas;
     k->target->PushAxisAlignedClip(rect(x, y, w, h), D2D1_ANTIALIAS_MODE_ALIASED);
     ++k->clips;
 }
 void marki_fill(void *canvas, double x, double y, double w, double h, int color) {
-    Kit *k = (Kit *)canvas;
+    WinCanvas *k = (WinCanvas *)canvas;
     k->target->FillRectangle(rect(x, y, w, h), ink(k, color));
 }
 void marki_circle(void *canvas, double x, double y, double radius, int color) {
-    Kit *k = (Kit *)canvas;
+    WinCanvas *k = (WinCanvas *)canvas;
     k->target->FillEllipse(D2D1::Ellipse(D2D1::Point2F((float)x,(float)y), (float)radius, (float)radius), ink(k, color));
 }
 void marki_curve(void *canvas, double x, double y, double cx, double cy, double dx, double dy,
                double ex, double ey, double width, int color) {
-    Kit *k = (Kit *)canvas;
+    WinCanvas *k = (WinCanvas *)canvas;
     auto a = D2D1::Point2F((float)x, (float)y);
     auto b = D2D1::Point2F((float)ex, (float)ey);
     if (cx == x && cy == y && dx == ex && dy == ey) {
@@ -153,7 +141,7 @@ void marki_curve(void *canvas, double x, double y, double cx, double cy, double 
     release(sink);
     release(path);
 }
-static IDWriteTextFormat *textFormat(Kit *k, double size, int strong, int fixed) {
+static IDWriteTextFormat *textFormat(WinCanvas *k, double size, int strong, int fixed) {
     IDWriteTextFormat *format = nullptr;
     if (FAILED(k->write->CreateTextFormat(fixed ? L"Consolas" : L"Segoe UI", nullptr,
             strong ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
@@ -162,7 +150,7 @@ static IDWriteTextFormat *textFormat(Kit *k, double size, int strong, int fixed)
     return format;
 }
 double marki_measure(void *window, void *canvas, const char *words, double size, int strong, int fixed) {
-    Kit *k = (Kit *)(canvas ? canvas : window);
+    WinCanvas *k = canvas ? (WinCanvas *)canvas : &((Kit *)window)->drawing;
     IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
     if (!format) return -1;
     IDWriteTextLayout *layout = nullptr;
@@ -177,7 +165,7 @@ double marki_measure(void *window, void *canvas, const char *words, double size,
 }
 void marki_text(void *canvas, double x, double y, double w, double h, const char *words,
               double size, int color, int strong, int center, int fixed) {
-    Kit *k = (Kit *)canvas;
+    WinCanvas *k = (WinCanvas *)canvas;
     IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
     if (!format) return;
     format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -194,8 +182,8 @@ void marki_text(void *canvas, double x, double y, double w, double h, const char
 }
 
 static void discardTarget(Kit *k) {
-    release(k->brush);
-    release(k->target);
+    release(k->drawing.brush);
+    release(k->drawing.target);
 }
 
 static void failedDraw(Kit *k) {
@@ -210,21 +198,25 @@ static void draw(Kit *k) {
     GetClientRect(k->window, &box);
     if (box.right <= 0 || box.bottom <= 0 || IsIconic(k->window)) return;
     D2D1_SIZE_U pixels = D2D1::SizeU(box.right, box.bottom);
-    if (k->target) {
-        D2D1_SIZE_U old = k->target->GetPixelSize();
-        if ((old.width != pixels.width || old.height != pixels.height) && FAILED(k->target->Resize(pixels))) discardTarget(k);
+    WinCanvas &canvas = k->drawing;
+    if (canvas.target) {
+        D2D1_SIZE_U old = canvas.target->GetPixelSize();
+        auto target = static_cast<ID2D1HwndRenderTarget *>(canvas.target);
+        if ((old.width != pixels.width || old.height != pixels.height) && FAILED(target->Resize(pixels))) discardTarget(k);
     }
-    if (!k->target) {
-        if (FAILED(k->d2d->CreateHwndRenderTarget(D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE),
-            D2D1::HwndRenderTargetProperties(k->window, pixels), &k->target))) return failedDraw(k);
-        if (FAILED(k->target->CreateSolidColorBrush(D2D1::ColorF(0u), &k->brush))) return failedDraw(k);
+    if (!canvas.target) {
+        ID2D1HwndRenderTarget *target = nullptr;
+        if (FAILED(canvas.d2d->CreateHwndRenderTarget(D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE),
+            D2D1::HwndRenderTargetProperties(k->window, pixels), &target))) return failedDraw(k);
+        canvas.target = target;
+        if (FAILED(canvas.target->CreateSolidColorBrush(D2D1::ColorF(0u), &canvas.brush))) return failedDraw(k);
     }
-    k->target->SetDpi((float)(96 * k->scale), (float)(96 * k->scale));
-    k->target->BeginDraw();
-    k->target->SetTransform(D2D1::Matrix3x2F::Identity());
-    k->events.paint(k->events.owner, k, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
-    while (k->top) marki_restore(k);
-    if (FAILED(k->target->EndDraw())) return failedDraw(k);
+    canvas.target->SetDpi((float)(96 * k->scale), (float)(96 * k->scale));
+    canvas.target->BeginDraw();
+    canvas.target->SetTransform(D2D1::Matrix3x2F::Identity());
+    k->events.paint(k->events.owner, &canvas, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
+    while (canvas.top) marki_restore(&canvas);
+    if (FAILED(canvas.target->EndDraw())) return failedDraw(k);
     k->retry = false;
 }
 
@@ -668,7 +660,7 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     Kit *k = (Kit *)calloc(1, sizeof(Kit));
     if (!k) return nullptr;
     k->events = *events;
-    if (!GetUserDefaultLocaleName(k->locale, LOCALE_NAME_MAX_LENGTH)) wcscpy(k->locale, L"en-US");
+    if (!GetUserDefaultLocaleName(k->drawing.locale, LOCALE_NAME_MAX_LENGTH)) wcscpy(k->drawing.locale, L"en-US");
     k->scale = systemDpi ? systemDpi() / 96. : 1.;
     k->minWidth = min_w;
     k->minHeight = min_h;
@@ -682,8 +674,8 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     k->kind = RegisterClassW(&cls);
     RECT frame = {0, 0, (LONG)round(width * k->scale), (LONG)round(height * k->scale)};
     AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
-    if (!k->kind || FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &k->d2d)) ||
-        FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)&k->write)) ||
+    if (!k->kind || FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &k->drawing.d2d)) ||
+        FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)&k->drawing.write)) ||
         !CreateWindowExW(0, name.text, caption.text, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
             frame.right - frame.left, frame.bottom - frame.top, nullptr, nullptr, cls.hInstance, k)) {
         marki_destroy(k);
@@ -712,8 +704,8 @@ void marki_destroy(void *window) {
     if (k->window) DestroyWindow(k->window);
     if (k->kind) UnregisterClassW(MAKEINTATOM(k->kind), GetModuleHandleW(nullptr));
     discardTarget(k);
-    release(k->d2d);
-    release(k->write);
+    release(k->drawing.d2d);
+    release(k->drawing.write);
     free(k);
 }
 void marki_invalidate(void *window) {

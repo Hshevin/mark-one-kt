@@ -81,6 +81,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal fun redraw() { if (open) peer.redraw() }
 
     override val semantics get() = access.snapshot
+    /** Live keyboard/reader focus for visual feedback during paint, before publishing this frame. */
+    internal val focusedNode: SemanticNode?
+        get() {
+            val serial = controls.focusedSerial ?: return null
+            return semantics.nodes.firstOrNull { it.serial == serial }
+        }
+    internal val focusedControlId: String? get() = focusedNode?.info?.id
     override fun enableSemantics() = access.enable()
     override fun perform(serial: Long, act: Act, text: String?) = access.perform(serial, act, text)
 
