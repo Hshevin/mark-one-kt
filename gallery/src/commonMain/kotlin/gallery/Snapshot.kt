@@ -29,12 +29,11 @@ internal fun render(options: Options): Snapshot {
     val height = ceil(options.height * options.scale).toInt()
     val bounds = Rect(0.0, 0.0, options.width.toDouble(), options.height.toDouble())
     val model = GalleryModel(options)
-    val base = model.resolve(options.appearance == Appearance.DARK)
-    val theme = base.copy(motion = base.motion.copy(reduced = true))
+    val theme = model.resolve(options.appearance == Appearance.DARK)
     var snapshot = Snapshot(options)
     bitmap(width, height, options.scale, options.output) { canvas ->
         val surface = Surface(PreviewPeer, object : SurfaceContent {})
-        val state = UiState(surface)
+        val state = UiState(surface, animate = false)
         fun frame() {
             snapshot = Snapshot(options)
             surface.frame(options.scale) { targets, over, down ->

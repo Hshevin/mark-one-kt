@@ -24,14 +24,18 @@ internal class Popup(val id: String, val name: String, val menu: MenuState) {
 }
 
 /** Retain one per content region. [regionId] names the root and its optional scroll bar.
+ * Set [animate] to false for snapshots, including nested themes, without changing theme values.
  * With no Surface, paint is a read-only preview for native fields. */
-class UiState(internal val host: Surface? = null, private val regionId: String = "ui") : SurfaceContent {
-    constructor(window: Window, regionId: String = "ui") : this(window.surface, regionId)
+class UiState(
+    internal val host: Surface? = null, private val regionId: String = "ui", animate: Boolean = true,
+) : SurfaceContent {
+    constructor(window: Window, regionId: String = "ui", animate: Boolean = true) :
+        this(window.surface, regionId, animate)
 
     init { require(regionId.isNotBlank()) }
 
     val scroll = ScrollState()
-    internal val transitions = host?.let { Transitions(it::after, it::redraw) }
+    internal val transitions = if (host != null && animate) Transitions(host::after, host::redraw) else null
     private val lists = mutableMapOf<String, ListBinding>()
     private val visible = mutableSetOf<String>()
     private var activeList: String? = null

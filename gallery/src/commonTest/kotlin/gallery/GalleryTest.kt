@@ -25,6 +25,9 @@ class GalleryTest {
         fun Snapshot.fill() = labels.single { it.id == "save" }.background
         assertNotEquals(idle.fill(), hover.fill())
         assertNotEquals(hover.fill(), press.fill())
+        fun local(state: String) = render(Options(page = "Themed", state = state, target = "accept.true"))
+            .labels.single { it.id == "accept.true" }.background
+        assertNotEquals(local("normal"), local("hover"))
         assertTrue(focus.nodes.single { it.id == "save" }.focused)
         val menu = render(Options(page = "MenuButton", state = "menu"))
         assertTrue(menu.nodes.any { it.role == Role.MENU })
