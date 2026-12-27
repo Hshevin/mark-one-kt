@@ -159,11 +159,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Register a field for this frame, in Tab order. Returns the visible part of its box. */
     fun field(scene: Scene, field: TextField, box: Rect, style: FieldStyle): Rect? {
         if (scene.fieldCovered(box)) {
-            if (focused === field) coveredField = field
+            if (scene.acceptsInput && focused === field) coveredField = field
             return null
         }
         val visible = scene.fieldBounds(field, box, focused === field, focused === field && cover == null) ?: return null
-        fields[field] = Placement(visible, style, density)
+        if (scene.acceptsInput) fields[field] = Placement(visible, style, density)
         return visible
     }
 

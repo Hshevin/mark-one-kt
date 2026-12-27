@@ -22,6 +22,71 @@ class LayoutInputTest {
     private val grip = Pt(26.0, 43.0)
     private var origin = Pt(20.0, 30.0)
 
+    @Test fun aModalLayerKeepsLaterSiblingsDrawingWithoutPublishingTheirInput() {
+        val canvas = TestCanvas()
+        val hits = mutableListOf<Hit>()
+        val scene = object : Scene(canvas, palette, 1.0, hits, null, null) {
+            fun custom(box: Rect) = register(Hit("custom", box, "Custom", Role.BUTTON))
+        }
+        val box = Rect(10.0, 10.0, 180.0, 28.0)
+        val info = scene.describeControls {
+            scene.inputGroup("group") {
+                assertTrue(scene.modalLayer {
+                    scene.modal()
+                    scene.button("selected", "Selected", box) {}
+                })
+                assertFalse(scene.modalLayer {
+                    scene.clearControls()
+                    scene.button("paint", "Still painted", box) {}
+                    scene.shield("shade", box)
+                    scene.passiveArea("raw", box)
+                    scene.drag("drag", box) {}
+                    scene.custom(box)
+                    scene.describe(ControlInfo("extra", box, "Extra", Role.TEXT, offscreen = true))
+                    val at = assertNotNull(surface.field(scene, field, box, style))
+                    scene.fieldHit(field, at) {}
+                    assertFalse(surface.declares(field))
+                })
+            }
+            scene.button("host", "Host", box) {}
+        }
+        assertTrue("Still painted" in canvas.labels)
+        assertEquals(listOf("selected", "host"), hits.map { it.id })
+        assertEquals(listOf("selected", "host"), info.map { it.id })
+        assertEquals("group", hits.first().subject)
+        assertNull(hits.last().subject)
+        surface.close()
+    }
+
+    @Test fun aNewModalCanReplaceAPreviousLayerAndAnAbortedGroupRestoresTheHost() {
+        val bounds = Rect(0.0, 0.0, 260.0, 190.0)
+        val box = bounds.copy(h = 30.0)
+        surface.enableSemantics()
+        surface.frame(1.0) { hits, hover, down ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, down)
+            surface.describe(scene, bounds) {
+                assertFailsWith<IllegalStateException> {
+                    scene.inputGroup("outer") {
+                        assertTrue(scene.modalLayer {
+                            scene.modal()
+                            surface.field(scene, field, box, style)
+                        })
+                        assertTrue(scene.modalLayer {
+                            scene.modal()
+                            surface.field(scene, other, box, style)
+                        })
+                        error("abort")
+                    }
+                }
+                scene.button("host", "Host", box) {}
+            }
+        }
+        assertFalse(surface.declares(field))
+        assertTrue(surface.declares(other))
+        assertEquals(listOf(other.id, "host"), surface.semantics.nodes.map { it.info.id })
+        surface.close()
+    }
+
     private fun frame(covered: Boolean = false, removed: Boolean = false, subject: String = "one") {
         val outer = Rect(0.0, 0.0, 800.0, 600.0)
         surface.frame(2.0) { hits, over, down ->
