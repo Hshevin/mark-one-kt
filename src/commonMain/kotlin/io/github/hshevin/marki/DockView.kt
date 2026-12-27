@@ -1,0 +1,257 @@
+package io.github.hshevin.marki
+
+/** One input/paint surface. Retains geometry and menu state, never a Scene or native drawing context. */
+internal class DockView(val workspace: Workspace, val key: Int, val window: Window?) {
+    private val style get() = workspace.style
+    private val prefix = "${workspace.id}/dock/"
+    private val context = PanelContext(window, workspace::invalidate)
+    private var menu: MenuState? = null
+    private var anchor = Rect(0.0, 0.0, 0.0, 0.0)
+    var bounds = anchor
+        private set
+    var origin = Pt.ZERO
+        private set
+
+    fun paint(scene: Scene, at: Rect) {
+        bounds = Rect(0.0, 0.0, at.w, at.h)
+        origin = scene.offset + at.topLeft
+        val layout = workspace.resize?.preview ?: workspace.layout
+        val areas = workspace.geometry.areas(layout, bounds, key)
+        val preview = workspace.drag?.preview?.takeIf { it.window == key }
+        scene.inside(at) {
+            scene.scope(workspace.id) {
+                scene.fill(bounds, scene.colors.paper)
+                for ((index, area) in areas.withIndex()) {
+                    val floating = index != 0
+                    if (floating) {
+                        scene.rounded(area.bounds.outset(4.0).translate(0.0, 2.0), Rgba(0, 0, 0, 22))
+                        scene.fill(area.bounds, scene.colors.paper)
+                        scene.shield("${prefix}frame/${area.key}", area.bounds) {
+                            workspace.update(workspace.layout.front(area.leaves.first().tabs!!.active))
+                        }
+                    }
+                    val covers = areas.drop(index + 1).map { it.bounds } + listOfNotNull(preview?.bounds)
+                    scene.behind(covers) {
+                        for (leaf in area.leaves) pane(scene, leaf)
+                        for (divider in area.dividers) divider(scene, layout, divider)
+                    }
+                    if (floating) {
+                        outline(scene, area.bounds, scene.colors.outline)
+                        if (area.leaves.any { it.tabs?.collapsed == false }) resizeFrame(scene, layout, area)
+                    }
+                }
+                if (preview != null) preview(scene, preview)
+                menu?.paint(scene, "${prefix}menu", "工作区面板", anchor, bounds, ::dismiss, workspace::invalidate)
+            }
+        }
+    }
+
+    private fun pane(scene: Scene, leaf: DockLeaf) {
+        val box = leaf.bounds
+        val tabs = leaf.tabs ?: return workspace.paintPanel("", context, scene, box)
+        if (box.w <= 0 || box.h <= 0) return
+        val active = tabs.active
+        val title = workspace.panels.getValue(active).title
+        val c = scene.colors
+        if (tabs.collapsed && box.w <= style.header + .1) {
+            scene.fill(box, c.hover)
+            scene.button("${prefix}expand/$active", "»", box.copy(h = minOf(box.h, style.header)),
+                name = "展开$title", hint = "展开$title") { workspace.show(active) }
+            handle(scene, "${prefix}rail/$active", Rect(box.x, box.y + style.header, box.w, box.h - style.header),
+                "移动$title 面板组", tabs, box)
+            for ((index, ch) in title.take(6).withIndex()) {
+                val y = box.y + style.header + 18 * index
+                if (y + 18 <= box.bottom) scene.label(ch.toString(), Rect(box.x, y, box.w, 18.0), center = true)
+            }
+            return
+        }
+        val strip = DockStrip(tabs, box, style)
+        val bar = strip.header
+        scene.fill(bar, c.hover)
+        val groupName = "移动$title 面板组"
+        handle(scene, "${prefix}group/$active", strip.grip, groupName, tabs, box)
+        val last = strip.items.last().second.right
+        handle(scene, "${prefix}space/$active", Rect(last, bar.y, strip.menu.x - last, bar.h), groupName, tabs, box)
+        for (dy in -1..1) for (dx in -1..0) {
+            scene.fill(Rect(strip.grip.centerX + dx * 4, bar.centerY - 1 + dy * 4, 2.0, 2.0), c.disabled)
+        }
+        for ((id, tab) in strip.items) {
+            val name = workspace.panels.getValue(id).title
+            val selected = active == id
+            val dragId = "${prefix}drag/$id"
+            if (selected || scene.active(dragId)) scene.fill(tab, if (selected) c.paper else c.pressed)
+            if (selected) scene.fill(tab.copy(h = 2.0), style.accent ?: c.strong)
+            scene.label(name, tab.outset(-3.0), 12.0, if (selected) c.text else c.secondary, selected, center = true)
+            // Separate semantic activation from pointer capture. The drag itself has no PRESS action.
+            scene.item("${prefix}tab/$id", tab, name, selected = selected, hint = "选择或拖动$name") { workspace.show(id) }
+            handle(scene, dragId, tab, "移动$name", DockTabs(listOf(id)), box)
+        }
+        scene.button("${prefix}actions/$active", "…", strip.menu, name = "${title}面板选项",
+            hint = "移动、合并或切换标签") { actions(tabs, strip.menu) }
+        val fold = if (tabs.collapsed) "展开" else "折叠"
+        scene.button("${prefix}fold/$active", if (tabs.collapsed) "＋" else "−", strip.fold,
+            name = fold + title, hint = fold + title) { workspace.collapse(active, !tabs.collapsed) }
+        scene.button("${prefix}close/$active", "×", strip.close, danger = true,
+            name = "关闭$title", hint = "关闭$title · F2 重新打开") { workspace.close(active) }
+        scene.line(box.x, bar.bottom - 1, box.w)
+        if (!tabs.collapsed) workspace.paintPanel(active, context, scene, Rect(box.x, bar.bottom, box.w, box.h - bar.h))
+    }
+
+    private fun handle(scene: Scene, id: String, at: Rect, name: String, group: DockTabs, box: Rect) {
+        var session: DockDrag? = null
+        val base = workspace.layout
+        scene.layoutDrag(id, at, name, cancel = {
+            if (workspace.drag === session) workspace.cancel()
+            session = null
+        }, finish = {
+            session?.let(workspace::release)
+            session = null
+        }) { point ->
+            val first = session == null
+            val drag = session ?: DockDrag(base, key, group, point, box, style).also { session = it }
+            workspace.track(drag, this, point, first)
+        }
+    }
+
+    private fun divider(scene: Scene, layout: DockLayout, divider: DockDivider) {
+        val split = divider.split
+        val axis = split.axis
+        val pane = split.first
+        val owner = divider.node.pane.panels().first()
+        val id = "${prefix}split/${divider.node.side}/$owner"
+        fun track(width: Double) = axis.slice(pane, split.position - width / 2, width)
+        scene.fill(track(1.0), if (scene.active(id)) scene.colors.secondary else scene.colors.hairline)
+        if (!divider.adjustable || split.maximum <= split.minimum) return
+        val box = track(style.grip)
+        val title = "调整" + workspace.panels.getValue(owner).title + "分栏"
+        fun change(value: Double) = layout.replace(divider.node, divider.resized(value))
+        if (scene.describing) {
+            val range = ControlRange(split.minimum, split.maximum, split.position,
+                minOf(10.0, split.maximum - split.minimum), axis.other)
+            scene.adjustable(id, title, box, Role.SPLITTER, range, null, { split.position }) {
+                workspace.update(change(it))
+            }
+        }
+        resizeDrag(scene, id, box, title, layout) { delta ->
+            val next = (split.position + axis.coordinate(delta)).coerceIn(split.minimum, split.maximum)
+            if (next == split.position) layout else change(next)
+        }
+    }
+
+    private fun resizeDrag(
+        scene: Scene, id: String, box: Rect, name: String, layout: DockLayout, change: (Pt) -> DockLayout,
+    ) {
+        var session: DockResize? = null
+        scene.layoutDrag(id, box, name, cancel = {
+            if (workspace.resize === session) workspace.cancel()
+            session = null
+        }, finish = {
+            session?.let(workspace::applyResize)
+            session = null
+        }) { point ->
+            val current = session
+            if (current == null) {
+                session = DockResize(layout, point).also(workspace::beginResize)
+            } else if (workspace.resize === current && point.x.isFinite() && point.y.isFinite()) {
+                current.preview = change(point - current.start)
+                workspace.invalidate()
+            }
+        }
+    }
+
+    private fun resizeFrame(scene: Scene, layout: DockLayout, area: DockArea) {
+        val box = area.bounds
+        val id = "${prefix}size/${area.key}"
+        val grip = Rect(box.right - 15, box.bottom - 15, 15.0, 15.0)
+        for (i in listOf(5, 9)) scene.segment(Pt(box.right - 3 - i, box.bottom - 3),
+            Pt(box.right - 3, box.bottom - 3 - i), scene.colors.secondary, 1.0)
+        resizeDrag(scene, id, grip, "调整浮动面板大小", layout) { delta ->
+            val next = box.copy(
+                w = maxOf(area.minimum.x, box.w + delta.x).coerceAtMost(bounds.right - box.x),
+                h = maxOf(area.minimum.y, box.h + delta.y).coerceAtMost(bounds.bottom - box.y))
+            if (box == next) layout else layout.placeFrame(area.key, next)
+        }
+    }
+
+    private fun outline(scene: Scene, box: Rect, ink: Rgba, width: Double = 1.0) {
+        scene.fill(box.copy(h = width), ink)
+        scene.fill(box.copy(y = box.bottom - width, h = width), ink)
+        scene.fill(box.copy(w = width), ink)
+        scene.fill(box.copy(x = box.right - width, w = width), ink)
+    }
+
+    private fun preview(scene: Scene, drop: DockPreview) {
+        val accent = style.accent ?: scene.colors.strong
+        val box = drop.bounds
+        scene.fill(box, accent.scaleAlpha(.16))
+        outline(scene, box, accent, 2.0)
+        drop.marker?.let { scene.fill(it.copy(w = 3.0), accent) }
+        val label = Rect(box.centerX - 58, box.centerY - 14, 116.0, 28.0).fit(bounds, Pt.ZERO)
+        scene.rounded(label, scene.colors.strong)
+        scene.label(drop.label, label, 12.0, scene.colors.onStrong, strong = true, center = true)
+    }
+
+    private fun open(entries: List<MenuEntry>, at: Rect) {
+        window?.cancelPointer()
+        window?.finishText()
+        anchor = at
+        menu = MenuState(entries)
+        workspace.invalidate()
+    }
+
+    fun showPanels() {
+        val entries = workspace.panels.values.map {
+            MenuEntry("${prefix}open/${it.id}", it.title, checked = workspace.isOpen(it.id),
+                detail = if (workspace.isOpen(it.id)) "显示" else "打开") { workspace.show(it.id) }
+        }
+        open(entries + MenuEntry("${prefix}reset", "恢复默认布局") { workspace.reset() },
+            Rect(bounds.centerX - 126, bounds.y + 8, 0.0, 0.0))
+    }
+
+    private fun actions(tabs: DockTabs, at: Rect) {
+        val id = tabs.active
+        val entries = mutableListOf<MenuEntry>()
+        fun action(key: String, title: String, run: () -> Unit) {
+            entries += MenuEntry("${prefix}move/$key", title, choose = run)
+        }
+        if (tabs.ids.size > 1) for (tab in tabs.ids) {
+            entries += MenuEntry("${prefix}pick/$tab", workspace.panels.getValue(tab).title, checked = tab == id) {
+                workspace.show(tab)
+            }
+        }
+        action("left", "停靠到左侧") { workspace.dock(id, Dock.left()) }
+        action("right", "停靠到右侧") { workspace.dock(id, Dock.right()) }
+        action("top", "停靠到顶部") { workspace.dock(id, Dock.top()) }
+        action("bottom", "停靠到底部") { workspace.dock(id, Dock.bottom()) }
+        action("float", "在主窗口内浮动") {
+            workspace.dock(id, Dock.Floating(Rect(40.0, 40.0, 260.0, 300.0)))
+        }
+        for (target in workspace.panels.values) {
+            if (target.id !in tabs.ids && workspace.isSelected(target.id)) {
+                action("tab/${target.id}", "与「${target.title}」合并") { workspace.dock(id, Dock.Tab(target.id)) }
+            }
+        }
+        action("all", "全部面板…", ::showPanels)
+        open(entries, at)
+    }
+
+    fun dismiss() { menu = null }
+    fun key(event: Key): Boolean {
+        menu?.let { return it.key(event, ::dismiss, workspace::invalidate) }
+        if (event.name == "f2" && !event.command && !event.alt && !event.control) {
+            showPanels()
+            return true
+        }
+        if (event.name == "escape" && (workspace.drag != null || workspace.resize != null)) {
+            workspace.cancel()
+            return true
+        }
+        return false
+    }
+
+    fun scroll(dy: Double) { if (menu?.scroll(dy) == true) workspace.invalidate() }
+    fun blur() {
+        dismiss()
+        workspace.cancel()
+    }
+}
