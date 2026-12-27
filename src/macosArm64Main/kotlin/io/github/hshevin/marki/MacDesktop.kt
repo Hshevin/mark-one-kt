@@ -22,8 +22,12 @@ internal class MacDesktop(private val host: MacWindow) : DesktopWindow {
     override val frame: DesktopFrame
         get() {
             val bounds = native.contentRectForFrameRect(native.frame).desktop()
-            val index = NSApplication.sharedApplication.orderedWindows.indexOf(native)
-            return DesktopFrame(bounds, 1.0, native.visible && !native.miniaturized, if (index < 0) Int.MAX_VALUE else index)
+            // orderedWindows can put the key document first even when a higher-level window
+            // is in front. Compare the palette level first and AppKit's order within each level.
+            val windows = NSApplication.sharedApplication.orderedWindows
+            val index = windows.indexOf(native).takeIf { it >= 0 } ?: windows.size
+            val order = if (native.level == NSFloatingWindowLevel) index - windows.size - 1 else index
+            return DesktopFrame(bounds, 1.0, native.visible && !native.miniaturized, order)
         }
 
     override fun screen(point: Pt): DesktopScreen? = screens.minByOrNull { it.frame.desktop().distanceTo(point) }
@@ -47,6 +51,10 @@ internal class MacDesktop(private val host: MacWindow) : DesktopWindow {
         children += child
         child.desktop.parent = this
         child.native.tabbingMode = NSWindowTabbingMode.NSWindowTabbingModeDisallowed
+        // Activating the document during a drag must not bury an overlapping palette.
+        // Keep independent positions when the document moves, and yield to other applications.
+        child.native.level = NSFloatingWindowLevel
+        child.native.hidesOnDeactivate = true
         child.native.alphaValue = native.alphaValue
         child.native.ignoresMouseEvents = native.ignoresMouseEvents
         child.desktop.place(at)

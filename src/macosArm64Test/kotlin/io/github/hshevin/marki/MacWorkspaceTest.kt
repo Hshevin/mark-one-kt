@@ -120,6 +120,29 @@ class MacWorkspaceTest {
         DockWindowsTest().restoreDuringCreation(::pump)
     }
 
+    @Test fun aPaletteOverTheCanvasReceivesADropEvenAfterTheOwnerBecomesKey() = host { main ->
+        assertTrue(workspace.detach("props"))
+        val child = paletteWindow()
+        val owner = main.desktop.frame.bounds
+        child.desktop.place(Rect(owner.x + 270, owner.y + 115, 250.0, 280.0))
+        child.draw()
+        assertTrue(child.native.level > main.native.level)
+        assertTrue(child.native.hidesOnDeactivate)
+        main.desktop.activate()
+        if (!main.native.keyWindow) main.native.becomeKeyWindow()
+        main.draw()
+        val target = child.desktop.frame.bounds.center
+        assertTrue(main.desktop.frame.contains(target))
+        val at = main.desktop.frame.toLocal(target)
+        main.send(NSEventTypeLeftMouseDown, main.handle("layers"))
+        main.send(NSEventTypeLeftMouseDragged, at)
+        assertEquals("合并标签", workspace.drag?.preview?.label,
+            "Main ${main.desktop.frame}, palette ${child.desktop.frame}")
+        main.send(NSEventTypeLeftMouseUp, at)
+        assertTrue(workspace.isDetached("layers"))
+        assertEquals(listOf("props", "layers"), workspace.layout.tabs("props")?.ids)
+    }
+
     @Test fun tearOffCreatesARealWindowAndTheSameFieldFollowsTheTabBack() = host { main ->
         main.owner.focus(field)
         assertNotNull(main.editor)
