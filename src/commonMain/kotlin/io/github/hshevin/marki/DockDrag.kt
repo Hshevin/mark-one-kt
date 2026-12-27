@@ -29,14 +29,14 @@ internal class DockResize(val base: DockLayout, val start: Pt) {
 
 internal class DockDrag(
     val base: DockLayout, val window: Int, val group: DockTabs,
-    val start: Pt, private val source: Rect, private val style: WorkspaceStyle,
+    val start: Pt, private val source: Rect, private val style: WorkspaceStyle, private val options: DockOptions,
 ) {
     var started = false
         private set
     var preview: DockPreview? = null
 
     fun moved(point: Pt): Boolean {
-        if (!started && start.distanceTo(point) > style.dragThreshold) started = true
+        if (!started && start.distanceTo(point) > options.dragThreshold) started = true
         return started
     }
 
@@ -78,8 +78,8 @@ internal class DockDrag(
         val tabs = leaf?.tabs
         val target = tabs?.ids?.firstOrNull { it !in group.ids }
         val header = tabs != null && point.y < leaf.bounds.y + style.header
-        val outer = edge(view.bounds, point, if (header) 7.0 else style.edge)
-        val inner = leaf?.let { edge(it.bounds, point, style.edge * 1.5) }
+        val outer = edge(view.bounds, point, if (header) 7.0 else options.edge)
+        val inner = leaf?.let { edge(it.bounds, point, options.edge * 1.5) }
         val drop = when {
             outer != null -> split(outer, view.bounds, null, view.key)
             tabs != null && target == null -> return null

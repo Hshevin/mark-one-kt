@@ -11,7 +11,7 @@ class WorkspaceTest {
     private var paints = mutableListOf<String>()
     private var invalidations = 0
     private val store = MemoryWorkspaceStore()
-    private val workspace = Workspace("studio", { invalidations++ }, store = store) {
+    private val workspace = Workspace("studio", { invalidations++ }, docking = DockOptions(), store = store) {
         center(220.0, 130.0) { scene, box ->
             assertEquals(Pt.ZERO, box.topLeft)
             scene.hit("canvas", box, "Canvas") { centerClicks++ }

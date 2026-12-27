@@ -1,16 +1,18 @@
 package io.github.hshevin.marki
 
-/** Distances are logical screen units. By default the workspace uses the current Scene palette. */
-data class WorkspaceStyle(
-    val header: Double = 32.0,
+/** Visual appearance follows the current Scene unless overridden. */
+data class WorkspaceStyle(val header: Double = 32.0, val accent: Rgba? = null) {
+    init { require(header in 22.0..96.0) }
+}
+
+/** Pass explicitly to enable user-customizable layout. All distances are logical screen units. */
+data class DockOptions(
+    val nativeWindows: Boolean = true,
     val dragThreshold: Double = 4.0,
     val edge: Double = 24.0,
     val grip: Double = 8.0,
-    val accent: Rgba? = null,
 ) {
-    init {
-        require(header in 22.0..96.0 && dragThreshold in 0.0..96.0 && edge in 1.0..128.0 && grip in 1.0..48.0)
-    }
+    init { require(dragThreshold in 0.0..96.0 && edge in 1.0..128.0 && grip in 1.0..48.0) }
 }
 
 internal fun Rect.fit(area: Rect, minimum: Pt): Rect {

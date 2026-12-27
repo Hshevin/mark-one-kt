@@ -15,7 +15,7 @@ class MacWorkspaceTest {
     private fun host(check: (MacWindow) -> Unit) {
         app.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
         val main = MacWindow(options) { window ->
-            window.workspace("test") {
+            window.workspace("test", docking = DockOptions()) {
                 center { _, _ -> }
                 panel("tools", "Tools", Dock.left(210.0)) { scene, _ ->
                     this.window!!.field(scene, field, Rect(10.0, 30.0, 170.0, 32.0))

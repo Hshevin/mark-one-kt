@@ -60,7 +60,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
                         scene.rounded(area.bounds.outset(4.0).translate(0.0, 2.0), Rgba(0, 0, 0, 22))
                         scene.fill(area.bounds, scene.colors.paper)
                         scene.shield("${prefix}frame/${area.key}", area.bounds) {
-                            workspace.update(workspace.layout.front(area.leaves.first().tabs!!.active))
+                            if (workspace.docking != null) workspace.update(workspace.layout.front(area.leaves.first().tabs!!.active))
                         }
                     }
                     val covers = areas.drop(index + 1).map { it.bounds } + listOfNotNull(preview?.bounds)
@@ -70,7 +70,8 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
                     }
                     if (floating) {
                         outline(scene, area.bounds, scene.colors.outline)
-                        if (area.leaves.any { it.tabs?.collapsed == false }) resizeFrame(scene, layout, area)
+                        if (workspace.docking != null && area.leaves.any { it.tabs?.collapsed == false })
+                            resizeFrame(scene, layout, area)
                     }
                 }
                 if (preview != null) preview(scene, preview)
@@ -94,6 +95,12 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val active = tabs.active
         val title = workspace.panels.getValue(active).title
         val c = scene.colors
+        if (workspace.docking == null) {
+            val h = minOf(style.header, box.h)
+            fixedTabs(scene, tabs, box.copy(h = h))
+            content(scene, active, Rect(box.x, box.y + h, box.w, box.h - h))
+            return
+        }
         if (tabs.collapsed && box.w <= style.header + .1) {
             scene.fill(box, c.hover)
             scene.button("${prefix}expand/$active", "»", box.copy(h = minOf(box.h, style.header)),
@@ -138,7 +145,45 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         if (!tabs.collapsed) content(scene, active, Rect(box.x, bar.bottom, box.w, box.h - bar.h))
     }
 
+    private fun fixedTabs(scene: Scene, tabs: DockTabs, bar: Rect) {
+        val c = scene.colors
+        scene.fill(bar, c.hover)
+        val count = tabs.ids.size
+        if (count == 1) {
+            val title = workspace.panels.getValue(tabs.active).title
+            scene.label(title, bar.copy(x = bar.x + 10, w = bar.w - 16), 12.0, strong = true)
+            if (scene.describing) scene.describe(ControlInfo("${prefix}title/${tabs.active}", bar, title, Role.GROUP))
+        } else {
+            val selected = tabs.ids.indexOf(tabs.active)
+            val overflow = count * 58.0 > bar.w
+            val arrow = if (overflow) minOf(28.0, bar.w / 4) else 0.0
+            val room = bar.w - arrow * 2
+            val visible = (room / 58).toInt().coerceIn(1, count)
+            val first = (selected - visible + 1).coerceAtLeast(0)
+            val width = minOf(140.0, room / visible)
+            for (i in 0 until visible) {
+                val id = tabs.ids[first + i]
+                val name = workspace.panels.getValue(id).title
+                val at = Rect(bar.x + i * width, bar.y, width, bar.h)
+                val on = id == tabs.active
+                val key = "${prefix}tab/$id"
+                if (on || scene.active(key)) scene.fill(at, if (on) c.paper else c.pressed)
+                if (on) scene.fill(at.copy(h = 2.0), style.accent ?: c.strong)
+                scene.label(name, at.outset(-3.0), 12.0, strong = on, center = true)
+                scene.item(key, at, name, selected = on) { workspace.show(id) }
+            }
+            if (overflow) for (step in listOf(-1, 1)) {
+                val target = tabs.ids[(selected + step).mod(count)]
+                val at = bar.copy(x = bar.right - arrow * (if (step < 0) 2 else 1), w = arrow)
+                scene.button("${prefix}select/$step/${tabs.active}", if (step < 0) "‹" else "›", at,
+                    name = "选择" + workspace.panels.getValue(target).title) { workspace.show(target) }
+            }
+        }
+        scene.line(bar.x, bar.bottom - 1, bar.w)
+    }
+
     private fun handle(scene: Scene, id: String, at: Rect, name: String, group: DockTabs, box: Rect) {
+        val options = workspace.docking ?: return
         var session: DockDrag? = null
         val base = workspace.layout
         scene.layoutDrag(id, at, name, cancel = {
@@ -149,7 +194,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
             session = null
         }) { point ->
             val first = session == null
-            val drag = session ?: DockDrag(base, key, group, point, box, style).also { session = it }
+            val drag = session ?: DockDrag(base, key, group, point, box, style, options).also { session = it }
             workspace.track(drag, this, point, first)
         }
     }
@@ -163,7 +208,8 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         fun track(width: Double) = axis.slice(pane, split.position - width / 2, width)
         scene.fill(track(1.0), if (scene.active(id)) scene.colors.secondary else scene.colors.hairline)
         if (!divider.adjustable || split.maximum <= split.minimum) return
-        val box = track(style.grip)
+        val options = workspace.docking ?: return
+        val box = track(options.grip)
         val title = "调整" + workspace.panels.getValue(owner).title + "分栏"
         fun change(value: Double) = layout.replace(divider.node, divider.resized(value))
         if (scene.describing) {
@@ -241,6 +287,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     }
 
     fun showPanels() {
+        if (workspace.docking == null || retired) return
         val entries = workspace.panels.values.map {
             MenuEntry("${prefix}open/${it.id}", it.title, checked = workspace.isOpen(it.id),
                 detail = if (workspace.isOpen(it.id)) "显示" else "打开") { workspace.show(it.id) }
@@ -281,7 +328,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
 
     fun dismiss() { menu = null }
     fun key(event: Key): Boolean {
-        if (retired) return false
+        if (retired || workspace.docking == null) return false
         menu?.let { return it.key(event, ::dismiss, workspace::invalidate) }
         if (event.name == "f2" && !event.command && !event.alt && !event.control) {
             showPanels()

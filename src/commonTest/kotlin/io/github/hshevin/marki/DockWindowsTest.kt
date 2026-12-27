@@ -66,7 +66,7 @@ class DockWindowsTest {
 
     private fun start(native: Boolean = true, restore: String? = null) {
         main.window = Window(options, main) { window ->
-            workspace = window.workspace("desk", nativeWindows = native) {
+            workspace = window.workspace("desk", docking = DockOptions(nativeWindows = native)) {
                 center { _, _ -> }
                 panel("tools", "Tools", Dock.left(170.0)) { scene, _ ->
                     this.window!!.field(scene, input, Rect(5.0, 4.0, 115.0, 25.0))
@@ -160,7 +160,7 @@ class DockWindowsTest {
         val saved = workspace.save()
         assertTrue(workspace.dock("props", Dock.Tab("tools")))
         assertFalse(workspace.isDetached("props"))
-        val embedded = Workspace("embedded", {}) {
+        val embedded = Workspace("embedded", {}, docking = DockOptions()) {
             panel("props", "Properties") { _, _ -> }
         }
         assertTrue(embedded.restore(saved))
@@ -169,6 +169,33 @@ class DockWindowsTest {
         assertFalse(embedded.isDetached("props"))
         assertFalse(embedded.isFloating("props"))
         assertFalse(embedded.detach("props"))
+        main.window.closed()
+    }
+
+    @Test fun windowFactoryDefaultsToLockedEvenWithACapableDesktopPeer() {
+        val original = DockLayout(detached = listOf(DockFrame(1, work, DockTabs(listOf("tools"))))).encode()
+        main.window = Window(options, main) { window ->
+            window.workspace("fixed") {
+                panel("tools", "Tools", Dock.left()) { scene, _ ->
+                    this.window!!.field(scene, input, Rect(6.0, 6.0, 110.0, 26.0))
+                }
+            }.also {
+                workspace = it
+                assertFalse(it.restore(original))
+            }
+        }
+        main.draw()
+        assertFalse(workspace.canDetach)
+        assertFalse(workspace.detach("tools"))
+        assertFalse(workspace.restore(original))
+        assertFalse(main.window.surface.key(Key("f2")))
+        assertTrue(main.window.surface.key(Key("tab")))
+        assertSame(input, main.window.surface.editing)
+        assertTrue(main.window.surface.targets.none { it.track != null })
+        main.window.surface.press(Pt(50.0, 12.0))
+        main.window.surface.move(Pt(1000.0, 400.0))
+        main.window.surface.release(Pt(1000.0, 400.0))
+        assertTrue(children.isEmpty())
         main.window.closed()
     }
 

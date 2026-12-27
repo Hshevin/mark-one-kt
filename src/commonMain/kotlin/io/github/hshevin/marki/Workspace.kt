@@ -39,22 +39,23 @@ class WorkspaceBuilder internal constructor() {
     }
 }
 
-/** Declare once, usually in runWindow's factory. Can serve as the entire WindowContent. */
+/** Declare once in runWindow's factory. Layout is fixed by default. Pass [DockOptions] in
+ * [docking] to let users change the structure. Content and tab selection work in either mode. */
 fun Window.workspace(
-    id: String, style: WorkspaceStyle = WorkspaceStyle(), store: WorkspaceStore = MemoryWorkspaceStore(),
-    nativeWindows: Boolean = true, build: WorkspaceBuilder.() -> Unit,
-) = Workspace(id, this, ::invalidate, style, store, nativeWindows, build)
+    id: String, docking: DockOptions? = null, style: WorkspaceStyle = WorkspaceStyle(),
+    store: WorkspaceStore = MemoryWorkspaceStore(), build: WorkspaceBuilder.() -> Unit,
+) = Workspace(id, this, ::invalidate, docking, style, store, build)
 
 /** All changes happen on the UI thread. Only [save] / [savePreset] serialize layout, never application data. */
 class Workspace internal constructor(
-    val id: String, owner: Window?, private val redraw: () -> Unit, internal val style: WorkspaceStyle,
-    private val store: WorkspaceStore, nativeWindows: Boolean, build: WorkspaceBuilder.() -> Unit,
+    val id: String, owner: Window?, private val redraw: () -> Unit, val docking: DockOptions?,
+    internal val style: WorkspaceStyle, private val store: WorkspaceStore, build: WorkspaceBuilder.() -> Unit,
 ) : WindowContent {
     /** Single-window variant for a host that owns the Surface or Controls. */
     constructor(
-        id: String, invalidate: () -> Unit, style: WorkspaceStyle = WorkspaceStyle(),
+        id: String, invalidate: () -> Unit, docking: DockOptions? = null, style: WorkspaceStyle = WorkspaceStyle(),
         store: WorkspaceStore = MemoryWorkspaceStore(), build: WorkspaceBuilder.() -> Unit,
-    ) : this(id, null, invalidate, style, store, false, build)
+    ) : this(id, null, invalidate, docking, style, store, build)
 
     init { require(id.isNotBlank()) }
 
@@ -65,7 +66,7 @@ class Workspace internal constructor(
     internal var layout = defaults
         private set
     private val main = DockView(this, 0, owner)
-    private val windows = DockWindows(this, main, nativeWindows)
+    private val windows = DockWindows(this, main, docking?.nativeWindows == true && owner != null)
     private var disposed = false
     internal var drag: DockDrag? = null
         private set
@@ -84,7 +85,7 @@ class Workspace internal constructor(
 
     /** Open a real platform window. Returns false without changing layout if unavailable. */
     fun detach(id: String): Boolean {
-        if (disposed || !isOpen(id)) return false
+        if (!canDetach || !isOpen(id)) return false
         if (isDetached(id)) {
             windows.activate(id)
             return false
@@ -92,23 +93,28 @@ class Workspace internal constructor(
         return windows.detach(id)
     }
 
-    /** Activate a tab or reopen a closed panel at its declared home. */
+    /** Activate an existing tab. A customizable workspace can also reopen a closed panel. */
     fun show(id: String): Boolean {
         val panel = panels[id] ?: return false
+        if (docking == null) {
+            val tabs = layout.tabs(id) ?: return false
+            return update(layout.replace(tabs, tabs.copy(active = id)))
+        }
         val changed = update(layout.open(panel))
         if (isDetached(id)) windows.activate(id)
         return changed
     }
+
     fun close(id: String): Boolean {
-        if (!isOpen(id)) return false
+        if (docking == null || !isOpen(id)) return false
         return update(layout.close(setOf(id)))
     }
 
-    fun collapse(id: String, collapsed: Boolean = true) = update(layout.collapse(id, collapsed))
+    fun collapse(id: String, collapsed: Boolean = true) = docking != null && update(layout.collapse(id, collapsed))
 
     /** Moves just this tab. It is safe for commands with a stale target to fail. */
     fun dock(id: String, dock: Dock): Boolean {
-        if (id !in panels) return false
+        if (docking == null || id !in panels) return false
         val drop = when (dock) {
             is Dock.Edge -> DockDrop.Edge(dock.side, dock.size, dock.beside)
             is Dock.Tab -> DockDrop.Tab(dock.with)
@@ -120,9 +126,9 @@ class Workspace internal constructor(
     fun reset() { update(defaults) }
     fun save() = windows.current(layout).encode()
 
-    /** Invalid input leaves the live layout untouched. Previously unknown panels use their defaults. */
+    /** Fixed workspaces reject stored layouts. Invalid input leaves the live layout untouched. */
     fun restore(value: String): Boolean {
-        if (disposed) return false
+        if (disposed || docking == null) return false
         val known = decodeLayout(value)?.reconcile(panels) ?: return false
         val next = windows.adapt(known)
         update(next, restoring = true)
@@ -131,18 +137,20 @@ class Workspace internal constructor(
 
     fun savePreset(name: String) {
         require(name.isNotBlank())
-        store.write(id, name, save())
+        if (docking != null) store.write(id, name, save())
     }
 
     fun restorePreset(name: String): Boolean {
         require(name.isNotBlank())
+        if (disposed || docking == null) return false
         return restore(store.read(id, name) ?: return false)
     }
 
-    /** The same menu is available through F2, even if every panel has been closed. */
-    fun showPanels() = main.showPanels()
+    /** F2 also opens this menu in customizable workspaces, even after all panels close. */
+    fun showPanels() { if (!disposed && docking != null) main.showPanels() }
 
-    internal fun invalidate() {
+    /** Redraw the workspace, including any native windows that share the application's model. */
+    fun invalidate() {
         if (!disposed) {
             redraw()
             windows.invalidate()
