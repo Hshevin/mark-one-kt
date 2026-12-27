@@ -38,6 +38,93 @@ class MenuTest {
         controls.release(point)
     }
 
+    @Test fun measuringThePopupMatchesTheShieldAndMenuWithoutChangingScrollOrFocus() {
+        val state = MenuState(List(30) { i -> MenuEntry("row-$i", "Row $i") { actions += "$i" } })
+        val compact = Rect(22.5, 48.0, 188.0, 171.0)
+        val below = Rect(30.0, 54.0, 12.0, 20.0)
+        val empty = Rect(22.5, 48.0, 0.0, 0.0)
+        assertEquals(empty, state.frame(anchor, compact.copy(w = 0.0)))
+        assertEquals(empty, state.frame(anchor, compact.copy(h = -1.0)))
+        assertEquals(Rect(30.5, 64.0, 172.0, 147.0), state.frame(below, compact))
+        assertFalse(state.scroll(1.0))
+        for (room in listOf(bounds, compact, compact.copy(w = 18.0, h = 29.0))) {
+            for (at in listOf(anchor, below, below.translate(-300.0, 180.0))) {
+                val box = state.frame(at, room)
+                frame(state, room, at)
+                assertEquals(box, node("menu").info.at)
+                assertEquals(box, controls.hits.single { it.id == "menu-box" }.at)
+                assertEquals(box, state.frame(at, room))
+            }
+        }
+        frame(state, compact)
+        assertTrue(state.key(Key("end"), dismiss, invalidate))
+        frame(state, compact)
+        val last = node("row-29")
+        assertTrue(last.info.focused)
+        val before = invalidations
+        repeat(3) { state.frame(below, bounds.copy(h = 1800.0)) }
+        assertEquals(before, invalidations)
+        assertFalse(state.scroll(1.0))
+        assertTrue(state.key(Key("enter"), dismiss, invalidate))
+        assertEquals(listOf("dismiss", "29"), actions)
+        assertEquals(empty, state.frame(below, compact))
+    }
+
+    @Test fun swatchesLeaveRoomForTheCheckAndDetailWithoutAddingHitsOrReaderNodes() {
+        val swatch = Rgba(40, 115, 215, 135)
+        val base = TestCanvas()
+        val dots = mutableListOf<Rect>()
+        val text = mutableMapOf<String, Rect>()
+        val canvas = object : Canvas by base {
+            override fun circle(center: Pt, radius: Double, color: Rgba) {
+                if (color == swatch) {
+                    val point = base.origin + center
+                    dots += Rect(point.x - radius, point.y - radius, radius * 2, radius * 2)
+                }
+            }
+            override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) {
+                text[words] = box.translate(base.origin.x, base.origin.y)
+            }
+        }
+        val choose: () -> Unit = { actions += "legacy" }
+        val old = MenuEntry("old", "Old", false, true, "Ctrl+1", false, choose)
+        val trailing = MenuEntry("tail", "Tail", false, false, "", false) { fail() }
+        assertNull(old.swatch)
+        assertSame(choose, old.choose)
+        assertNull(trailing.swatch)
+        val state = MenuState(listOf(
+            MenuEntry("blue", "Blue", checked = true, detail = "Ctrl+2", swatch = swatch) { actions += "blue" },
+            old, trailing,
+        ))
+        val nodes = frame(state, canvas = canvas)
+        val row = node("blue").info
+        assertEquals(listOf("blue", "old", "tail"), nodes.filter { it.info.role == Role.MENU_ITEM }.map { it.info.id })
+        assertTrue(row.selected)
+        assertEquals("Blue", row.name)
+        assertEquals("Ctrl+2", row.hint)
+        val dot = dots.single()
+        assertTrue(row.at.contains(dot.center))
+        assertTrue(text.getValue("✓").right < dot.left)
+        assertTrue(dot.right < text.getValue("Blue").left)
+        assertTrue(text.getValue("Blue").right < text.getValue("Ctrl+2").left)
+        assertEquals(text.getValue("Old").left, text.getValue("Tail").left)
+        assertEquals(1, controls.hits.count { it.id == "blue" })
+        click(dot.center)
+        assertEquals(listOf("dismiss", "blue"), actions)
+    }
+
+    @Test fun theOptionalDotYieldsToTextInAVeryNarrowMenu() {
+        val swatch = Rgba(72, 91, 252)
+        val base = TestCanvas()
+        val canvas = object : Canvas by base {
+            override fun circle(center: Pt, radius: Double, color: Rgba) { assertNotEquals(swatch, color) }
+        }
+        val state = MenuState(listOf(MenuEntry("blue", "Blue", swatch = swatch) {}))
+        frame(state, bounds.copy(w = 88.0), canvas = canvas)
+        assertTrue("Blue" in base.labels)
+        assertFalse(node("blue").info.selected)
+    }
+
     @Test fun menuReplacesTheUnderlyingTreeAndDismissesOnlyOnAnOutsideClick() {
         val state = menu()
         val nodes = frame(state)

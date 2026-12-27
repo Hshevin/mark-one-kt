@@ -2,8 +2,12 @@ package io.github.hshevin.marki
 
 class MenuEntry(
     val id: String, val label: String, val checked: Boolean = false, val enabled: Boolean = true,
-    val detail: String = "", val danger: Boolean = false, val choose: () -> Unit,
-)
+    val detail: String = "", val danger: Boolean = false, val swatch: Rgba? = null, val choose: () -> Unit,
+) {
+    /** Keep the original seven positional arguments, including an action inside the parentheses. */
+    constructor(id: String, label: String, checked: Boolean, enabled: Boolean, detail: String,
+                danger: Boolean, choose: () -> Unit) : this(id, label, checked, enabled, detail, danger, null, choose)
+}
 
 class MenuState(val entries: List<MenuEntry>) {
     private val scroll = ScrollState()
@@ -65,26 +69,36 @@ class MenuState(val entries: List<MenuEntry>) {
         return true
     }
 
-    fun paint(
-        scene: Scene, id: String, title: String, anchor: Rect, bounds: Rect,
-        dismiss: () -> Unit, invalidate: () -> Unit,
-    ) {
-        if (closed) return
-        scene.modal()
-        if (bounds.w <= 0 || bounds.h <= 0) return
+    /** The popup box in the same coordinates as [anchor] and [bounds], without laying out the
+     * scroll state or registering controls. A closed menu or empty host has no area. */
+    fun frame(anchor: Rect, bounds: Rect): Rect {
+        if (closed || bounds.w <= 0 || bounds.h <= 0) return Rect(bounds.x, bounds.y, 0.0, 0.0)
         val width = minOf(252.0, (bounds.w - 16).coerceAtLeast(bounds.w / 2))
         val viewport = minOf(entries.size * ROW, (bounds.h - 72).coerceIn(0.0, 396.0))
-        val resized = scroll.viewport != viewport
-        scroll.layout(entries.size * ROW, viewport)
-        if (resized && cursor in entries.indices) scroll.reveal(cursor * ROW, (cursor + 1) * ROW)
-        val height = minOf(viewport + 48, bounds.h)
+        val height = minOf(viewport + ROW_INSETS, bounds.h)
         val left = bounds.x + minOf(8.0, (bounds.w - width) / 2)
         val top = bounds.y + minOf(8.0, (bounds.h - height) / 2)
         val x = anchor.x.coerceIn(left, maxOf(left, bounds.right - width - 8))
         val below = anchor.bottom + height + 12 <= bounds.bottom || anchor.centerY < bounds.centerY
         val y = (if (below) anchor.bottom + 4 else anchor.top - height - 4)
             .coerceIn(top, maxOf(top, bounds.bottom - height - 8))
-        val box = Rect(x, y, width, height)
+        return Rect(x, y, width, height)
+    }
+
+    fun paint(
+        scene: Scene, id: String, title: String, anchor: Rect, bounds: Rect,
+        dismiss: () -> Unit, invalidate: () -> Unit,
+    ) {
+        if (closed) return
+        scene.modal()
+        val box = frame(anchor, bounds)
+        val width = box.w
+        val height = box.h
+        if (width <= 0 || height <= 0) return
+        val viewport = (height - ROW_INSETS).coerceAtLeast(0.0)
+        val resized = scroll.viewport != viewport
+        scroll.layout(entries.size * ROW, viewport)
+        if (resized && cursor in entries.indices) scroll.reveal(cursor * ROW, (cursor + 1) * ROW)
         scene.scope(subject) {
             scene.shield("$id-shade", bounds) { close(dismiss, invalidate) }
             scene.shield("$id-box", box)
@@ -143,7 +157,8 @@ class MenuState(val entries: List<MenuEntry>) {
     }
 
     private fun drawEntry(scene: Scene, at: Rect, entry: MenuEntry, focused: Boolean) = with(scene) {
-        if (entry.enabled && (active(entry.id) || focused)) rounded(at, colors.hover)
+        val highlighted = entry.enabled && (active(entry.id) || focused)
+        if (highlighted) rounded(at, colors.hover)
         val ink = when {
             !entry.enabled -> colors.disabled
             entry.danger -> colors.danger
@@ -151,13 +166,22 @@ class MenuState(val entries: List<MenuEntry>) {
         }
         if (entry.checked) label("✓", Rect(6.0, at.y, 20.0, at.h), color = ink, center = true, strong = true)
         val detail = if (entry.detail.isEmpty()) 0.0 else minOf(58.0, at.w / 3)
-        label(entry.label, Rect(29.0, at.y, at.w - 34 - detail, at.h), color = ink)
+        val swatch = entry.swatch
+        val start = if (swatch != null && at.w - detail >= 56.0) {
+            val center = Pt(35.0, at.centerY)
+            circle(center, 7.0, colors.outline)
+            if (swatch.a < 255) circle(center, 6.0, if (highlighted) colors.hover else colors.paper)
+            circle(center, 6.0, swatch)
+            47.0
+        } else 29.0
+        label(entry.label, Rect(start, at.y, at.w - start - 5 - detail, at.h), color = ink)
         if (detail > 0) label(entry.detail, Rect(at.right - detail, at.y, detail, at.h), 12.0,
             if (entry.enabled) colors.secondary else colors.disabled)
     }
 
     private companion object {
         const val ROW = 33.0
+        const val ROW_INSETS = 48.0 // title and space below the last row
         var serial = 0L
     }
 }

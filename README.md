@@ -153,6 +153,8 @@ override fun paint(scene: Scene, bounds: Rect) {
 ## 菜单、列表与滚动
 
 - 每次弹出新建一个 [MenuState](src/commonMain/kotlin/io/github/hshevin/marki/Menu.kt)，给菜单项稳定的 `id` 和 `label`。应用先结束编辑和指针操作，最后绘制菜单。菜单打开时把按键、滚轮优先转交给它。选择后先收起再执行，方向键和 Tab 跳过禁用项。自绘弹层用 `scene.modal()` 清掉底层命中、描述和字段顺序，用 `scene.shield` 拦截背景点击。
+- 在绘制前调用 `menu.frame(anchor, bounds)` 可取得弹出框的逻辑矩形。与 `paint` 传入相同的锚点和可用区域。查询不会移动焦点、改变滚动位置或登记控件。菜单已关闭或可用区域为空时返回零面积。给 `WinView.paint` 的 `overlay` 传宿主客户区坐标，只有在局部坐标中计算时才补上相应原点。没有菜单时传 `null`。
+- 色板可用 `MenuEntry("ink", "靛蓝", checked = selected, swatch = Rgba(62, 78, 160)) { chooseInk() }`。色点与勾选标记分开绘制，空间不足时优先保留文字。为颜色提供明确名称，读屏仍使用 `label`、`detail` 和 `checked`。
 - [ListView](src/commonMain/kotlin/io/github/hshevin/marki/ListView.kt) 按需取得等高行的名称、标识和操作。只绘制可见行。读屏时额外描述前后各一行，通过 `Act.REVEAL` 让相邻行进入视区。行的 `id` 跟随内容，插入、删除或排序后仍指向原对象。选中项放在应用中，列表只保留滚动状态。
 - 不等高的内容直接使用 [ScrollState](src/commonMain/kotlin/io/github/hshevin/marki/Scroll.kt)。每帧用 `layout` 给出当前轴上的内容长度和视区长度，用 `scroll` 处理滚轮，`reveal` 显示指定区间，`bar` 声明可拖动和按页调整的滚动条。拖动取消后回到按下时的位置。
 

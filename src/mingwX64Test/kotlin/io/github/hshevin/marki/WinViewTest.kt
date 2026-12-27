@@ -65,6 +65,32 @@ class WinViewTest {
         }
     }
 
+    @Test fun aMenuMeasuredInHostCoordinatesOnlyHidesAnOverlappingNativeEditor() =
+        embedded(object : SurfaceContent {}) { view, _ ->
+            val host = Rect(0.0, 0.0, 730.0, 460.0)
+            val area = Rect(80.0, 60.0, 610.0, 350.0)
+            val field = TextField("field", "Name", "text")
+            val menu = MenuState(listOf(MenuEntry("red", "Red", swatch = Rgba(240, 20, 15)) {}))
+            fun paint(anchor: Rect?) = view.paint(LayoutCanvas, area, 1.5, anchor?.let { menu.frame(it, host) }) {
+                view.surface.frame(1.5) { hits, hover, pressed ->
+                    view.surface.field(Scene(LayoutCanvas, palette, 1.5, hits, hover, pressed), field,
+                        Rect(12.0, 24.0, 160.0, 28.0), FieldStyle(false, palette.paper, palette.text))
+                }
+            }
+            view.surface.focus(field)
+            paint(null)
+            val editor = assertNotNull(view.editor)
+            fun visible() = GetWindowLongW(editor, GWL_STYLE) and WS_VISIBLE != 0
+            assertTrue(visible())
+            paint(Rect(440.0, 52.0, 36.0, 24.0))
+            assertTrue(visible())
+            paint(Rect(90.0, 52.0, 36.0, 24.0))
+            assertFalse(visible())
+            paint(null)
+            assertTrue(visible())
+            assertEquals(editor, view.editor)
+        }
+
     @Test fun findCommandsKeepTheSameEditAndDoNotSelectDuringComposition() {
         val field = TextField("query", "Find", "文🌊A", onSubmit = { fail("submitted") })
         val commands = mutableListOf<Key>()

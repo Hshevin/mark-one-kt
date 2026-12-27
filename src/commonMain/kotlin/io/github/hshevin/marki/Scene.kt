@@ -236,6 +236,8 @@ open class Scene(
         if (box.w > 0 && box.h > 0) canvas.fill(box, color)
     }
 
+    internal fun circle(center: Pt, radius: Double, color: Rgba) = canvas.circle(center, radius, color)
+
     fun rounded(box: Rect, color: Rgba, corner: Double = 6.0) {
         val n = minOf(corner, box.w / 2, box.h / 2)
         if (n <= 0) return fill(box, color)
