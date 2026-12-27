@@ -44,12 +44,13 @@ internal class Layer(val id: String, title: String, private val initial: Rect, v
             "wave" -> repeat(3) { i ->
                 val width = at.h / 9
                 val y = at.y + (i + .5) * at.h / 3
-                val wave = at.w / 4
-                repeat(4) { j ->
-                    val x = at.x + j * wave
-                    val rise = at.h * .29
-                    curve(Pt(x, y), Pt(x + wave * .35, y - rise), Pt(x + wave * .65, y + rise),
-                        Pt(x + wave, y), ink, width)
+                // Each half-wave has a curved midpoint even on backends that flatten symmetric S curves.
+                val half = at.w / 8
+                repeat(8) { j ->
+                    val x = at.x + j * half
+                    val rise = at.h * (if (j % 2 == 0) -.11 else .11)
+                    curve(Pt(x, y), Pt(x + half / 3, y + rise), Pt(x + 2 * half / 3, y + rise),
+                        Pt(x + half, y), ink, width)
                 }
             }
         }
