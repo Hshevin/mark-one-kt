@@ -55,6 +55,7 @@ class LayoutTest {
             assertTrue(trace["search"].w >= Theme(false).sizes.minField - 0.001)
             assertEquals(trace["back"], hits.single { it.id == "back" }.at)
             if (width == 220.0) assertTrue(trace["refresh"].top > trace["back"].bottom)
+            if (width == 280.0) assertEquals(trace["search"].centerY, trace["refresh"].centerY)
         }
         assertTrue(canvas.calls.any { it.first.startsWith("WWW") && it.second == 22.0 && it.third })
         assertTrue(canvas.calls.any { it == Triple("Refresh", 13.0, true) })

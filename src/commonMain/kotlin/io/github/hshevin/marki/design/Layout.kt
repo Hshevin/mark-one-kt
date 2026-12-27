@@ -132,9 +132,15 @@ internal class Node(
             while (start < children.size) {
                 var end = start + 1
                 var used = children[start].minimum
+                var split = -1
                 while (end < children.size) {
                     val next = used + g.gap + children[end].minimum
-                    if (g.wrap && next > inner) break
+                    if (g.wrap && next > inner) {
+                        // Keep the trailing group together, e.g. search and refresh in a toolbar.
+                        if (split > start) end = split
+                        break
+                    }
+                    if (children[end].component == "Spacer") split = end + 1
                     used = next
                     end++
                 }
