@@ -2,6 +2,7 @@
 
 MarkI 是一个 Kotlin/Native 桌面 UI 框架。用同一份 Kotlin 代码描述窗口内容、输入和交互，运行在 macOS ARM64、Windows x64 和 Linux x64。可以创建独立窗口，也可以在宿主窗口中嵌入 `Surface`。应用保留业务状态、文件读写和保存策略。
 
+- [可选设计系统](docs/design/README.md) 提供主题、声明式布局、组件与 [MarkI Gallery](gallery)。可从 [Agent 入口](AGENTS.md) 或 [公开 API 示例](checks/design) 开始，用 `./marki preview SettingsPanel` 预览，`./marki check` 检查。原有 `Colors` 与自绘方式继续可用。
 - [MarkI Notes](sample/src/commonMain/kotlin/sample/Notes.kt) 演示列表、菜单、输入、滚动、拖动和关闭确认。便笺仅保存在内存中。文件选择和文件夹选择仅显示路径。
 - [独立接入检查](checks/consumer) 是另一个 Gradle 构建。只通过公开 API 打开窗口、测量文字、绘制分栏并定时关窗。
 - [协作与升级](CONTRIBUTING.md) 说明如何固定依赖、联调和回退。项目保留[原始许可](LICENSE)及[上游声明](LICENSE-XNotes)，当前为私有开发版本。

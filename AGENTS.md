@@ -1,0 +1,9 @@
+# 用 MarkI 写桌面界面
+
+1. 先读[快速上手](docs/design/README.md)和[组件索引](docs/design/components/README.md)。在仓库根目录运行 `./marki components`、`./marki docs Button`。Windows 用 `.\marki.cmd`。
+2. 从[独立应用](checks/design/src/commonMain/kotlin/starter/Main.kt)或[单文件预览](gallery/src/preview/Preview.kt)开始。只需导入 `io.github.hshevin.marki.*` 和 `io.github.hshevin.marki.design.*`。选工具栏、设置页或主从模板，让布局测量系统文字。
+3. 字段、选择和业务状态存在声明块外。每个控件用稳定唯一的 ID，图标按钮要有名称。目标可变的操作传 `subject`，执行前核实对象。只在事件中写入数据。自绘用 `custom`，不要留存 `Scene`。
+4. 用 `./marki preview SettingsPanel` 操作示例。自己的文件用 `./marki preview --recipe MyScreen.kt`。同一参数可传给 `screenshot`、`inspect --tree` 和 `check --json`。先修复检查报告中的文件和 ID，再复测窄窗、深色、长文本、F6、Tab、空格、Esc 和读屏名称。
+5. 维护组件时同步修改公开签名、[Gallery 目录](gallery/src/commonMain/kotlin/gallery/Gallery.kt)和[编译用例](checks/design/src/commonMain/kotlin/starter/Examples.kt)，运行 `./marki generate`、`./marki check` 及[对应平台测试](CONTRIBUTING.md#验证)。设计层不依赖开发工具或停靠系统。
+
+[框架入口和平台工具链](README.md) · [接入与验证约定](CONTRIBUTING.md) · [布局与交互配方](docs/design/recipes.md)
