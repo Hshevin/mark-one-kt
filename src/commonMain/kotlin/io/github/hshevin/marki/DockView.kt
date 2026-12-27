@@ -8,8 +8,10 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     val prefix = "${workspace.id}/dock/"
     private val context = PanelContext(window, workspace::invalidate)
     var retired = false
+        private set
     private class Transfer(val id: String, val field: TextField, val layout: DockLayout)
     private var pendingFocus: Transfer? = null
+    private var focusTimer: Cancellation? = null
     private var observed: TextField? = null
     private var registeredBy: String? = null
     private var menu: MenuState? = null
@@ -20,7 +22,18 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         private set
 
     fun focusAfterPaint(id: String, field: TextField, layout: DockLayout) {
+        focusTimer?.cancel()
         pendingFocus = Transfer(id, field, layout)
+    }
+
+    fun retire() {
+        retired = true
+        focusTimer?.cancel()
+        focusTimer = null
+        pendingFocus = null
+        observed = null
+        dismiss()
+        input.blur()
     }
 
     fun editingPanel(field: TextField, layout: DockLayout): String? {
@@ -83,7 +96,8 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val transfer = pendingFocus ?: return
         pendingFocus = null
         val host = window ?: return
-        if (registeredBy == transfer.id) host.post {
+        if (registeredBy == transfer.id) focusTimer = host.after(0) {
+            focusTimer = null
             if (!retired && workspace.layout === transfer.layout && workspace.isSelected(transfer.id) &&
                 host.surface.declares(transfer.field) && host.surface.focused == null && !host.surface.pressed)
                 host.focus(transfer.field)

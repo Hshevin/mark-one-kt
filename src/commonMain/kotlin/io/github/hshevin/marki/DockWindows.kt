@@ -8,6 +8,7 @@ internal class DockWindows(
     private val workspace: Workspace, private val main: DockView, private val enabled: Boolean,
 ) {
     private val children = linkedMapOf<Int, DockView>()
+    private var startup: Cancellation? = null
     private val owner get() = main.window
     private val desktop get() = owner?.desktop?.takeIf { enabled }
     val available get() = desktop != null
@@ -129,13 +130,22 @@ internal class DockWindows(
     }
 
     fun sync(previous: DockLayout, next: DockLayout, restoring: Boolean): Boolean {
-        if (previous.detached.isEmpty() && next.detached.isEmpty()) return true
+        if (next.detached.isEmpty() && children.isEmpty()) {
+            cancelStartup()
+            return true
+        }
         val root = owner ?: return false
         if (root.surface.relayout == null && !root.surface.closed) {
             // SystemWindow obtains its native handle after the application's content factory returns.
-            root.post {
-                if (workspace.layout === next && !sync(previous, next, restoring))
-                    workspace.update(previous)
+            // Coalesce multiple presets and roll back to the last layout with real hosts, never
+            // to a superseded startup request that has no windows of its own.
+            if (startup == null) startup = root.after(0) {
+                startup = null
+                if (main.retired) return@after
+                val latest = workspace.layout
+                val usable = adapt(latest)
+                if (usable !== latest) workspace.update(usable)
+                else if (!sync(previous, latest, restoring = true)) workspace.update(previous)
             }
             return true
         }
@@ -151,6 +161,7 @@ internal class DockWindows(
             children[frame.key] = child
             created += child
         }
+        cancelStartup()
         for (view in children.values.toList()) {
             val frame = next.detached.find { it.key == view.key }
             if (frame == null) retire(view)
@@ -189,8 +200,7 @@ internal class DockWindows(
                 override fun closed() {
                     if (children[frame.key] !== view) return
                     children.remove(frame.key)
-                    view.retired = true
-                    view.input.blur()
+                    view.retire()
                     if (root.surface.closed || !root.surface.acceptingInput) return
                     val members = workspace.layout.detached.find { it.key == frame.key }?.root?.panels() ?: return
                     workspace.update(workspace.layout.close(members.toSet()))
@@ -202,17 +212,22 @@ internal class DockWindows(
 
     private fun retire(view: DockView) {
         children.remove(view.key)
-        view.retired = true
-        view.input.blur()
+        view.retire()
         val window = view.window ?: return
         window.cancelPointer()
         window.finishText()
         window.invalidate()
         // Never destroy a native sender from inside its own pointer or accessibility callback.
-        window.post { window.requestClose() }
+        window.after(0) { window.requestClose() }
+    }
+
+    private fun cancelStartup() {
+        startup?.cancel()
+        startup = null
     }
 
     fun close() {
+        cancelStartup()
         for (child in children.values.toList()) retire(child)
     }
 }

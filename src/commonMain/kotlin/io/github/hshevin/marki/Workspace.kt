@@ -132,7 +132,8 @@ class Workspace internal constructor(
         return update(layout.move(DockTabs(listOf(id)), drop))
     }
 
-    fun reset() { update(defaults) }
+    // A reset also invalidates any outstanding command, even when the previous layout was the default.
+    fun reset() { update(defaults.copy()) }
     fun save() = windows.current(layout).encode()
 
     /** Fixed workspaces reject stored layouts. Invalid input leaves the live layout untouched. */
@@ -244,10 +245,8 @@ class Workspace internal constructor(
     override fun closed() {
         if (disposed) return
         disposed = true
-        main.retired = true
-        main.input.blur()
+        main.retire()
         windows.close()
-        main.dismiss()
         cancel()
     }
 }

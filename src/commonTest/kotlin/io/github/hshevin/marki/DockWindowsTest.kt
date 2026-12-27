@@ -7,6 +7,7 @@ class DockWindowsTest {
     private val children = mutableListOf<Peer>()
     private val main = Peer(DesktopFrame(Rect(-1800.0, -300.0, 780.0, 600.0), 2.0, order = 3))
     private var failCreation = false
+    private var childLimit = Int.MAX_VALUE
     private var endings = 0
     private var onEnd: () -> Unit = {}
     private val input = TextField("value", "Name", "initial", onEnd = { endings++; onEnd() })
@@ -31,7 +32,7 @@ class DockWindowsTest {
             return true
         }
         override fun openChild(options: WindowOptions, at: Rect, create: (Window) -> WindowContent): Window? {
-            if (failCreation) return null
+            if (failCreation || children.size >= childLimit) return null
             val child = Peer(location)
             child.place(at)
             child.window = Window(options, child, create)
@@ -62,6 +63,11 @@ class DockWindowsTest {
             draw()
             if (finish) window.surface.release(to)
         }
+    }
+
+    @AfterTest fun closeTestWindows() {
+        // These peers have no native parent to destroy retired children when the root closes.
+        for (child in children.toList()) child.window.closed()
     }
 
     private fun start(native: Boolean = true, inputEvents: SurfaceContent? = null) {
@@ -263,6 +269,77 @@ class DockWindowsTest {
         assertEquals(1, endings)
         assertFalse(workspace.isOpen("tools"))
         assertTrue(children.isEmpty())
+        main.window.closed()
+    }
+
+    @Test fun resettingTheOriginalLayoutInsideOnEndAlsoCancelsTheMove() {
+        start()
+        main.window.focus(input)
+        onEnd = workspace::reset
+        assertFalse(workspace.detach("tools"))
+        assertTrue(workspace.isOpen("tools"))
+        assertTrue(children.isEmpty())
+        main.window.closed()
+    }
+
+    @Test fun aModalAfterThePanelClearsTheSourceBeforeAnEditorCanBeTransferred() {
+        start()
+        val surface = main.window.surface
+        main.window.focus(input)
+        // An input-only layout refresh does not yet arrange or remove the native editor.
+        surface.layout { hits, hover, pressed ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, pressed)
+            surface.describe(scene, work) {
+                workspace.paint(scene, work)
+                assertTrue(surface.declares(input))
+                scene.modal()
+            }
+        }
+        assertSame(input, surface.editing)
+        assertFalse(surface.declares(input))
+        assertTrue(workspace.detach("tools"))
+        assertEquals(0, endings, "The workspace no longer owns this editor")
+        children.single().draw()
+        main.draw()
+        assertEquals(1, endings)
+        assertNull(children.single().window.surface.focused)
+        main.window.closed()
+    }
+
+    internal fun restoreDuringCreation(pump: (() -> Boolean) -> Unit) {
+        val first = DockFrame(1, work, DockTabs(listOf("tools")))
+        val second = DockFrame(2, work, DockTabs(listOf("layers")))
+        val single = DockLayout(detached = listOf(first)).encode()
+        val both = DockLayout(detached = listOf(first, second)).encode()
+        var saved = ""
+        fun open(discard: Boolean) {
+            main.window = Window(options, main) { window ->
+                workspace = window.workspace("startup", docking = DockOptions()) {
+                    panel("tools", "Tools", Dock.left()) { _, _ -> }
+                    panel("layers", "Layers") { _, _ -> }
+                }
+                saved = workspace.save()
+                assertTrue(workspace.restore(single))
+                assertTrue(workspace.restore(both))
+                assertTrue(children.isEmpty())
+                if (discard) workspace.closed()
+                workspace
+            }
+        }
+        open(discard = true)
+        var done = false
+        main.window.after(20) { done = true }
+        pump { done }
+        assertTrue(children.isEmpty(), "No late openings for a discarded workspace in a live window")
+        main.window.closed()
+
+        childLimit = 1
+        open(discard = false)
+        pump { children.firstOrNull()?.closes == 1 }
+        assertEquals(saved, workspace.save(), "A failed second child must restore a fully hosted layout")
+        assertFalse(workspace.isDetached("tools"))
+        assertFalse(workspace.isDetached("layers"))
+        assertEquals(1, children.size)
         main.window.closed()
     }
 }

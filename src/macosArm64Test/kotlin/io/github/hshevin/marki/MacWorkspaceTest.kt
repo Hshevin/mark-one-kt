@@ -116,6 +116,10 @@ class MacWorkspaceTest {
         .filter { it.title.startsWith("${options.title} · 面板") }
         .mapNotNull { it.delegate as? MacWindow }.single()
 
+    @Test fun repeatedStartupRestoresRollBackTogetherAndDisposeCancelsPendingCreation() {
+        DockWindowsTest().restoreDuringCreation(::pump)
+    }
+
     @Test fun tearOffCreatesARealWindowAndTheSameFieldFollowsTheTabBack() = host { main ->
         main.owner.focus(field)
         assertNotNull(main.editor)
