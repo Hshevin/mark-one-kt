@@ -1,0 +1,108 @@
+package gallery
+
+import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
+
+internal class Example(
+    val id: String, val title: String, val introduction: String, val draw: Ui.(GalleryModel) -> Unit,
+)
+
+// The CLI resolves these same ids. Each entry links to a compiled recipe.
+internal val examples = listOf(
+    Example("Gallery", "组件概览", "实际操作下方控件，或从目录进入单个示例。", Ui::exampleGallery),
+    Example("ThemeEditor", "主题编辑器", "调整品牌色、布局与动态效果，在当前窗口即时预览。", Ui::exampleThemeEditor),
+    Example("Toolbar", "工具栏", "缩小窗口，查看标题、搜索框和操作按钮如何让出空间。", Ui::exampleToolbar),
+    Example("SettingsPanel", "设置页", "把相关选项放在同一组，开关和按钮直接更新本地状态。", Ui::exampleSettingsPanel),
+    Example("MasterDetail", "主从布局", "选择文件查看详情。窗口变窄时，两栏按阅读顺序排列。", Ui::exampleMasterDetail),
+    Example("Button", "按钮", "试用主要、次要、弱化和危险操作，禁用按钮不能执行。", Ui::exampleButton),
+    Example("IconButton", "图标按钮", "图标使用矢量路径。悬停显示名称，读屏也会读出此名称。", Ui::exampleIconButton),
+    Example("Switch", "开关", "开关按复选框发布选中状态，按空格也能切换。", Ui::exampleSwitch),
+    Example("MenuButton", "菜单", "用方向键移动，回车确认。按 Esc 关闭并保留当前页面。", Ui::exampleMenuButton),
+    Example("SearchField", "搜索框", "输入文件名的一部分，查看筛选结果。", Ui::exampleSearchField),
+    Example("TextField", "单行输入", "点击或按 Tab 进入系统编辑器，编辑时可使用输入法和撤销。", Ui::exampleTextField),
+    Example("List", "虚拟列表", "试用翻页键与 Home、End。仅访问视口附近的行。", Ui::exampleList),
+    Example("Title", "标题", "默认保留完整的读屏名称，长标题可在尾部省略。", Ui::exampleTitle),
+    Example("Text", "正文", "换行遵循实际文字测量，颜色和行高取自局部主题。", Ui::exampleText),
+    Example("Row", "行", "同一行可对齐不同高度的内容，空间不足时换行。", Ui::exampleRow),
+    Example("Column", "列", "列在可用宽度内依次放置子项。", Ui::exampleColumn),
+    Example("Panel", "内容分组", "表面色和边框随主题变化。", Ui::examplePanel),
+    Example("Spacer", "弹性空白", "左右操作之间的间距随窗口宽度变化。", Ui::exampleSpacer),
+    Example("Themed", "局部主题", "同一页面可混用独立的浅色和深色区域。", Ui::exampleThemed),
+    Example("Custom", "自绘区域", "用局部 Scene 继续绘制路径，并注册自己的命中区域。", Ui::exampleCustom),
+)
+
+private fun Ui.header(model: GalleryModel, width: Double) {
+    row("header", gap = Space.SM) {
+        custom("emblem", Size(width = theme.sizes.control, height = theme.sizes.control)) { box ->
+            val ink = theme.palette.onAccent
+            rounded(box, theme.palette.accent, theme.shape.corner)
+            fun p(x: Double, y: Double) = Pt(box.w * x, box.h * y)
+            val points = listOf(p(.24, .72), p(.24, .28), p(.50, .57), p(.76, .28), p(.76, .72))
+            points.zipWithNext { from, to -> segment(from, to, ink, box.w * .075) }
+        }
+        title("brand", if (width < 380) "MarkI" else "MarkI Gallery", style = theme.type.heading)
+        spacer()
+        if (width < 780 && model.browsing) {
+            menuButton("browse", "目录") {
+                examples.map { item ->
+                    MenuEntry("browse.${item.id}", item.title, checked = item.id == model.page) { model.page = item.id }
+                }
+            }
+        }
+        if (width < 540) {
+            menuButton("appearance", "外观") {
+                listOf(
+                    MenuEntry("light", "浅色", model.appearance == Appearance.LIGHT) { model.appearance(Appearance.LIGHT) },
+                    MenuEntry("dark", "深色", model.appearance == Appearance.DARK) { model.appearance(Appearance.DARK) },
+                    MenuEntry("system", "跟随系统", model.appearance == Appearance.SYSTEM) { model.appearance(Appearance.SYSTEM) },
+                    MenuEntry("density", "紧凑", model.density == Density.COMPACT) { model.toggleDensity() },
+                    MenuEntry("motion", "减少动态效果", model.reduced) { model.reduced = !model.reduced },
+                )
+            }
+            return@row
+        }
+        iconButton("light", Icon.SUN, "浅色", selected = model.appearance == Appearance.LIGHT) {
+            model.appearance(Appearance.LIGHT)
+        }
+        iconButton("dark", Icon.MOON, "深色", selected = model.appearance == Appearance.DARK) {
+            model.appearance(Appearance.DARK)
+        }
+        button("system", "跟随系统", ButtonStyle.QUIET, selected = model.appearance == Appearance.SYSTEM) {
+            model.appearance(Appearance.SYSTEM)
+        }
+        button("density", "紧凑", icon = Icon.SLIDERS, selected = model.density == Density.COMPACT) {
+            model.toggleDensity()
+        }
+    }
+}
+
+private fun Ui.navigation(model: GalleryModel) {
+    panel("catalog", gap = Space.SM, padding = Space.MD) {
+        text("catalog.label", "示例目录", style = theme.type.label, tone = Tone.MUTED)
+        val selected = examples.indexOfFirst { it.id == model.page }
+        list("catalog.list", "示例目录", examples.size, selected, Size(height = theme.sizes.row * 11)) { index ->
+            val item = examples[index]
+            ListRow("catalog.${item.id}", item.title, hint = item.id) { model.page = item.id }
+        }
+    }
+    text("keyboard", "F6 导航控件 · Tab 换焦", theme.type.caption, Tone.MUTED)
+}
+
+internal fun Ui.gallery(model: GalleryModel, width: Double) {
+    val narrow = width < 780
+    column("shell", gap = Space.LG, padding = if (width < 500) Space.MD else Space.XL) {
+        header(model, width)
+        val story = examples.single { it.id == model.page }
+        val show: Ui.() -> Unit = {
+            column("intro", gap = Space.XS) {
+                title("page.title", story.title)
+                text("page.intro", story.introduction, tone = Tone.MUTED)
+            }
+            story.draw(this, model)
+        }
+        if (model.browsing && !narrow) {
+            masterDetail("gallery", sideWidth = 198.0, stackBelow = 680.0,
+                master = { navigation(model) }, detail = show)
+        } else show()
+    }
+}

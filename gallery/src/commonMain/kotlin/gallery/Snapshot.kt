@@ -1,0 +1,117 @@
+package gallery
+
+import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
+
+import kotlin.math.ceil
+
+/** A throwaway Surface. Use the ordinary controls, action dispatcher, modal layer and focus ring.
+ * No window, editor, screen or clipboard access is involved. */
+private object PreviewPeer : SurfacePeer {
+    override fun redraw() {}
+    override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = false
+    override fun place(box: Rect, style: FieldStyle) {}
+    override fun endEdit(): String? = null
+    override fun copy(text: String) = false
+}
+
+internal class Snapshot(val options: Options) : LayoutObserver {
+    val placements = mutableListOf<Placement>()
+    val labels = mutableListOf<LabelMetrics>()
+    var nodes = emptyList<ControlInfo>()
+    var hits = emptyList<Pair<String, Rect>>()
+    override fun placed(item: Placement) { placements += item }
+    override fun label(item: LabelMetrics) { labels += item }
+}
+
+internal fun render(options: Options): Snapshot {
+    val width = ceil(options.width * options.scale).toInt()
+    val height = ceil(options.height * options.scale).toInt()
+    val bounds = Rect(0.0, 0.0, options.width.toDouble(), options.height.toDouble())
+    val model = GalleryModel(options)
+    val base = model.resolve(options.appearance == Appearance.DARK)
+    val theme = base.copy(motion = base.motion.copy(reduced = true))
+    var snapshot = Snapshot(options)
+    bitmap(width, height, options.scale, options.output) { canvas ->
+        val surface = Surface(PreviewPeer, object : SurfaceContent {})
+        val state = UiState(surface)
+        fun frame() {
+            snapshot = Snapshot(options)
+            surface.frame(options.scale) { targets, over, down ->
+                val scene = Scene(canvas, theme.palette.colors(), options.scale, targets, over, down)
+                surface.describe(scene, bounds) {
+                    if (model.page in fixtures) fixture(model.page, scene, state, bounds, theme, snapshot)
+                    else state.paint(scene, bounds, theme, snapshot) { gallery(model, bounds.w) }
+                }
+            }
+            snapshot.nodes = surface.semantics.nodes.map { it.info }
+            snapshot.hits = surface.targets.map { it.id to it.at }
+        }
+        try {
+            surface.enableSemantics()
+            frame()
+            if (options.state !in listOf("normal", "long")) {
+                val candidates = snapshot.placements.filter { item ->
+                    val action = if (options.state == "menu") item.component == "MenuButton"
+                        else item.component in listOf("Button", "IconButton", "Switch", "MenuButton", "ListRow")
+                    action && item.parent != "header" && item.parent != "catalog.list"
+                }
+                val id = options.target ?: candidates.firstOrNull { p ->
+                    snapshot.nodes.any { it.id == p.id && it.enabled && !it.offscreen }
+                }?.id
+                val target = requireNotNull(surface.semantics.nodes.firstOrNull { it.info.id == id &&
+                    it.info.enabled && !it.info.offscreen }) { "No available interaction target: $id" }
+                val point = target.info.at.center
+                when (options.state) {
+                    "hover" -> surface.move(point)
+                    "pressed" -> surface.press(point)
+                    "focus" -> check(surface.perform(target.serial, Act.FOCUS)) { "Cannot focus $id" }
+                    "menu" -> {
+                        check(candidates.any { it.id == id } && surface.perform(target.serial, Act.PRESS)) {
+                            "Cannot open menu $id"
+                        }
+                        state.key(Key("down"))
+                    }
+                }
+                frame()
+            }
+        } finally {
+            state.clear()
+            surface.close()
+        }
+    }
+    return snapshot
+}
+
+internal val fixtures = setOf("Broken", "Intentional")
+
+/** These are rendered failure cases, never edits to the observation stream. */
+private fun fixture(
+    name: String, scene: Scene, state: UiState, bounds: Rect, theme: Theme, observer: LayoutObserver,
+) {
+    if (name == "Intentional") {
+        state.paint(scene, bounds, theme, observer) {
+            title("abbreviated", "Example ".repeat(120), overflow = Overflow.ELLIPSIS)
+            custom("chart", Size(height = 64.0)) { box ->
+                fill(box.outset(20.0), theme.palette.selected)
+                label("Chart edge", box.translate(-10.0, 0.0))
+            }
+            list("log", "History", 800) { i -> ListRow("line.$i", "Entry $i") {} }
+        }
+        return
+    }
+    val poor = theme.copy(palette = theme.palette.copy(muted = theme.palette.surface))
+    state.paint(scene, bounds, poor, observer) {
+        panel("bad") {
+            text("low-contrast", "Is this visible?", tone = Tone.MUTED)
+            button("too-short", "Save changes", size = Size(width = 52.0)) {}
+            iconButton("unnamed", Icon.ADD, "") {}
+            column("too-small", padding = Space.LG, size = Size(height = 8.0)) {
+                text("outside", "Outside")
+            }
+        }
+    }
+    val area = Rect(8.0, bounds.bottom - 44, 100.0, 36.0)
+    scene.button("first", "First", area) {}
+    scene.button("second", "Second", area.translate(58.0, 0.0)) {}
+}
