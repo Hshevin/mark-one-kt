@@ -153,28 +153,33 @@ void marki_curve(void *canvas, double x, double y, double cx, double cy, double 
     release(sink);
     release(path);
 }
-double marki_label_width(void *canvas, const char *words, double size, int strong) {
-    Kit *k = (Kit *)canvas;
+static IDWriteTextFormat *textFormat(Kit *k, double size, int strong, int fixed) {
     IDWriteTextFormat *format = nullptr;
+    if (FAILED(k->write->CreateTextFormat(fixed ? L"Consolas" : L"Segoe UI", nullptr,
+            strong ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, (float)size, k->locale, &format))) return nullptr;
+    format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    return format;
+}
+double marki_measure(void *window, void *canvas, const char *words, double size, int strong, int fixed) {
+    Kit *k = (Kit *)(canvas ? canvas : window);
+    IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
+    if (!format) return -1;
     IDWriteTextLayout *layout = nullptr;
     Wide text(words);
     DWRITE_TEXT_METRICS metrics = {};
-    if (SUCCEEDED(k->write->CreateTextFormat(L"Segoe UI", nullptr,
-            strong ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-            DWRITE_FONT_STRETCH_NORMAL, (float)size, k->locale, &format)) &&
-        SUCCEEDED(k->write->CreateTextLayout(text.text, (UINT32)wcslen(text.text), format, 65536, 1024, &layout)))
-        layout->GetMetrics(&metrics);
+    double width = -1;
+    if (SUCCEEDED(k->write->CreateTextLayout(text.text, (UINT32)wcslen(text.text), format, 65536, 1024, &layout))
+        && SUCCEEDED(layout->GetMetrics(&metrics))) width = metrics.widthIncludingTrailingWhitespace;
     release(layout);
     release(format);
-    return metrics.widthIncludingTrailingWhitespace;
+    return width;
 }
 void marki_text(void *canvas, double x, double y, double w, double h, const char *words,
               double size, int color, int strong, int center, int fixed) {
     Kit *k = (Kit *)canvas;
-    IDWriteTextFormat *format = nullptr;
-    if (FAILED(k->write->CreateTextFormat(fixed ? L"Consolas" : L"Segoe UI", nullptr, strong ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-        DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, (float)size, k->locale, &format))) return;
-    format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
+    if (!format) return;
     format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     if (center) format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     IDWriteInlineObject *dots = nullptr;

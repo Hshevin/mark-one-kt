@@ -100,6 +100,17 @@ static void test_area(gboolean hosted) {
     gdk_window_focus(gtk_widget_get_window(window), GDK_CURRENT_TIME);
     pump();
     g_assert_true(gtk_window_is_active(GTK_WINDOW(window)));
+    cairo_surface_t *image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 160, 80);
+    cairo_t *context = cairo_create(image);
+    for (int mode = 0; mode < 3; ++mode) {
+        double width = marki_measure(NULL, context, "文件 Wi", 14.0, mode == 1, mode == 2);
+        g_assert_cmpfloat(width, >, 0);
+        g_assert_cmpfloat_with_epsilon(width, marki_measure(host, NULL, "文件 Wi", 14.0, mode == 1, mode == 2), 0.01);
+    }
+    g_assert_cmpfloat_with_epsilon(marki_measure(host, NULL, "iiii", 14, 0, 1),
+                                   marki_measure(host, NULL, "WWWW", 14, 0, 1), 0.01);
+    cairo_destroy(context);
+    cairo_surface_destroy(image);
     AtkObject *root = g_object_ref(gtk_widget_get_accessible(host->canvas));
     g_assert_cmpint(probe.requested, ==, 0);
     g_assert_cmpint(atk_object_get_n_accessible_children(root), ==, 0);

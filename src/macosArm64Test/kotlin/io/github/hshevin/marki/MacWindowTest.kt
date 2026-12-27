@@ -11,6 +11,22 @@ import kotlin.native.runtime.GC
 import kotlin.test.*
 
 class MacWindowTest {
+    @Test fun textMetricsSurvivePrePaintHitTesting() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val probe = TextProbe()
+        val host = MacWindow(options) { probe }
+        host.native.alphaValue = 0.0
+        host.native.ignoresMouseEvents = true
+        host.native.animationBehavior = NSWindowAnimationBehaviorNone
+        try {
+            host.native.orderFront(null)
+            val view = host.surface
+            val image = assertNotNull(view.bitmapImageRepForCachingDisplayInRect(view.bounds))
+            view.cacheDisplayInRect(view.bounds, image)
+            probe.check(host.owner)
+        } finally { host.native.close() }
+    }
+
     private fun withEditor(fields: (Window, Scene) -> Unit, check: (MacWindow) -> Unit) {
         NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
         val host = MacWindow(options) { win ->

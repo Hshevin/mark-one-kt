@@ -11,7 +11,16 @@ private fun CPointer<ByteVar>?.takeString(): String? {
     try { return data.toKString() } finally { marki_dispose(data) }
 }
 
-private class SystemCanvas(val context: COpaquePointer) : Canvas {
+private open class SystemLayout(
+    private val window: COpaquePointer? = null, private val drawing: COpaquePointer? = null,
+) : Canvas by LayoutCanvas {
+    override fun labelWidth(words: String, size: Double, strong: Boolean) =
+        marki_measure(window, drawing, words, size, strong.flag(), 0).takeIf { it >= 0.0 }
+    override fun fixedWidth(words: String, size: Double) =
+        marki_measure(window, drawing, words, size, 0, 1).takeIf { it >= 0.0 }
+}
+
+private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing = context) {
     override fun save() = marki_save(context)
     override fun restore() = marki_restore(context)
     override fun translate(x: Double, y: Double) = marki_translate(context, x, y)
@@ -21,8 +30,6 @@ private class SystemCanvas(val context: COpaquePointer) : Canvas {
         marki_circle(context, center.x, center.y, radius, color.toArgb())
     override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) =
         marki_curve(context, from.x, from.y, c1.x, c1.y, c2.x, c2.y, to.x, to.y, width, color.toArgb())
-    override fun labelWidth(words: String, size: Double, strong: Boolean) =
-        marki_label_width(context, words, size, strong.flag())
     override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
         marki_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), 0, center.flag(), 1)
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
@@ -81,6 +88,7 @@ internal abstract class SystemSurface : SurfacePeer {
 
 private class SystemWindow : SystemSurface(), WindowPeer {
     override lateinit var handle: COpaquePointer
+    override val layoutCanvas: Canvas by lazy { SystemLayout(window = handle) }
     fun destroy() { if (::handle.isInitialized) marki_destroy(handle) }
 
     override fun redraw() = marki_invalidate(handle)

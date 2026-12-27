@@ -8,6 +8,16 @@ import platform.windows.*
 import kotlin.test.*
 
 class WinWindowTest {
+    @Test fun textMetricsSurvivePrePaintHitTesting() {
+        val settings = WindowOptions("org.example.metrics.${GetCurrentProcessId()}", "Measure", colors = { palette })
+        val probe = TextProbe()
+        withSystemWindow(settings, { probe }) { window, _ ->
+            val hwnd = assertNotNull(FindWindowW(settings.id, settings.title))
+            SendMessageW(hwnd, WM_PAINT.toUInt(), 0uL, 0)
+            probe.check(window)
+        }
+    }
+
     @Test fun nativePointerKeepsModifiersButtonOwnershipCaptureAndWheelDirection() {
         val calls = mutableListOf<Any>()
         var scale = 0.0

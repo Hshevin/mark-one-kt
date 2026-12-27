@@ -14,6 +14,8 @@ interface Canvas {
         text(words, box, size, color, false, center)
     /** Advance for a short, single-line label. Layout-only peers can return null. */
     fun labelWidth(words: String, size: Double, strong: Boolean): Double? = null
+    /** Width with the same face, fallback and trailing spaces as [fixed]. */
+    fun fixedWidth(words: String, size: Double): Double? = null
     /** Paint one vertically centred line, truncating the tail to fit [box]. */
     fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean)
 }

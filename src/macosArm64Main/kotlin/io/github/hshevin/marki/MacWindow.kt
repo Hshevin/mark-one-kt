@@ -12,7 +12,19 @@ import kotlin.math.round
 internal fun Rect.native() = NSMakeRect(x, y, w, h)
 internal fun Rgba.native() = NSColor.colorWithSRGBRed(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
 
-private class MacCanvas(private val context: CGContextRef) : Canvas {
+private fun labelFont(size: Double, strong: Boolean) =
+    if (strong) NSFont.boldSystemFontOfSize(size) else NSFont.systemFontOfSize(size)
+private fun fixedFont(size: Double) = NSFont.monospacedSystemFontOfSize(size, NSFontWeightRegular)
+
+private object MacLayout : Canvas by LayoutCanvas {
+    override fun labelWidth(words: String, size: Double, strong: Boolean) = width(words, labelFont(size, strong))
+    override fun fixedWidth(words: String, size: Double) = width(words, fixedFont(size))
+    private fun width(words: String, font: NSFont): Double =
+        NSAttributedString.create(string = words, attributes = mapOf<Any?, Any?>(NSFontAttributeName to font))
+            .size().useContents { width }
+}
+
+private class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout {
     override fun save() = CGContextSaveGState(context)
     override fun restore() = CGContextRestoreGState(context)
     override fun translate(x: Double, y: Double) = CGContextTranslateCTM(context, x, y)
@@ -35,16 +47,10 @@ private class MacCanvas(private val context: CGContextRef) : Canvas {
         CGContextStrokePath(context)
     }
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
-        glyphs(words, box, color, center, if (strong) NSFont.boldSystemFontOfSize(size) else NSFont.systemFontOfSize(size))
+        glyphs(words, box, color, center, labelFont(size, strong))
 
     override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
-        glyphs(words, box, color, center, NSFont.monospacedSystemFontOfSize(size, NSFontWeightRegular))
-
-    override fun labelWidth(words: String, size: Double, strong: Boolean): Double {
-        val font = if (strong) NSFont.boldSystemFontOfSize(size) else NSFont.systemFontOfSize(size)
-        return NSAttributedString.create(string = words, attributes = mapOf<Any?, Any?>(NSFontAttributeName to font))
-            .size().useContents { width }
-    }
+        glyphs(words, box, color, center, fixedFont(size))
 
     private fun glyphs(words: String, box: Rect, color: Rgba, center: Boolean, font: NSFont) {
         val style = NSMutableParagraphStyle().apply {
@@ -67,6 +73,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     val editor get() = surface.editor
     private var running = false
     private val peer = object : WindowPeer, SurfacePeer by surface.peer {
+        override val layoutCanvas: Canvas get() = MacLayout
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
         override fun chooseFile(title: String) = choose(title, false)
         override fun chooseDirectory(title: String) = choose(title, true)

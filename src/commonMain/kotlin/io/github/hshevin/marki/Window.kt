@@ -40,6 +40,8 @@ interface WindowContent : SurfaceContent {
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
 internal interface WindowPeer : SurfacePeer {
+    // A pre-paint input pass has no drawing context but must lay out the same hit targets.
+    val layoutCanvas: Canvas get() = LayoutCanvas
     fun paste(): String?
     fun chooseFile(title: String): String?
     fun chooseDirectory(title: String): String? = null
@@ -108,7 +110,7 @@ class Window internal constructor(
             throw failure
         }
         surface.attach(content)
-        surface.relayout = { lastBounds?.let { render(LayoutCanvas, it, layoutOnly = true) } }
+        surface.relayout = { lastBounds?.let { render(peer.layoutCanvas, it, layoutOnly = true) } }
         state = State.OPEN
     }
 

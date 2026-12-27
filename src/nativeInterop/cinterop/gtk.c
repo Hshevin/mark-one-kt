@@ -424,8 +424,7 @@ void marki_curve(void *cr, double x, double y, double cx, double cy, double dx, 
     cairo_curve_to(cr, cx, cy, dx, dy, ex, ey);
     cairo_stroke(cr);
 }
-static PangoLayout *text_line(void *cr, const char *words, double size, int strong, int fixed) {
-    PangoLayout *line = pango_cairo_create_layout(cr);
+static void text_line(PangoLayout *line, const char *words, double size, int strong, int fixed) {
     PangoFontDescription *font = pango_font_description_new();
     pango_font_description_set_family(font, fixed ? "Monospace" : "Sans");
     pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
@@ -433,17 +432,20 @@ static PangoLayout *text_line(void *cr, const char *words, double size, int stro
     pango_layout_set_font_description(line, font);
     pango_font_description_free(font);
     pango_layout_set_text(line, words, -1);
-    return line;
+    pango_layout_set_single_paragraph_mode(line, TRUE);
 }
-double marki_label_width(void *cr, const char *words, double size, int strong) {
-    PangoLayout *line = text_line(cr, words, size, strong, 0);
+double marki_measure(void *window, void *cr, const char *words, double size, int strong, int fixed) {
+    Kit *w = window;
+    PangoLayout *line = cr ? pango_cairo_create_layout(cr) : gtk_widget_create_pango_layout(w->canvas, NULL);
+    text_line(line, words, size, strong, fixed);
     int width;
-    pango_layout_get_pixel_size(line, &width, NULL);
+    pango_layout_get_size(line, &width, NULL);
     g_object_unref(line);
-    return width;
+    return (double)width / PANGO_SCALE;
 }
 void marki_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int strong, int center, int fixed) {
-    PangoLayout *line = text_line(cr, words, size, strong, fixed);
+    PangoLayout *line = pango_cairo_create_layout(cr);
+    text_line(line, words, size, strong, fixed);
     pango_layout_set_width(line, (int)(w * PANGO_SCALE));
     pango_layout_set_ellipsize(line, PANGO_ELLIPSIZE_END);
     pango_layout_set_alignment(line, center ? PANGO_ALIGN_CENTER : PANGO_ALIGN_LEFT);
