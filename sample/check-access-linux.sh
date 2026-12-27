@@ -14,8 +14,10 @@ else
     local_test="$temp/access"
     client="$temp/atspi"
     src="$here/../src/linuxX64Test"
-    "${CC:-cc}" -std=gnu11 -Wall -Wextra "$src/access.c" -o "$local_test" $(pkg-config --cflags --libs gtk+-3.0) -lm
-    "${CC:-cc}" -std=gnu11 -Wall -Wextra "$src/atspi.c" -o "$client" $(pkg-config --cflags --libs atspi-2 gobject-2.0)
+    "${CC:-cc}" -std=gnu11 -Wall -Wextra -I"$here/../include" "$src/access.c" -o "$local_test" \
+        $(pkg-config --cflags --libs gtk+-3.0) -lm
+    "${CC:-cc}" -std=gnu11 -Wall -Wextra -I"$here/../include" "$src/atspi.c" -o "$client" \
+        $(pkg-config --cflags --libs atspi-2 gobject-2.0)
 fi
 export GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory GDK_SCALE=${GDK_SCALE:-1}
 unset NO_AT_BRIDGE AT_SPI_BUS_ADDRESS GTK_MODULES
@@ -29,16 +31,19 @@ mkdir "$chosen"
 app=$(realpath "$1")
 (cd "$chosen" && HOME="$chosen" G_DEBUG=fatal-criticals exec "$app" </dev/null) &
 pid=$!
-trap 'kill "$pid" 2>/dev/null || true; rm -rf "$folder"' EXIT
+driver=
+trap 'kill "$pid" ${driver:+"$driver"} 2>/dev/null || true; rm -rf "$folder"' EXIT
 window=$(xdotool search --sync --onlyvisible --name '^MarkI Notes$' | head -1)
 xdotool windowfocus --sync "$window"
-# The accessibility client invokes the button inside GTK's modal event loop.
-# Answer the two dialogs on this X server, using the test home as the selected folder.
+# Wait for the external client to observe each chooser before sending keys.
+# The X window can appear well before the AT-SPI tree is available.
+ready="$folder/chooser-ready"
 (
     for answer in open cancel; do
+        while [ ! -f "$ready" ]; do sleep .04; done
+        rm "$ready"
         dialog=$(xdotool search --sync --onlyvisible --name '^选择示例文件夹$' | head -1)
         xdotool windowfocus --sync "$dialog"
-        sleep .5
         if [ "$answer" = open ]; then
             xdotool key alt+Home
             sleep .4
@@ -51,6 +56,7 @@ xdotool windowfocus --sync "$window"
     done
 ) &
 driver=$!
-"$3" "$pid" "$chosen"
+MARKI_TEST_CHOOSER_READY="$ready" "$3" "$pid" "$chosen"
 wait "$driver"
+driver=
 CHECK

@@ -7,6 +7,7 @@ group = "io.github.hshevin"
 version = "0.1.0-SNAPSHOT"
 
 val bindings = file("src/nativeInterop/cinterop")
+val publicHeaders = file("include")
 val linuxRoot = providers.gradleProperty("linuxSysroot").map { file(it).absolutePath }.orElse("").get()
 
 fun gtkIncludes(): List<String> {
@@ -27,8 +28,9 @@ kotlin {
     }
     tasks.named(macView.interopProcessingTaskName) { inputs.file(bindings.resolve("macView.h")) }
     for ((target, source) in listOf(mingwX64() to "win32.cpp", linuxX64() to "gtk.c")) {
-        val flags = if (source == "gtk.c") listOf("-xc", "-std=gnu11", "-fPIC", "-Werror=implicit-function-declaration") + gtkIncludes()
-                    else listOf("-fno-exceptions", "-fno-rtti")
+        val flags = if (source == "gtk.c") {
+            listOf("-xc", "-std=gnu11", "-fPIC", "-Werror=implicit-function-declaration", "-I$publicHeaders") + gtkIncludes()
+        } else listOf("-fno-exceptions", "-fno-rtti")
         val main = target.compilations["main"]
         main.defaultSourceSet.kotlin.srcDir("src/interopMain/kotlin")
         // Let Kotlin/Native provision the target toolchain and carry the implementation in the klib.
@@ -43,7 +45,7 @@ kotlin {
             inputs.files(bindings.resolve("window.h"), bindings.resolve(source))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkView.h" else "winView.h"))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkAccess.h" else "winAccess.h"))
-            if (source == "gtk.c") inputs.files(bindings.resolve("gtkTheme.h"), bindings.resolve("gtkInput.h"))
+            if (source == "gtk.c") inputs.file(publicHeaders.resolve("marki/gtk-host.h"))
         }
     }
     sourceSets {

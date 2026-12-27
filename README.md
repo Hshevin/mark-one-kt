@@ -170,6 +170,13 @@ override fun paint(scene: Scene, bounds: Rect) {
 3. 已知输入框位置时，在打开编辑的事件中调用 `surface.focus(field, box, style)`，把视图内的逻辑坐标直接交给系统编辑器。下一帧仍用同一个 `field` 登记实际位置。尚无布局时可用 `surface.focus(field)` 等待首帧，此时系统还不能接收文字。新字段首次登记前，Tab 和 Shift+Tab 不会跳回上一帧的旧字段。普通按钮在同一控件上松开时才结束输入并执行动作，拖出取消不打断编辑。点击画布或开始拖动前先结束输入。编辑器回传时携带本次编辑的编号。
 4. 输入法组字期间把按下事件交给系统，松键仍要传给 `surface.keyUp()`，以便结束之前按住的操作。捕获丢失时调用 `cancelPointer()`，窗口失焦时调用 `blur()`。标签被隐藏、移走或关闭前由应用结束编辑并取消手势。需要询问能否关闭时，保留实例直到用户确认。销毁系统控件前调用 `surface.close()`，Mac 和 GTK 还须通过各自宿主的 `detach()` 或 `close()` 解除原生引用。
 
+### 自管 GTK 3 事件的 C 宿主
+
+从应用锁定的 MarkI 源码取 `include` 目录，给 C 编译器加 `-I"$MARKI/include"`，其中 `MARKI` 是检出根目录。两个入口均为头文件实现，独立于 Kotlin 产物。使用 Gradle 自定义编译任务时，把所用头文件登记为任务输入。
+
+- [宿主](checks/consumer/gtk/host.c) 引入 [`<marki/gtk-host.h>`](include/marki/gtk-host.h)，使用 `pkg-config --cflags --libs gtk+-3.0` 和 `-lm`。按下和松开按键都用 `marki_gtk_key_name`，为 ASCII 键提供两字节缓冲区。每个视图保留一份清零的 `KitGtkClick`，仅在 `GDK_BUTTON_PRESS` 时调用 `marki_gtk_double_click`。嵌入视图调用 `marki_gtk_scroll(event, &dx, &dy, NULL)` 直接取得逻辑位移。用 `marki_system_dark` 读取顶层窗口的系统主题。
+- [外部测试客户端](checks/consumer/gtk/atspi.c) 单独引入 [`<marki/testing/atspi-client.h>`](include/marki/testing/atspi-client.h)，使用 `pkg-config --cflags --libs atspi-2 gobject-2.0`。在 `atspi_init()` 和 `atspi_exit()` 之间使用 `application`、`find`、`expect`、`state`、`box`、`click` 和 `tick`。用 `g_object_unref` 释放返回的控件，用 `g_free` 释放矩形。生产宿主无需引入此头文件或链接 AT-SPI 客户端库。
+
 ## 主线程和后台队列
 
 [MainLoop](src/commonMain/kotlin/io/github/hshevin/marki/Tasks.kt) 使用应用已有的主循环。创建视图时会在主线程调用 `start()`。要更早接收后台任务时，在主线程先调用一次。

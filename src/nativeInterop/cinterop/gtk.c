@@ -1,7 +1,6 @@
 #include "window.h"
 #include "gtkView.h"
-#include "gtkTheme.h"
-#include "gtkInput.h"
+#include <marki/gtk-host.h>
 #include <math.h>
 
 unsigned marki_gtk_schedule(unsigned milliseconds, void *data, int (*run)(void *), void (*dispose)(void *)) {

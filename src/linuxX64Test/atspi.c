@@ -1,5 +1,5 @@
 // An external client. No application bindings or in-process test hooks.
-#include "atspi-client.h"
+#include <marki/testing/atspi-client.h>
 
 static void check_list(AtspiAccessible *app) {
     AtspiAccessible *second = expect(app, ATSPI_ROLE_LIST_ITEM, "读书摘记");
@@ -164,14 +164,18 @@ static void check_example(AtspiAccessible *app) {
     g_print("AT-SPI modal menu, virtualized reveal, read-only and protected fields OK\n");
 }
 
-// Use a single client throughout. Activating the button enters a nested GTK modal loop.
-// The helper waits for the chooser on this test's private X server before sending any key.
+// Use a single client throughout. The X11 helper must not close the chooser
+// until this process has actually seen it through AT-SPI.
 static void check_folder(AtspiAccessible *app, const char *expected, gboolean cancel) {
     AtspiAccessible *button = expect(app, ATSPI_ROLE_PUSH_BUTTON, "选择文件夹");
     g_print("Opening folder picker for %s\n", cancel ? "cancel" : "selection");
     click(button);
     g_object_unref(button);
     AtspiAccessible *dialog = expect(app, ATSPI_ROLE_FILE_CHOOSER, "选择示例文件夹");
+    for (int i = 0; i < 100 && !state(dialog, ATSPI_STATE_SHOWING); ++i) tick();
+    g_assert_true(state(dialog, ATSPI_STATE_SHOWING));
+    const char *ready = g_getenv("MARKI_TEST_CHOOSER_READY");
+    if (ready) g_assert_true(g_file_set_contents(ready, "", 0, NULL));
     for (int i = 0; i < 120 && state(dialog, ATSPI_STATE_SHOWING); ++i) tick();
     g_assert_false(state(dialog, ATSPI_STATE_SHOWING));
     g_object_unref(dialog);

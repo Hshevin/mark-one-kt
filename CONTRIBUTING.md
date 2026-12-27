@@ -53,6 +53,15 @@ checks/consumer/build/bin/macosArm64/debugExecutable/Consumer.kexe
 
 Linux 与 Windows 的消费端链接任务分别是 `linkDebugExecutableLinuxX64` 和 `linkDebugExecutableMingwX64`。从 Mac 交叉编译 Linux 时，框架和应用两边都传入绝对的 `-PlinuxSysroot`。实际运行会开窗、绘图、自动关闭并检查关闭通知只执行一次。
 
+[GTK 宿主和外部 AT-SPI 客户端](README.md#自管-gtk-3-事件的-c-宿主) 另有独立的 C 编译检查。脚本将 `include` 单独复制到临时目录，分别用 GTK 3 和 AT-SPI 的编译参数生成目标文件。Linux 本机需安装 `pkg-config`、`libgtk-3-dev` 和 `libatspi2.0-dev`。交叉编译时传入包含两套开发头文件的 x86_64 Linux sysroot。选用以下一条命令。
+
+```sh
+checks/consumer/check-gtk.sh
+checks/consumer/check-gtk.sh /绝对路径/linux-sysroot
+```
+
+这项检查无需显示器或 D-Bus。实际窗口和跨进程读屏行为由 Linux 上的 `sample/check-access-linux.sh` 验证。
+
 ## 来源
 
 初次导入从 Rhenium 的 `6ccc5d0ad922ff8589c03365a204659d54f5b60e` 提取 `desktop/kit` 的 22 次相关提交。筛选历史会改变提交号，提取后的末次提交是 `217c4c6`。同一版本的 `Pt`、`Rect`、`Rgba`、Gradle Wrapper 及许可单独导入。历史中早期提交用于溯源，独立构建从 `b5675f1` 起可用。

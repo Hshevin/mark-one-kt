@@ -3,19 +3,21 @@
 #include <atspi/atspi.h>
 #include <stdlib.h>
 
-static void tick(void) {
+// External test clients only. Call atspi_init() first. Release returned
+// accessibles with g_object_unref() and rectangles with g_free().
+static inline void tick(void) {
     g_usleep(30000);
     for (int i = 0; i < 100 && g_main_context_iteration(NULL, FALSE); ++i) {}
 }
 
-static gboolean state(AtspiAccessible *node, AtspiStateType flag) {
+static inline gboolean state(AtspiAccessible *node, AtspiStateType flag) {
     AtspiStateSet *states = atspi_accessible_get_state_set(node);
     gboolean present = atspi_state_set_contains(states, flag);
     g_object_unref(states);
     return present;
 }
 
-static AtspiAccessible *application(guint pid) {
+static inline AtspiAccessible *application(guint pid) {
     AtspiAccessible *desktop = atspi_get_desktop(0);
     for (int retry = 0; retry < 200; ++retry) {
         tick();
@@ -33,7 +35,7 @@ static AtspiAccessible *application(guint pid) {
     g_error("No AT-SPI application for pid %u", pid);
 }
 
-static AtspiAccessible *find(AtspiAccessible *root, AtspiRole role, const char *name, int depth) {
+static inline AtspiAccessible *find(AtspiAccessible *root, AtspiRole role, const char *name, int depth) {
     if (!root || depth > 15) return NULL;
     if (role == ATSPI_ROLE_INVALID) {
         char *kind = atspi_accessible_get_role_name(root, NULL);
@@ -58,7 +60,7 @@ static AtspiAccessible *find(AtspiAccessible *root, AtspiRole role, const char *
     return NULL;
 }
 
-static AtspiAccessible *expect(AtspiAccessible *root, AtspiRole role, const char *name) {
+static inline AtspiAccessible *expect(AtspiAccessible *root, AtspiRole role, const char *name) {
     for (int i = 0; i < 100; ++i) {
         tick();
         AtspiAccessible *match = find(root, role, name, 0);
@@ -68,7 +70,7 @@ static AtspiAccessible *expect(AtspiAccessible *root, AtspiRole role, const char
     g_error("Missing AT-SPI role %d with name containing %s", role, name ? name : "*");
 }
 
-static void click(AtspiAccessible *node) {
+static inline void click(AtspiAccessible *node) {
     AtspiAction *action = atspi_accessible_get_action_iface(node);
     g_assert_nonnull(action);
     g_assert_cmpint(atspi_action_get_n_actions(action, NULL), >, 0);
@@ -79,7 +81,7 @@ static void click(AtspiAccessible *node) {
     g_object_unref(action);
 }
 
-static AtspiRect *box(AtspiAccessible *node, AtspiCoordType coords) {
+static inline AtspiRect *box(AtspiAccessible *node, AtspiCoordType coords) {
     AtspiComponent *component = atspi_accessible_get_component_iface(node);
     g_assert_nonnull(component);
     AtspiRect *r = atspi_component_get_extents(component, coords, NULL);

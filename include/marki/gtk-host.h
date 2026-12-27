@@ -3,8 +3,8 @@
 #include <gtk/gtk.h>
 #include <math.h>
 
-// The caller supplies storage for a printable ASCII key. Special keys use the shared
-// logical names for both presses and releases, including the reader's zoom shortcuts.
+// For presses and releases. Returns NULL for an unmapped key, a string literal
+// for a special key, or the caller's buffer for a printable ASCII key.
 static inline const char *marki_gtk_key_name(guint keyval, char ascii[2]) {
     guint symbol = gdk_keyval_to_lower(keyval);
     switch (symbol) {
@@ -42,8 +42,8 @@ typedef struct {
     double x, y;
 } KitGtkClick;
 
-// GTK also emits GDK_2BUTTON_PRESS after GDK_BUTTON_PRESS. Count clicks here so that
-// the second press arrives once, with the correct count and the desktop's thresholds.
+// Keep one zero-initialized KitGtkClick per view. Pass only GDK_BUTTON_PRESS:
+// GTK emits an additional GDK_2BUTTON_PRESS for the same second press.
 static inline gboolean marki_gtk_double_click(KitGtkClick *last, GtkWidget *widget, GdkEventButton *event) {
     if (event->button != 1) { last->time = 0; return FALSE; }
     guint ms, distance;
@@ -58,8 +58,8 @@ static inline gboolean marki_gtk_double_click(KitGtkClick *last, GtkWidget *widg
     return FALSE;
 }
 
-// An embedded reader view consumes logical units. A standalone window requests
-// discrete steps so the common window code can scale those once on every platform.
+// Pass NULL for steps to get logical units in an embedded view. A standalone
+// window requests discrete steps so the common window code can scale those once.
 static inline gboolean marki_gtk_scroll(GdkEvent *event, double *dx, double *dy, gboolean *steps) {
     gboolean zoom = event->scroll.state & GDK_CONTROL_MASK;
     gboolean discrete = !gdk_event_get_scroll_deltas(event, dx, dy);
@@ -80,4 +80,16 @@ static inline gboolean marki_gtk_scroll(GdkEvent *event, double *dx, double *dy,
     }
     if ((event->scroll.state & GDK_SHIFT_MASK) && !zoom && *dx == 0) { *dx = *dy; *dy = 0; }
     return *dx != 0 || *dy != 0;
+}
+
+// A drawing area's foreground can turn grey under :backdrop when focus moves
+// to a dialog or another window. Prefer the theme's named, state-independent colors.
+static inline gboolean marki_system_dark(GtkWidget *window) {
+    GtkStyleContext *style = gtk_widget_get_style_context(window);
+    GdkRGBA color;
+    if (gtk_style_context_lookup_color(style, "theme_bg_color", &color) && color.alpha > 0)
+        return color.red + color.green + color.blue < 1.5;
+    if (!gtk_style_context_lookup_color(style, "theme_fg_color", &color))
+        gtk_style_context_get_color(style, GTK_STATE_FLAG_NORMAL, &color);
+    return color.red + color.green + color.blue > 1.5;
 }
