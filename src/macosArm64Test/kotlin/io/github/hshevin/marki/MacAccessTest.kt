@@ -99,6 +99,32 @@ class MacAccessTest {
         assertEquals(listOf("one", "two"), presses)
     }
 
+    @Test fun nativeAndLegacyRangeQueriesRespectTheVisibleOrientation() {
+        var width = 90.0
+        val scroll = ScrollState().apply { layout(800.0, 100.0) }
+        window({ win, scene ->
+            SplitPane(bounds, Axis.HORIZONTAL, width, 50.0, 100.0).handle(scene, "divider", "Columns") {
+                width = it
+                win.invalidate()
+            }
+            scroll.bar(scene, "code", "Code", Rect(10.0, 208.0, 100.0, 9.0), Axis.HORIZONTAL, win::invalidate)
+        }) {
+            val splitter = surface.child("divider") as NSAccessibilityElement
+            assertEquals(NSAccessibilitySplitterRole, splitter.accessibilityRole())
+            assertEquals(NSAccessibilityOrientationVertical, splitter.accessibilityOrientation())
+            assertEquals(NSAccessibilityVerticalOrientationValue, splitter.accessibilityAttributeValue(NSAccessibilityOrientationAttribute))
+            splitter.setAccessibilityValue(NSNumber(double = 120.0))
+            frame()
+            assertEquals(120.0, width)
+            val bar = surface.child("code") as NSAccessibilityElement
+            assertEquals(NSAccessibilityOrientationHorizontal, bar.accessibilityOrientation())
+            assertEquals(NSAccessibilityHorizontalOrientationValue, bar.accessibilityAttributeValue(NSAccessibilityOrientationAttribute))
+            assertTrue(bar.accessibilityPerformIncrement())
+            frame()
+            assertEquals(36.0, scroll.offset)
+        }
+    }
+
     @Test fun listSelectionRevealAndRangeUseTheLiveControls() {
         var selected = 1
         val list = ListView()

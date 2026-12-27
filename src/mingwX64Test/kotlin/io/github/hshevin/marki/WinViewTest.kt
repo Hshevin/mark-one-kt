@@ -180,6 +180,42 @@ class WinViewTest {
         }
     }
 
+    @Test fun automationAdjustsHorizontalScrollingAndTheVerticalSplitter() =
+        embedded(object : SurfaceContent {}) { view, window ->
+            val surface = view.surface
+            val area = Rect(0.0, 0.0, 480.0, 220.0)
+            var width = 90.0
+            val scroll = ScrollState().apply { layout(700.0, 200.0) }
+            fun draw() {
+                view.paint(LayoutCanvas, area, 1.0, null) {
+                    surface.frame(1.0) { hits, over, down ->
+                        val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
+                        surface.describe(scene, area) {
+                            SplitPane(area, Axis.HORIZONTAL, width, 50.0, 100.0)
+                                .handle(scene, "divider", "Columns") { width = it }
+                            scroll.bar(scene, "bar", "Code", Rect(120.0, 205.0, 150.0, 9.0), Axis.HORIZONTAL) {}
+                        }
+                    }
+                }
+            }
+            surface.enableSemantics()
+            draw()
+            automation(window) {
+                val split = first(fragment(view.access))
+                val bar = assertNotNull(next(split))
+                assertEquals(2, orientation(split))
+                assertEquals(1, orientation(bar))
+                val divider = pattern(split, 10003)
+                assertTrue(setRange(divider, 20.0) < 0)
+                assertEquals(0, setRange(divider, 112.5))
+                assertEquals(0, setRange(pattern(bar, 10003), 45.0))
+                onWindow {
+                    assertEquals(112.5, width)
+                    assertEquals(45.0, scroll.offset)
+                }
+            }
+        }
+
     @Test fun automationUsesLiveBoundsPatternsAndTheCurrentTabOnly() = embedded(object : SurfaceContent {}) { view, window ->
         val surface = view.surface
         val area = Rect(20.0, 40.0, 320.0, 210.0)

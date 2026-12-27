@@ -63,6 +63,11 @@ internal fun Semantics.withNativeNodes(send: (CPointer<KitAccessNode>?, Int, Lon
             slot.y = info.at.y
             slot.w = info.at.w
             slot.h = info.at.h
+            slot.orientation = when (info.range?.orientation) {
+                Axis.HORIZONTAL -> MARKI_HORIZONTAL
+                Axis.VERTICAL -> MARKI_VERTICAL
+                null -> 0
+            }
             slot.minimum = info.range?.minimum ?: 0.0
             slot.maximum = info.range?.maximum ?: 0.0
             slot.current = info.range?.current ?: 0.0

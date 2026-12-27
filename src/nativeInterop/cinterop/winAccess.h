@@ -491,6 +491,7 @@ static int controlType(int role) {
         case MARKI_ROLE_STATUS:      return 50017;
         case MARKI_ROLE_TEXT:        return 50020;
         case MARKI_ROLE_GROUP:       return 50026;
+        case MARKI_ROLE_SPLITTER:
         case MARKI_ROLE_DRAG_HANDLE: return 50027;
         default:                   return 50025;
     }
@@ -505,7 +506,7 @@ static bool supports(const Node &item, int kind) {
         case SelectionId: return item.role == MARKI_ROLE_LIST;
         case SelectionItemId: return item.role == MARKI_ROLE_ITEM;
         case ValueId: return item.role == MARKI_ROLE_FIELD;
-        case RangeId: return item.role == MARKI_ROLE_SCROLL_BAR;
+        case RangeId: return item.role == MARKI_ROLE_SCROLL_BAR || item.role == MARKI_ROLE_SPLITTER;
         case ScrollItemId: return can(item, MARKI_ACT_REVEAL);
         default: return false;
     }
@@ -583,7 +584,7 @@ static VARIANT label(const char *value) {
 }
 
 static bool immutable(const Node &item) {
-    return item.read_only || !can(item, item.role == MARKI_ROLE_SCROLL_BAR ? MARKI_ACT_SET_VALUE : MARKI_ACT_SET_TEXT);
+    return item.read_only || !can(item, supports(item, RangeId) ? MARKI_ACT_SET_VALUE : MARKI_ACT_SET_TEXT);
 }
 
 HRESULT Element::GetPropertyValue(PROPERTYID id, VARIANT *out) {
@@ -607,6 +608,9 @@ HRESULT Element::GetPropertyValue(PROPERTYID id, VARIANT *out) {
             break;
         }
         case UIA_NamePropertyId: *out = label(item->name); break;
+        case UIA_OrientationPropertyId:
+            if (supports(*item, RangeId)) *out = integer(item->orientation);
+            break;
         case UIA_HelpTextPropertyId: *out = label(item->hint); break;
         case UIA_IsEnabledPropertyId: *out = boolean(item->enabled && IsWindowEnabled(tree->hwnd)); break;
         case UIA_IsKeyboardFocusablePropertyId: *out = boolean(item->enabled && can(*item, MARKI_ACT_FOCUS)); break;

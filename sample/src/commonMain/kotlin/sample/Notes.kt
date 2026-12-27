@@ -30,6 +30,11 @@ private class InputExample(private val window: Window, private val back: () -> U
     private var rail = Rect(0.0, 0.0, 0.0, 0.0)
     private var selected = 0
     private var value = readOnly(0)
+    private var sidebar = 218.0
+    private var directory: String? = null
+    private val pan = ScrollState()
+    private var preview = Rect(0.0, 0.0, 0.0, 0.0)
+    private val ruler = (1..24).joinToString("   ") { it.toString().padStart(3, '0') }
     private val password = TextField("password", "安全输入", password = true)
 
     private fun title(index: Int) = "第 ${index + 1} 行"
@@ -53,10 +58,12 @@ private class InputExample(private val window: Window, private val back: () -> U
 
     override fun scroll(at: Pt, by: Pt) {
         if (rail.contains(at) && list.scroll.scroll(by.y)) window.invalidate()
+        if (preview.contains(at) && pan.scroll(if (by.x != 0.0) by.x else by.y)) window.invalidate()
     }
 
     override fun paint(scene: Scene, bounds: Rect) = with(scene) {
-        val side = 218.0
+        val panes = SplitPane(bounds, Axis.HORIZONTAL, sidebar, minFirst = 180.0, minSecond = 370.0)
+        val side = panes.position
         val x = side + 28
         val width = bounds.w - x - 28
         fill(bounds, colors.paper)
@@ -68,8 +75,10 @@ private class InputExample(private val window: Window, private val back: () -> U
                 if (i == selected) colors.pressed else colors.hover)
             label(title(i), Rect(12.0, at.y, at.w - 22, HEIGHT), 14.0, if (enabled(i)) colors.text else colors.disabled)
         }
-        line(side, 0.0, 1.0, bounds.h)
-        label("输入示例", Rect(x, 12.0, width, 36.0), 20.0, strong = true)
+        label("输入示例", Rect(x, 12.0, width - 116, 36.0), 20.0, strong = true)
+        button("directory", "选择文件夹…", Rect(x + width - 110, 14.0, 110.0, 32.0)) {
+            window.chooseDirectory("选择示例文件夹")?.let { directory = it; window.invalidate() }
+        }
         line(x, 59.0, width)
         label("只读内容", Rect(x, 82.0, width, 25.0), strong = true)
         window.field(scene, value, Rect(x, 111.0, width, 34.0))
@@ -79,6 +88,20 @@ private class InputExample(private val window: Window, private val back: () -> U
         caption("password-help", "返回便笺时清空。请勿输入真实密码。", Rect(x, 284.0, width, 24.0))
         window.field(scene, password, Rect(x, 241.0, width, 34.0))
         line(x, 277.0, width)
+        caption("directory-name", directory ?: "只显示所选文件夹的路径。", Rect(x, 319.0, width, 23.0))
+        preview = Rect(x, 352.0, width, 69.0)
+        val advance = fixedWidth(ruler, 13.0) ?: 0.0
+        val content = 56.0 + advance
+        pan.layout(content, width)
+        inside(preview) {
+            val left = -pan.offset
+            curve(Pt(left + 2, 32.0), Pt(left + 21, 32.0), Pt(left + 21, 10.0), Pt(left + 44, 10.0), colors.text)
+            segment(Pt(left + 44, 10.0), Pt(left + content, 10.0), colors.secondary, 1.0)
+            fixed(ruler, Rect(left + 50, 17.0, advance + 4, 30.0), 13.0)
+        }
+        pan.bar(scene, "ruler", "横向滚动刻度", Rect(x, preview.bottom - 14, width, 14.0),
+            Axis.HORIZONTAL, window::invalidate)
+        panes.handle(scene, "divider", "调整列表宽度") { sidebar = it; window.invalidate() }
     }
 
     private companion object {

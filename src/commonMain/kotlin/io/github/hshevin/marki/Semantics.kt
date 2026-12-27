@@ -1,10 +1,36 @@
 package io.github.hshevin.marki
 
 /** The order is part of the bridge in window.h. Zero is reserved for the host and first query. */
-enum class Role { BUTTON, ITEM, DRAG_HANDLE, TEXT, FIELD, MENU, MENU_ITEM, LIST, SCROLL_BAR, GROUP, STATUS, CHECK_BOX }
+enum class Role { BUTTON, ITEM, DRAG_HANDLE, TEXT, FIELD, MENU, MENU_ITEM, LIST, SCROLL_BAR, GROUP, STATUS, CHECK_BOX, SPLITTER }
 enum class Act { PRESS, FOCUS, SET_TEXT, INCREMENT, DECREMENT, REVEAL, DISMISS, SET_VALUE }
 
-data class ControlRange(val minimum: Double, val maximum: Double, val current: Double, val step: Double)
+data class ControlRange(
+    val minimum: Double, val maximum: Double, val current: Double, val step: Double,
+    /** Direction of the visible bar or separator, independent of its clipped bounds. */
+    val orientation: Axis = Axis.VERTICAL,
+)
+
+private val adjustments = setOf(Act.INCREMENT, Act.DECREMENT, Act.SET_VALUE)
+
+/** Use the live position for consecutive requests in the same frame. Never retain the scene. */
+internal fun Scene.adjustable(
+    id: String, name: String, at: Rect, role: Role, range: ControlRange, parent: String?,
+    position: () -> Double, change: (Double) -> Unit,
+) {
+    describe(ControlInfo(id, at, name, role, parent = parent, range = range, acts = adjustments)) { act, text ->
+        val current = position()
+        val next = when (act) {
+            Act.INCREMENT -> minOf(current + range.step, range.maximum)
+            Act.DECREMENT -> maxOf(current - range.step, range.minimum)
+            Act.SET_VALUE -> text?.toDoubleOrNull()?.takeIf { it in range.minimum..range.maximum }
+                ?: return@describe false
+            else -> return@describe false
+        }
+        if (current == next) return@describe act == Act.SET_VALUE
+        change(next)
+        true
+    }
+}
 
 private val press = setOf(Act.FOCUS, Act.PRESS)
 private val edit = press + Act.SET_TEXT

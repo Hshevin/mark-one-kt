@@ -199,7 +199,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         override fun accessibilityRole() = when (info?.role) {
             Role.BUTTON -> NSAccessibilityButtonRole
             Role.CHECK_BOX -> NSAccessibilityCheckBoxRole
-            Role.DRAG_HANDLE -> NSAccessibilitySplitterRole
+            Role.DRAG_HANDLE, Role.SPLITTER -> NSAccessibilitySplitterRole
             Role.TEXT, Role.STATUS -> NSAccessibilityStaticTextRole
             Role.FIELD -> if (info?.multiline == true) NSAccessibilityTextAreaRole else NSAccessibilityTextFieldRole
             Role.GROUP -> NSAccessibilityGroupRole
@@ -232,8 +232,11 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         override fun accessibilitySelectedChildren() = tree?.childrenOf(serial, selected = true)
         override fun accessibilityIndex() = info?.index?.toLong() ?: -1L
         override fun accessibilityRowCount() = info?.count?.toLong() ?: 0L
-        override fun accessibilityOrientation() = if (info?.role == Role.SCROLL_BAR)
-            NSAccessibilityOrientationVertical else NSAccessibilityOrientationUnknown
+        override fun accessibilityOrientation() = when (info?.range?.orientation) {
+            Axis.HORIZONTAL -> NSAccessibilityOrientationHorizontal
+            Axis.VERTICAL -> NSAccessibilityOrientationVertical
+            null -> NSAccessibilityOrientationUnknown
+        }
         override fun accessibilityMinValue() = info?.range?.let { NSNumber(double = it.minimum) }
         override fun accessibilityMaxValue() = info?.range?.let { NSNumber(double = it.maximum) }
         override fun accessibilityValue(): Any? {
@@ -314,7 +317,11 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
             NSAccessibilityValueAttribute -> accessibilityValue()
             NSAccessibilityMinValueAttribute -> accessibilityMinValue()
             NSAccessibilityMaxValueAttribute -> accessibilityMaxValue()
-            NSAccessibilityOrientationAttribute -> NSAccessibilityVerticalOrientationValue
+            NSAccessibilityOrientationAttribute -> when (info?.range?.orientation) {
+                Axis.HORIZONTAL -> NSAccessibilityHorizontalOrientationValue
+                Axis.VERTICAL -> NSAccessibilityVerticalOrientationValue
+                null -> null
+            }
             NSAccessibilityIndexAttribute -> NSNumber(long = accessibilityIndex())
             NSAccessibilityRowCountAttribute -> NSNumber(long = accessibilityRowCount())
             NSAccessibilityChildrenAttribute, NSAccessibilityChildrenInNavigationOrderAttribute -> accessibilityChildren()

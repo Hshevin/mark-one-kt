@@ -33,6 +33,9 @@ extern "C" {
 #define MARKI_ROLE_GROUP 10
 #define MARKI_ROLE_STATUS 11
 #define MARKI_ROLE_CHECK_BOX 12
+#define MARKI_ROLE_SPLITTER 13
+#define MARKI_HORIZONTAL 1
+#define MARKI_VERTICAL 2
 #define MARKI_ACT_ENABLE 0
 #define MARKI_ACT_PRESS 1
 #define MARKI_ACT_FOCUS 2
@@ -49,6 +52,7 @@ typedef struct {
     const char *name, *value, *hint; // Borrowed UTF-8, value can be null. No password contents.
     int role, actions, enabled, selected, focused, offscreen;
     int read_only, password, multiline, native_editor;
+    int orientation; // MARKI_HORIZONTAL or MARKI_VERTICAL for ranges, zero otherwise.
     int index, count; // Zero-based position or -1 when absent.
     double x, y, w, h; // Clipped logical coordinates local to this view.
     double minimum, maximum, current, step;

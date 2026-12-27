@@ -117,6 +117,17 @@ internal class Automation(private val scope: MemScope, window: HWND) {
     fun first(fragment: COpaquePointer) = assertNotNull(acquire("FirstChild") { byId(fragment, 3, 3, it) })
     fun next(fragment: COpaquePointer) = acquire("NextSibling") { byId(fragment, 3, 1, it) }
 
+    fun orientation(fragment: COpaquePointer): Int = memScoped {
+        val simple = query(fragment, "{d6dd68d1-86fd-4332-8666-9abedea2d24c}")
+        val result = alloc<VARIANT>()
+        VariantInit(result.ptr)
+        try {
+            byId(simple, 5, 30023, result.ptr).checkResult("GetPropertyValue(Orientation)")
+            assertEquals(VT_I4.toInt(), result.vt.toInt())
+            result.lVal
+        } finally { VariantClear(result.ptr) }
+    }
+
     fun pattern(fragment: COpaquePointer, id: Int): COpaquePointer {
         val simple = query(fragment, "{d6dd68d1-86fd-4332-8666-9abedea2d24c}")
         return assertNotNull(acquire("GetPatternProvider($id)") { byId(simple, 4, id, it) })

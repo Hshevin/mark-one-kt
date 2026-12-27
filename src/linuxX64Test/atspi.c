@@ -89,6 +89,18 @@ static void check_editor(AtspiAccessible *app) {
     g_object_unref(title);
 }
 
+static void change_range(AtspiAccessible *app, AtspiRole role, const char *name, AtspiStateType axis, double target) {
+    AtspiAccessible *node = expect(app, role, name);
+    g_assert_true(state(node, axis));
+    AtspiValue *control = atspi_accessible_get_value_iface(node);
+    g_assert_nonnull(control);
+    g_assert_true(atspi_value_set_current_value(control, target, NULL));
+    for (int i = 0; i < 100 && atspi_value_get_current_value(control, NULL) != target; ++i) tick();
+    g_assert_cmpfloat(atspi_value_get_current_value(control, NULL), ==, target);
+    g_object_unref(control);
+    g_object_unref(node);
+}
+
 static void check_example(AtspiAccessible *app) {
     AtspiAccessible *theme = expect(app, ATSPI_ROLE_PUSH_BUTTON, "外观");
     AtspiAction *old_action = atspi_accessible_get_action_iface(theme);
@@ -104,6 +116,9 @@ static void check_example(AtspiAccessible *app) {
     click(example);
     g_object_unref(example);
 
+    change_range(app, ATSPI_ROLE_SPLIT_PANE, "调整列表宽度", ATSPI_STATE_VERTICAL, 265.0);
+    change_range(app, ATSPI_ROLE_SCROLL_BAR, "横向滚动刻度", ATSPI_STATE_HORIZONTAL, 90.0);
+    g_print("AT-SPI splitter and horizontal scrollbar values OK\n");
     AtspiAccessible *list = expect(app, ATSPI_ROLE_LIST, "一万行");
     int count = atspi_accessible_get_child_count(list, NULL);
     g_assert_cmpint(count, >, 3);

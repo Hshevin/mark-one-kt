@@ -1,7 +1,7 @@
 package io.github.hshevin.marki
 
 class ScrollState(initial: Double = 0.0) {
-    private class Grab(val y: Double, val before: Double, val base: Double)
+    private class Grab(val coordinate: Double, val before: Double, val base: Double)
 
     var offset = initial.lengthOrZero()
         private set
@@ -32,59 +32,59 @@ class ScrollState(initial: Double = 0.0) {
     }
 
     fun bar(scene: Scene, id: String, name: String, area: Rect, invalidate: () -> Unit) =
-        bar(scene, id, name, area, null, invalidate)
+        bar(scene, id, name, area, Axis.VERTICAL, invalidate)
 
-    internal fun bar(scene: Scene, id: String, name: String, area: Rect, parent: String?, invalidate: () -> Unit) {
-        if (maximum <= 0 || viewport <= 0 || area.w <= 0 || area.h <= 0) return
-        val height = maxOf(minOf(12.0, area.h / 2), area.h * (viewport / (maximum + viewport)))
-        val span = area.h - height
-        val top = area.y + span * (offset / maximum)
-        val width = minOf(area.w, if (scene.active(id)) 5.0 else 3.0)
-        scene.rounded(Rect(area.centerX - width / 2, top, width, height), scene.colors.secondary, width / 2)
+    fun bar(scene: Scene, id: String, name: String, area: Rect, axis: Axis, invalidate: () -> Unit) =
+        track(scene, id, name, area, axis, null, invalidate)
 
-        if (scene.describing) {
-            val step = minOf(36.0, viewport, maximum)
-            scene.describe(ControlInfo(id, area, name, Role.SCROLL_BAR, parent = parent,
-                range = ControlRange(0.0, maximum, offset, step),
-                acts = setOf(Act.INCREMENT, Act.DECREMENT, Act.SET_VALUE))) { act, text ->
-                val changed = when (act) {
-                    Act.INCREMENT -> scroll(step)
-                    Act.DECREMENT -> scroll(-step)
-                    Act.SET_VALUE -> {
-                        val value = text?.toDoubleOrNull() ?: return@describe false
-                        if (value !in 0.0..maximum) return@describe false
-                        if (value == offset) return@describe true
-                        scrollTo(value)
-                    }
-                    else -> false
+    internal fun bar(scene: Scene, id: String, name: String, area: Rect, parent: String?, invalidate: () -> Unit) =
+        track(scene, id, name, area, Axis.VERTICAL, parent, invalidate)
+
+    private fun track(
+        scene: Scene, id: String, name: String, area: Rect, axis: Axis, parent: String?, invalidate: () -> Unit,
+    ) {
+        val length = axis.length(area).lengthOrZero()
+        val breadth = axis.other.length(area).lengthOrZero()
+        if (maximum <= 0 || viewport <= 0 || length == 0.0 || breadth == 0.0) return
+        val size = maxOf(minOf(12.0, length / 2), length * (viewport / (maximum + viewport)))
+        val span = length - size
+        val start = span * (offset / maximum)
+        val thickness = minOf(breadth, if (scene.active(id)) 5.0 else 3.0)
+        val thumb = axis.slice(area, start, size)
+        scene.rounded(axis.other.slice(thumb, (breadth - thickness) / 2, thickness), scene.colors.secondary, thickness / 2)
+
+        scene.scope("scroll-$axis") {
+            if (scene.describing) {
+                val range = ControlRange(0.0, maximum, offset, minOf(36.0, viewport, maximum), axis)
+                scene.adjustable(id, name, area, Role.SCROLL_BAR, range, parent, { offset }) {
+                    if (scrollTo(it)) invalidate()
                 }
-                if (changed) invalidate()
-                changed
             }
-        }
-
-        // The press retains this track's geometry even when the preview causes a new frame.
-        val scale = if (span > 0) maximum / span else 0.0
-        var grab: Grab? = null
-        scene.drag(id, area, name, cancel = {
-            val before = grab?.before
-            grab = null
-            if (before != null && scrollTo(before)) invalidate()
-        }, finish = { grab = null }, accessible = false) { p ->
-            val start = grab
-            if (start == null) {
-                val before = offset
-                val page = when {
-                    p.y < top -> -viewport
-                    p.y > top + height -> viewport
-                    else -> 0.0
-                }
-                val changed = scroll(page)
-                grab = Grab(p.y, before, offset)
-                if (changed) invalidate()
-            } else if (scrollTo(start.base + (p.y - start.y) * scale)) invalidate()
+            // Drag in the original track coordinates even as the thumb is repainted.
+            val scale = if (span > 0) maximum / span else 0.0
+            val leading = axis.coordinate(area.topLeft) + start
+            var grab: Grab? = null
+            scene.drag(id, area, name, cancel = {
+                val before = grab?.before
+                grab = null
+                if (before != null && scrollTo(before)) invalidate()
+            }, finish = { grab = null }, accessible = false) { p ->
+                val at = axis.coordinate(p)
+                val press = grab
+                if (press == null) {
+                    val before = offset
+                    val page = when {
+                        at < leading -> -viewport
+                        at > leading + size -> viewport
+                        else -> 0.0
+                    }
+                    val changed = scroll(page)
+                    grab = Grab(at, before, offset)
+                    if (changed) invalidate()
+                } else if (scrollTo(press.base + (at - press.coordinate) * scale)) invalidate()
+            }
         }
     }
 }
 
-private fun Double.lengthOrZero() = if (isFinite() && this > 0.0) this else 0.0
+internal fun Double.lengthOrZero() = if (isFinite() && this > 0.0) this else 0.0
