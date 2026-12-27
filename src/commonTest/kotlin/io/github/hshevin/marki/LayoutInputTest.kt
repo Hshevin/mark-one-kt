@@ -48,6 +48,34 @@ class LayoutInputTest {
         }
     }
 
+    @Test fun registrationIsLocalToThisLayoutAndEvenACoveredFocusIsClearedByAModal() {
+        val bounds = Rect(0.0, 0.0, 200.0, 80.0)
+        frame()
+        assertTrue(surface.declares(field))
+        assertFalse(surface.declares(TextField(field.id, field.label)))
+        frame(covered = true)
+        assertFalse(surface.declares(field))
+        frame()
+        surface.focus(field)
+        frame(covered = true)
+        assertTrue(surface.declares(field))
+        surface.frame(1.0) { hits, over, down ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, over, down)
+            surface.describe(scene, bounds) {
+                assertFalse(surface.declares(field))
+                scene.behind(listOf(bounds)) { surface.field(scene, field, bounds, style) }
+                surface.field(scene, other, bounds, style)
+                assertTrue(surface.declares(field))
+                assertTrue(surface.declares(other))
+                scene.modal()
+                assertFalse(surface.declares(field))
+                assertFalse(surface.declares(other))
+            }
+        }
+        assertNull(surface.editing)
+        surface.close()
+    }
+
     @Test fun placementIsSurfaceLocalClippedAndOnlyAvailableDuringEditing() {
         val explicit = Rect(70.0, 8.0, 90.0, 20.0)
         surface.focus(field, explicit, style)

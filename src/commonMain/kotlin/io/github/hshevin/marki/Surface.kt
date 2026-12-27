@@ -96,6 +96,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** A modal panel drawn in the same native view supplies its own local coordinates. */
     fun overlay(panel: Controls?, origin: Pt = Pt.ZERO) = access.overlay(panel, origin)
+    /** Registered in the current layout, or the focused field temporarily covered by another
+     * layer. Does not imply visibility, accessibility or editability. A modal clears both. */
+    internal fun declares(field: TextField) = field in fields || coveredField === field
+
     internal fun clearFields() {
         fields.clear()
         coveredField = null
