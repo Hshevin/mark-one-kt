@@ -164,6 +164,12 @@ GDK_SCALE=2 sample/check-workspace-linux.sh
 MARKI_TEST_OPENBOX=1 GDK_SCALE=2 sample/check-workspace-linux.sh
 sample/check-workspace-access-linux.sh
 GDK_SCALE=2 sample/check-workspace-access-linux.sh
+
+# 装有 Weston 和 X11 后端时，再运行 GTK 原生 Wayland 客户端
+MARKI_TEST_WESTON=1 sample/check-workspace-access-linux.sh
+MARKI_TEST_WESTON=1 GDK_SCALE=2 sample/check-workspace-access-linux.sh
 ```
 
 [鼠标和键盘检查](../sample/check-workspace-linux.sh) 验证拆窗、回靠、焦点、预设位置与固定模式。[AT-SPI 检查](../sample/check-workspace-access-linux.sh) 使用[独立进程](../sample/tests/workspace-atspi.c) 操作实际的分隔条、菜单、字段和面板。模拟环境无法覆盖所有系统策略。实机验收可把独立窗口移到另一缩放比的屏幕，在两边各拖一次，保存预设并移除副屏，再检查标题栏是否可见、能否回靠、Esc 是否取消，以及关闭主窗后是否还有子窗。
+
+`MARKI_TEST_WESTON=1` 在私有 Xvfb 内运行 Weston，不使用 Xwayland。被测应用通过 Wayland 连接合成器。此项验证拆窗、菜单回靠、跨窗编辑、固定布局和退出，不依赖跨窗指针坐标。

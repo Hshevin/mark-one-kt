@@ -59,7 +59,15 @@ static void exercise_docks(AtspiAccessible *app, AtspiAccessible *root) {
     for (int i = 0; i < 100; ++i) {
         tick();
         AtspiAccessible *old = find(app, ATSPI_ROLE_FRAME, "面板 1", 0);
-        if (!old) return;
+        if (!old) {
+            // Unlike bare Xvfb, Weston owns the keyboard focus. The child can leave the
+            // accessibility tree before the compositor activates the receiving surface.
+            if (g_strcmp0(g_getenv("GDK_BACKEND"), "wayland") == 0) {
+                for (int n = 0; n < 100 && !state(root, ATSPI_STATE_ACTIVE); ++n) tick();
+                g_assert_true(state(root, ATSPI_STATE_ACTIVE));
+            }
+            return;
+        }
         g_object_unref(old);
     }
     g_error("Retired palette remained accessible");
