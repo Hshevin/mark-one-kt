@@ -31,6 +31,7 @@ def parse(argv):
                             ("check", "检查文档、消费端、原生场景与硬编码样式")):
         cmd = sub(name, help_text)
         cmd.add_argument("page", nargs="?", help="组件名、Gallery 或 ThemeEditor。check 默认遍历全部")
+        cmd.add_argument("--recipe", type=Path, help="编译并运行一份自有 Kotlin 文件，入口为 preview.preview()")
         cmd.add_argument("--theme", choices=["light", "dark", "system"] if name == "preview" else ["light", "dark"])
         cmd.add_argument("--density", choices=["compact", "comfortable"])
         cmd.add_argument("--width", type=int, help="逻辑宽度")
@@ -58,6 +59,11 @@ def parse(argv):
         raise ValueError("--target 需要 --state hover、pressed、focus 或 menu")
     if getattr(args, "smoke", False) and args.output:
         raise ValueError("--smoke 检查交互窗口，不能与 --output 同时使用")
+    if getattr(args, "recipe", None):
+        if args.page or any(getattr(args, k, None) for k in ("docs_only", "source_only", "snapshot")):
+            raise ValueError("--recipe 已指定运行场景，不能与页面名或只读检查同时使用")
+        if not args.recipe.is_file() or args.recipe.suffix != ".kt":
+            raise ValueError(f"找不到单文件 Kotlin 示例 {args.recipe}")
     return args
 
 
@@ -109,7 +115,9 @@ def selected(args):
 def matrix(args):
     override = selected(args)
     pages = [resolve(args.page, [*catalog.examples(), *audit.FIXTURES])] if args.page else list(catalog.examples())
-    if (args.state or args.target) and not args.page:
+    if args.recipe:
+        pages = ["Local"]
+    if (args.state or args.target) and not (args.page or args.recipe):
         raise ValueError("指定状态时也请提供示例名称")
     if args.page or override.get("width") or override.get("height"):
         base = [(1080, 760, "light", "comfortable", 1.0)]
@@ -120,7 +128,7 @@ def matrix(args):
         for width, height, theme, density, scale in base:
             yield page, {"width": width, "height": height, "theme": theme,
                          "density": density, "scale": scale, **override}
-    if not args.page:
+    if not args.page and not args.recipe:
         for page, state in (("Gallery", "menu"), ("Toolbar", "long"), ("Button", "hover"),
                             ("Button", "pressed"), ("Button", "focus"), ("Intentional", "normal")):
             yield page, {"theme": "dark", "state": state, **override}
@@ -139,14 +147,16 @@ def check(args, entries):
             errors.extend(catalog.stale(entries))
         if not args.docs_only:
             paths = args.source if args.source_only and args.source else [*audit.CHECK_SOURCES, *(args.source or [])]
+            if args.recipe:
+                paths.append(args.recipe)
             errors.extend(audit.source_issues(paths))
         if not args.source_only and not args.docs_only:
             runs = list(matrix(args))
-            binary = native.gallery()
+            binary = native.gallery(args.recipe)
             native.check_examples(binary)
             for page, options in runs:
                 frame = native.render(binary, page, **options)
-                errors.extend(audit.check_frame(frame))
+                errors.extend(audit.check_frame(frame, args.recipe))
                 count += 1
     lines = []
     for problem in errors:
@@ -174,21 +184,21 @@ def dispatch(args):
     elif args.command == "check":
         return check(args, entries)
     else:
-        page = resolve(args.page or "Gallery", [*catalog.examples(), *audit.FIXTURES])
+        page = "Local" if args.recipe else resolve(args.page or "Gallery", [*catalog.examples(), *audit.FIXTURES])
         options = selected(args)
         if args.command == "preview" and args.output is None:
             if args.scale is not None or args.target or args.state not in {None, "normal", "long"}:
                 raise ValueError("锁定缩放或交互状态请加 --output 输出离屏预览")
             if page in audit.FIXTURES:
                 raise ValueError("故意错误场景只允许离屏绘制")
-            binary = native.gallery()
+            binary = native.gallery(args.recipe)
             native.execute([binary, "preview", page, *native.native_args(options)])
             emit({"page": page, "closed": True}, [f"{page} 预览已关闭"], args.json)
         else:
             options.setdefault("theme", "light")
             if args.command != "inspect":
                 options.setdefault("output", catalog.ROOT / "build/marki" / (page + ".png"))
-            frame = native.render(native.gallery(), page, **options)
+            frame = native.render(native.gallery(args.recipe), page, **options)
             if args.command == "inspect":
                 emit(frame, describe(frame, args.tree), args.json)
             else:

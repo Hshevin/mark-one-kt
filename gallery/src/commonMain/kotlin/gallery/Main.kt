@@ -31,7 +31,9 @@ private fun options(args: List<String>): Options {
     }
     require(out.width in 120..8192 && out.height in 120..8192 && out.scale in 0.5..4.0)
     require(out.width * out.height * out.scale * out.scale <= 32_000_000) { "Bitmap exceeds 32 million pixels" }
-    require(examples.any { it.id == out.page } || out.page in fixtures) { "Unknown example: ${out.page}" }
+    require(out.page == "Local" || examples.any { it.id == out.page } || out.page in fixtures) {
+        "Unknown example: ${out.page}"
+    }
     require(out.state in setOf("normal", "long", "hover", "pressed", "focus", "menu"))
     return out
 }

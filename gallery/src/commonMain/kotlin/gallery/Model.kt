@@ -11,6 +11,7 @@ internal data class Options(
 )
 
 internal class GalleryModel(private val options: Options) {
+    val local by lazy { preview.preview() }
     var page = options.page
     val browsing = options.page == "Gallery"
     var appearance = options.appearance

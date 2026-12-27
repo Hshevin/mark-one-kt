@@ -89,6 +89,7 @@ private fun Ui.navigation(model: GalleryModel) {
 }
 
 internal fun Ui.gallery(model: GalleryModel, width: Double) {
+    if (model.page == "Local") return model.local(this)
     val narrow = width < 780
     column("shell", gap = Space.LG, padding = if (width < 500) Space.MD else Space.XL) {
         header(model, width)

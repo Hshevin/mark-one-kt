@@ -30,7 +30,7 @@ def execute(args, *, capture=True, env=None, cwd=None):
     return result.stdout
 
 
-def gradle(project, cache, task):
+def gradle(project, cache, task, recipe=None):
     wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
     env = dict(os.environ)
     if sys.platform == "darwin" and not env.get("JAVA_HOME") and shutil.which("brew"):
@@ -40,13 +40,14 @@ def gradle(project, cache, task):
     temp = ROOT / "tmp/native"
     temp.mkdir(parents=True, exist_ok=True)
     env.update({"TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp)})
-    execute([wrapper, "-p", project, "--project-cache-dir", ROOT / "tmp" / cache, "--console=plain", task],
-            env=env, cwd=ROOT)
+    flags = [f"-PmarkiRecipe={recipe.resolve()}"] if recipe else []
+    execute([wrapper, "-p", project, "--project-cache-dir", ROOT / "tmp" / cache, "--console=plain",
+             *flags, task], env=env, cwd=ROOT)
 
 
-def gallery():
+def gallery(recipe=None):
     task, directory, extension = target()
-    gradle("gallery", "gradle-gallery", "linkDebugExecutable" + task)
+    gradle("gallery", "gradle-gallery", "linkDebugExecutable" + task, recipe)
     return ROOT / "gallery/build/bin" / directory / "debugExecutable" / ("MarkIGallery." + extension)
 
 

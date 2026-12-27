@@ -4,6 +4,13 @@ val root = providers.gradleProperty("linuxSysroot").getOrElse("")
 val interop = file("src/nativeInterop/cinterop")
 val canvas = file("../src/nativeInterop/cinterop")
 
+// Include exactly the explicitly selected file. Never walk a consumer's source tree.
+val recipe = providers.gradleProperty("markiRecipe").map { file(it) }.orElse(file("src/preview/Preview.kt"))
+val stageRecipe by tasks.registering(Sync::class) {
+    from(recipe)
+    into(layout.buildDirectory.dir("generated/recipe"))
+}
+
 kotlin {
     for (target in listOf(macosArm64(), mingwX64(), linuxX64())) {
         target.binaries.executable {
@@ -38,6 +45,7 @@ kotlin {
         }
     }
     sourceSets {
+        commonMain { kotlin.srcDir(stageRecipe) }
         commonMain.dependencies { implementation("io.github.hshevin:mark-one-kt:0.1.0-SNAPSHOT") }
         commonTest.dependencies { implementation(kotlin("test")) }
     }

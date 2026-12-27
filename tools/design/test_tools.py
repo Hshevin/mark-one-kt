@@ -13,6 +13,9 @@ import native
 
 
 class CommandTest(unittest.TestCase):
+    def setUp(self):
+        (catalog.ROOT / "tmp").mkdir(exist_ok=True)
+
     def run_command(self, *args, code=0):
         result = subprocess.run([sys.executable, str(catalog.ROOT / "marki"), *args, "--json"],
                                 capture_output=True, encoding="utf-8")
@@ -105,6 +108,24 @@ class NativeCliTest(CommandTest):
             normal = image("normal")
             self.assertEqual(normal, image("normal"))
             self.assertNotEqual(normal, image("pressed"))
+
+    def test_recipe_builds_only_the_named_file_and_points_back_to_it(self):
+        with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp:
+            source = Path(tmp) / "My screen.kt"
+            source.write_text("""package preview
+import io.github.hshevin.marki.design.*
+fun preview(): Ui.() -> Unit = {
+    button("example.save", "Save changes", size = Size(width = 52.0)) {}
+}
+""", encoding="utf-8")
+            (Path(tmp) / "Sibling.kt").write_text("invalid Kotlin", encoding="utf-8")
+            result = self.run_command("check", "--recipe", str(source), "--width", "360", code=1)
+            truncated = next(i for i in result["issues"] if i["code"] == "text.truncated")
+            self.assertEqual("example.save", truncated["id"])
+            self.assertTrue(truncated["location"].endswith("My screen.kt:4"))
+            source.write_text(source.read_text(encoding="utf-8").replace(", size = Size(width = 52.0)", ""),
+                              encoding="utf-8")
+            self.assertTrue(self.run_command("check", "--recipe", str(source))["ok"])
 
 
 if __name__ == "__main__":

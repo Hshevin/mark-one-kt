@@ -1,7 +1,6 @@
 """Checks over observed native frames, plus narrow source rules for design declarations."""
 from functools import lru_cache
 from itertools import combinations
-from pathlib import Path
 import math
 import re
 
@@ -90,7 +89,7 @@ def intersects(one, other):
     return min(x + w, a + c) - max(x, a) > EPS and min(y + h, b + d) - max(y, b) > EPS
 
 
-def check_frame(frame):
+def check_frame(frame, recipe=None):
     page, scale = frame["page"], frame["scale"]
     viewport = [0, 0, frame["width"], frame["height"]]
     issues = []
@@ -101,7 +100,12 @@ def check_frame(frame):
     def report(code, key, message):
         if (code, key) not in seen:
             seen.add((code, key))
-            issues.append({"code": code, "id": key, "page": page, "location": source_at(key, page),
+            if recipe:
+                source = recipe.read_text(encoding="utf-8")
+                at = location(recipe, source, max(0, source.find('"' + key + '"')))
+            else:
+                at = source_at(key, page)
+            issues.append({"code": code, "id": key, "page": page, "location": at,
                            "message": message, "width": frame["width"], "height": frame["height"],
                            "scale": scale, "theme": frame["theme"], "density": frame["density"],
                            "state": frame["state"]})
