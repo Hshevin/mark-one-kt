@@ -373,22 +373,12 @@ char *marki_paste(void *window) {
     return gtk_clipboard_wait_for_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
 }
 
-// GTK 3 can focus the location entry on Ctrl+L before the header is mapped.
-// Realize it before GtkWindow forwards the key releases to the new focus.
-static void chooser_focus(GtkWindow *panel, GtkWidget *focus, gpointer data) {
-    (void)data;
-    if (focus && GTK_IS_ENTRY(focus) && !gtk_widget_get_realized(focus) &&
-        gtk_widget_get_mapped(GTK_WIDGET(panel)) && gtk_window_get_focus(panel) == focus &&
-        gtk_widget_get_toplevel(focus) == GTK_WIDGET(panel) && gtk_widget_is_visible(focus))
-        gtk_widget_realize(focus);
-}
-
 char *marki_choose(void *window, const char *title, int directory) {
     Kit *w = window;
     GtkWidget *panel = gtk_file_chooser_dialog_new(title, GTK_WINDOW(w->window),
         directory ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
         "_Cancel", GTK_RESPONSE_CANCEL, "_Open", GTK_RESPONSE_ACCEPT, NULL);
-    g_signal_connect_after(panel, "set-focus", G_CALLBACK(chooser_focus), NULL);
+    marki_gtk_prepare_chooser(panel);
     char *path = NULL;
     if (gtk_dialog_run(GTK_DIALOG(panel)) == GTK_RESPONSE_ACCEPT)
         path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(panel));

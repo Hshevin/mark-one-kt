@@ -7,6 +7,15 @@ typedef struct {
     double dx, dy;
 } View;
 
+GtkWidget *file_picker(GtkWindow *parent, GtkFileFilter *filter) {
+    GtkWidget *dialog = gtk_file_chooser_dialog_new("Open", parent, GTK_FILE_CHOOSER_ACTION_OPEN,
+        "_Cancel", GTK_RESPONSE_CANCEL, "_Open", GTK_RESPONSE_ACCEPT, NULL);
+    marki_gtk_prepare_chooser(dialog);
+    gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(dialog), TRUE);
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
+    return dialog;
+}
+
 gboolean handle_event(GtkWidget *canvas, GdkEvent *event, View *view) {
     view->dark = marki_system_dark(gtk_widget_get_toplevel(canvas));
     switch (event->type) {

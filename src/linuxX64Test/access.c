@@ -266,8 +266,42 @@ static void test_rebind(void) {
     g_object_unref(old);
 }
 
+static void check_chooser_setup(void) {
+    GtkWidget *open = gtk_file_chooser_dialog_new("Open", NULL, GTK_FILE_CHOOSER_ACTION_OPEN,
+        "_Cancel", GTK_RESPONSE_CANCEL, "_Open", GTK_RESPONSE_ACCEPT, NULL);
+    GtkFileChooser *chooser = GTK_FILE_CHOOSER(open);
+    GtkFileFilter *filter = gtk_file_filter_new();
+    gtk_file_filter_add_pattern(filter, "*.pdf");
+    gtk_file_chooser_add_filter(chooser, filter);
+    gtk_file_chooser_set_select_multiple(chooser, TRUE);
+    marki_gtk_prepare_chooser(open);
+    marki_gtk_prepare_chooser(open);
+    g_assert_true(gtk_file_chooser_get_select_multiple(chooser));
+    g_assert_true(gtk_file_chooser_get_filter(chooser) == filter);
+    g_assert_cmpuint(g_signal_handlers_disconnect_by_func(open, marki_gtk_chooser_focus, NULL), ==, 1);
+    gtk_widget_destroy(open);
+
+    GtkWidget *save = gtk_file_chooser_dialog_new("Save", NULL, GTK_FILE_CHOOSER_ACTION_SAVE,
+        "_Cancel", GTK_RESPONSE_CANCEL, "_Save", GTK_RESPONSE_ACCEPT, NULL);
+    chooser = GTK_FILE_CHOOSER(save);
+    GtkWidget *option = gtk_check_button_new_with_label("Include comments");
+    gtk_file_chooser_set_extra_widget(chooser, option);
+    gtk_file_chooser_set_do_overwrite_confirmation(chooser, TRUE);
+    gtk_file_chooser_set_current_name(chooser, "记录.pdf");
+    marki_gtk_prepare_chooser(save);
+    g_assert_true(gtk_file_chooser_get_extra_widget(chooser) == option);
+    g_assert_true(gtk_file_chooser_get_do_overwrite_confirmation(chooser));
+    char *name = gtk_file_chooser_get_current_name(chooser);
+    g_assert_cmpstr(name, ==, "记录.pdf");
+    g_free(name);
+    g_assert_cmpuint(g_signal_handlers_disconnect_by_func(save, marki_gtk_chooser_focus, NULL), ==, 1);
+    gtk_widget_destroy(save);
+    g_print("GTK chooser registration, filter, multiple selection and save options OK\n");
+}
+
 int main(void) {
     g_assert_true(gtk_init_check(NULL, NULL));
+    check_chooser_setup();
     test_rebind();
     test_area(FALSE);
     test_area(TRUE);

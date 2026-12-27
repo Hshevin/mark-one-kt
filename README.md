@@ -179,6 +179,8 @@ override fun paint(scene: Scene, bounds: Rect) {
 - [宿主](checks/consumer/gtk/host.c) 引入 [`<marki/gtk-host.h>`](include/marki/gtk-host.h)，使用 `pkg-config --cflags --libs gtk+-3.0` 和 `-lm`。按下和松开按键都用 `marki_gtk_key_name`，为 ASCII 键提供两字节缓冲区。每个视图保留一份清零的 `KitGtkClick`，仅在 `GDK_BUTTON_PRESS` 时调用 `marki_gtk_double_click`。嵌入视图调用 `marki_gtk_scroll(event, &dx, &dy, NULL)` 直接取得逻辑位移。用 `marki_system_dark` 读取顶层窗口的系统主题。
 - [外部测试客户端](checks/consumer/gtk/atspi.c) 单独引入 [`<marki/testing/atspi-client.h>`](include/marki/testing/atspi-client.h)，使用 `pkg-config --cflags --libs atspi-2 gobject-2.0`。在 `atspi_init()` 和 `atspi_exit()` 之间使用 `application`、`find`、`expect`、`state`、`box`、`click` 和 `tick`。用 `g_object_unref` 释放返回的控件，用 `g_free` 释放矩形。生产宿主无需引入此头文件或链接 AT-SPI 客户端库。
 
+宿主自行调用 `gtk_file_chooser_dialog_new` 时，在首次显示前对返回的 `GtkWidget *dialog` 调用 `marki_gtk_prepare_chooser(dialog)`。它处理快速松开 Ctrl+L 时路径输入框尚未就绪的情况。同一实例重复调用只连接一次。文件过滤、多选、保存选项、响应处理和销毁仍由宿主管理。`Window.chooseFile` 和 `Window.chooseDirectory` 已在内部调用。
+
 ## 主线程和后台队列
 
 [MainLoop](src/commonMain/kotlin/io/github/hshevin/marki/Tasks.kt) 使用应用已有的主循环。创建视图时会在主线程调用 `start()`。要更早接收后台任务时，在主线程先调用一次。

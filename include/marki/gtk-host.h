@@ -93,3 +93,23 @@ static inline gboolean marki_system_dark(GtkWidget *window) {
         gtk_style_context_get_color(style, GTK_STATE_FLAG_NORMAL, &color);
     return color.red + color.green + color.blue > 1.5;
 }
+
+// GTK 3 can focus the location entry on Ctrl+L before the header is mapped.
+// Realize it before GtkWindow forwards the key releases to the new focus.
+static inline void marki_gtk_chooser_focus(GtkWindow *panel, GtkWidget *focus, gpointer data) {
+    (void)data;
+    if (focus && GTK_IS_ENTRY(focus) && !gtk_widget_get_realized(focus) &&
+        gtk_widget_get_mapped(GTK_WIDGET(panel)) && gtk_window_get_focus(panel) == focus &&
+        gtk_widget_get_toplevel(focus) == GTK_WIDGET(panel) && gtk_widget_is_visible(focus))
+        gtk_widget_realize(focus);
+}
+
+// Call before showing a GtkFileChooserDialog. The host retains its settings
+// and owns the dialog. A per-dialog marker also covers separate C translation units.
+static inline void marki_gtk_prepare_chooser(GtkWidget *dialog) {
+    g_return_if_fail(GTK_IS_FILE_CHOOSER_DIALOG(dialog));
+    const char *key = "io.github.hshevin.marki.chooser-focus";
+    if (g_object_get_data(G_OBJECT(dialog), key)) return;
+    g_signal_connect_after(dialog, "set-focus", G_CALLBACK(marki_gtk_chooser_focus), NULL);
+    g_object_set_data(G_OBJECT(dialog), key, GINT_TO_POINTER(1));
+}

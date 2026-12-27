@@ -23,9 +23,10 @@ export GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory GDK_SCALE=${GDK
 unset NO_AT_BRIDGE AT_SPI_BUS_ADDRESS GTK_MODULES
 timeout 75 xvfb-run -a -s '-screen 0 2048x1400x24 -nolisten tcp' dbus-run-session -- sh -eu -s -- \
     "$app" "$local_test" "$client" <<'CHECK'
-NO_AT_BRIDGE=1 G_DEBUG=fatal-criticals "$2"
 folder=$(mktemp -d)
+trap 'rm -rf "$folder"' EXIT
 export HOME="$folder" XDG_CONFIG_HOME="$folder/config" XDG_DATA_HOME="$folder/data" XDG_CACHE_HOME="$folder/cache"
+NO_AT_BRIDGE=1 G_DEBUG=fatal-criticals "$2"
 chosen="$folder/示例 目录"
 mkdir "$chosen"
 file="$chosen/-历史 [v1].txt"
@@ -46,6 +47,8 @@ ready="$folder/chooser-ready"
         dialog=$(xdotool search --sync --onlyvisible --name '^选择(参考文件|示例文件夹)$' | head -1)
         xdotool windowfocus --sync "$dialog"
         if [ "$answer" = file ]; then
+            # Let the initial folder load before opening the location entry.
+            sleep .4
             printf '%s' "$file" | xclip -selection clipboard -loops 1
             # Release both keys before GTK gets another frame to map the location entry.
             xdotool key --delay 0 ctrl+l
