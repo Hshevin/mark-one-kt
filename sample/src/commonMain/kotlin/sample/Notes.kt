@@ -1,9 +1,6 @@
 package sample
 
-import com.rheniumnote.core.geometry.Pt
-import com.rheniumnote.core.geometry.Rect
-import com.rheniumnote.core.model.Rgba
-import com.rheniumnote.kit.*
+import io.github.hshevin.marki.*
 
 private fun gray(value: Int) = Rgba(value, value, value)
 private fun palette(dark: Boolean): Colors {
@@ -14,7 +11,7 @@ private fun palette(dark: Boolean): Colors {
 
 private val day = palette(false)
 private val night = palette(true)
-private val sample = WindowOptions("org.example.kit.notes", "Kit Notes", 860, 560, 660, 450) {
+private val sample = WindowOptions("io.github.hshevin.marki.notes", "MarkI Notes", 860, 560, 660, 450) {
     if (it) night else day
 }
 

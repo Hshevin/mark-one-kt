@@ -1,7 +1,7 @@
 #!/bin/sh
 # Use a private display and clipboard. The script never sends input to the user's session.
 set -eu
-app=${1:-"$(dirname "$0")/build/bin/linuxX64/debugExecutable/KitSample.kexe"}
+app=${1:-"$(dirname "$0")/build/bin/linuxX64/debugExecutable/MarkISample.kexe"}
 test -x "$app"
 export GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1
 export GTK_IM_MODULE=gtk-im-context-simple
@@ -11,7 +11,7 @@ start() {
     "$1" </dev/null &
     pid=$!
     trap 'kill "$pid" 2>/dev/null || true' EXIT
-    window=$(xdotool search --sync --onlyvisible --name '^Kit Notes$' | head -1)
+    window=$(xdotool search --sync --onlyvisible --name '^MarkI Notes$' | head -1)
     xdotool windowfocus --sync "$window"
     sleep .3
 }

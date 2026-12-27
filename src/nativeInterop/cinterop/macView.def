@@ -1,5 +1,5 @@
 language = Objective-C
-package = com.rheniumnote.kit.mac
+package = io.github.hshevin.marki.mac
 headers = macView.h
 headerFilter = macView.h
 ---
@@ -8,12 +8,12 @@ headerFilter = macView.h
 #import <AppKit/AppKit.h>
 
 // Avoid retaining each frame in a Kotlin Objective-C wrapper until the next collection.
-static void kit_present(void *layer, void *image) {
+static void marki_present(void *layer, void *image) {
     [(__bridge CALayer *)layer setContents:(__bridge id)image];
 }
 
 // Kotlin cannot call super on the accessibility methods declared in an NSObject category.
-static id kit_view_attribute(NSView *view, NSString *name) {
+static id marki_view_attribute(NSView *view, NSString *name) {
     SEL selector = @selector(accessibilityAttributeValue:);
     return ((id (*)(id, SEL, NSString *))[NSView instanceMethodForSelector:selector])(view, selector, name);
 }

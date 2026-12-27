@@ -4,13 +4,13 @@
 #include "gtkInput.h"
 #include <math.h>
 
-unsigned kit_gtk_schedule(unsigned milliseconds, void *data, int (*run)(void *), void (*dispose)(void *)) {
+unsigned marki_gtk_schedule(unsigned milliseconds, void *data, int (*run)(void *), void (*dispose)(void *)) {
     // g_main_context_invoke can run synchronously, even on the submitting worker.
     return g_timeout_add_full(G_PRIORITY_DEFAULT, milliseconds, run, data, dispose);
 }
 
-void kit_gtk_cancel(unsigned source) { g_source_remove(source); }
-int kit_gtk_iteration(void) { return g_main_context_iteration(NULL, FALSE); }
+void marki_gtk_cancel(unsigned source) { g_source_remove(source); }
+int marki_gtk_iteration(void) { return g_main_context_iteration(NULL, FALSE); }
 
 typedef struct {
     KitEvents events;
@@ -30,7 +30,7 @@ static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     cairo_save(cr);
     w->events.paint(w->events.owner, cr, gtk_widget_get_allocated_width(canvas),
                     gtk_widget_get_allocated_height(canvas), gtk_widget_get_scale_factor(canvas),
-                    kit_system_dark(gtk_widget_get_toplevel(canvas)));
+                    marki_system_dark(gtk_widget_get_toplevel(canvas)));
     cairo_restore(cr);
     return TRUE;
 }
@@ -41,31 +41,31 @@ static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
     GdkModifierType state = 0;
     gdk_event_get_coords(event, &x, &y);
     gdk_event_get_state(event, &state);
-    int flags = (state & GDK_CONTROL_MASK ? KIT_CTRL : 0) | (state & GDK_SHIFT_MASK ? KIT_SHIFT : 0);
+    int flags = (state & GDK_CONTROL_MASK ? MARKI_CTRL : 0) | (state & GDK_SHIFT_MASK ? MARKI_SHIFT : 0);
     int kind;
     switch (event->type) {
         case GDK_BUTTON_PRESS:
         case GDK_BUTTON_RELEASE: {
             guint button = event->button.button;
             if (button != 1 && button != 2) return FALSE;
-            if (button == 2) flags |= KIT_MIDDLE;
-            kind = event->type == GDK_BUTTON_PRESS ? KIT_PRESS : KIT_RELEASE;
-            if (kind == KIT_PRESS) {
+            if (button == 2) flags |= MARKI_MIDDLE;
+            kind = event->type == GDK_BUTTON_PRESS ? MARKI_PRESS : MARKI_RELEASE;
+            if (kind == MARKI_PRESS) {
                 // Surface may keep the editor until a button's matching release. If that
                 // press is cancelled, subsequent typing must still reach the editor.
                 if (!w->editor || !gtk_widget_is_focus(w->editor)) gtk_widget_grab_focus(canvas);
-                if (kit_gtk_double_click(&w->last, canvas, &event->button)) flags |= KIT_DOUBLE;
+                if (marki_gtk_double_click(&w->last, canvas, &event->button)) flags |= MARKI_DOUBLE;
             }
             break;
         }
-        case GDK_MOTION_NOTIFY: kind = KIT_MOVE; break;
-        case GDK_LEAVE_NOTIFY: kind = KIT_MOVE; break;
-        case GDK_GRAB_BROKEN: kind = KIT_CANCEL; break;
+        case GDK_MOTION_NOTIFY: kind = MARKI_MOVE; break;
+        case GDK_LEAVE_NOTIFY: kind = MARKI_MOVE; break;
+        case GDK_GRAB_BROKEN: kind = MARKI_CANCEL; break;
         case GDK_SCROLL: {
             gboolean steps = FALSE;
-            if (!kit_gtk_scroll(event, &dx, &dy, w->hosted ? NULL : &steps)) return FALSE;
-            if (steps) flags |= KIT_STEPS;
-            kind = KIT_WHEEL;
+            if (!marki_gtk_scroll(event, &dx, &dy, w->hosted ? NULL : &steps)) return FALSE;
+            if (steps) flags |= MARKI_STEPS;
+            kind = MARKI_WHEEL;
             break;
         }
         default: return FALSE;
@@ -88,16 +88,16 @@ static gboolean key_event(GtkWidget *widget, GdkEventKey *key, gpointer data) {
     if (!up && w->composing) return FALSE;
     int ctrl = key->state & GDK_CONTROL_MASK, alt = key->state & GDK_MOD1_MASK;
     if (!up && ctrl && alt) return FALSE;
-    int flags = (ctrl ? KIT_CTRL : 0) | (alt ? KIT_ALT : 0) | (key->state & GDK_SHIFT_MASK ? KIT_SHIFT : 0);
+    int flags = (ctrl ? MARKI_CTRL : 0) | (alt ? MARKI_ALT : 0) | (key->state & GDK_SHIFT_MASK ? MARKI_SHIFT : 0);
     char ascii[2];
-    const char *name = kit_gtk_key_name(key->keyval, ascii);
+    const char *name = marki_gtk_key_name(key->keyval, ascii);
     if (!name) return FALSE;
     if (up) {
-        w->events.key(w->events.owner, name, flags | KIT_KEY_UP);
+        w->events.key(w->events.owner, name, flags | MARKI_KEY_UP);
         return FALSE;
     }
     if (ctrl && (g_str_equal(name, "w") || g_str_equal(name, "q"))) {
-        if (w->events.allow(w->events.owner, g_str_equal(name, "q") ? KIT_QUIT : KIT_CLOSE)) gtk_widget_destroy(w->window);
+        if (w->events.allow(w->events.owner, g_str_equal(name, "q") ? MARKI_QUIT : MARKI_CLOSE)) gtk_widget_destroy(w->window);
         return TRUE;
     }
     return w->events.key(w->events.owner, name, flags);
@@ -106,7 +106,7 @@ static gboolean key_event(GtkWidget *widget, GdkEventKey *key, gpointer data) {
 static gboolean closing(GtkWidget *widget, GdkEvent *event, gpointer data) {
     (void)widget; (void)event;
     Kit *w = data;
-    return !w->events.allow(w->events.owner, KIT_CLOSE);
+    return !w->events.allow(w->events.owner, MARKI_CLOSE);
 }
 
 static void destroyed(GtkWidget *widget, gpointer data) {
@@ -126,7 +126,7 @@ static gboolean position(GtkOverlay *overlay, GtkWidget *child, GdkRectangle *bo
 
 static void create_view(Kit *w) {
     w->overlay = gtk_overlay_new();
-    w->canvas = kit_drawing_area(w);
+    w->canvas = marki_drawing_area(w);
     gtk_widget_set_can_focus(w->canvas, TRUE);
     gtk_widget_add_events(w->canvas, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
                           GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
@@ -137,7 +137,7 @@ static void create_view(Kit *w) {
     w->style = gtk_css_provider_new();
 }
 
-void *kit_gtk_create(void *owner, void (*draw)(void *, void *, double, double, double, int),
+void *marki_gtk_create(void *owner, void (*draw)(void *, void *, double, double, double, int),
                      KitPointer input, void (*change)(void *, int, const char *)) {
     Kit *w = g_new0(Kit, 1);
     w->events.owner = owner;
@@ -150,11 +150,11 @@ void *kit_gtk_create(void *owner, void (*draw)(void *, void *, double, double, d
     return w;
 }
 
-void *kit_gtk_widget(void *view) { return ((Kit *)view)->overlay; }
-int kit_composing(void *view) { return ((Kit *)view)->composing; }
-void kit_gtk_focus_canvas(void *view) { gtk_widget_grab_focus(((Kit *)view)->canvas); }
+void *marki_gtk_widget(void *view) { return ((Kit *)view)->overlay; }
+int marki_composing(void *view) { return ((Kit *)view)->composing; }
+void marki_gtk_focus_canvas(void *view) { gtk_widget_grab_focus(((Kit *)view)->canvas); }
 
-void *kit_create(const KitEvents *events, const char *id, const char *title, int width, int height, int min_w, int min_h) {
+void *marki_create(const KitEvents *events, const char *id, const char *title, int width, int height, int min_w, int min_h) {
     g_set_prgname(id);
     if (!gtk_init_check(NULL, NULL)) return NULL;
     Kit *w = g_new0(Kit, 1);
@@ -173,7 +173,7 @@ void *kit_create(const KitEvents *events, const char *id, const char *title, int
     return w;
 }
 
-void kit_run(void *window) {
+void marki_run(void *window) {
     Kit *w = window;
     w->running = 1;
     gtk_widget_show_all(w->window);
@@ -182,11 +182,11 @@ void kit_run(void *window) {
     w->running = 0;
 }
 
-void kit_destroy(void *window) {
+void marki_destroy(void *window) {
     Kit *w = window;
-    kit_access_bind(w, NULL, NULL);
+    marki_access_bind(w, NULL, NULL);
     if (w->hosted) {
-        if (w->editor) g_free(kit_end_edit(w));
+        if (w->editor) g_free(marki_end_edit(w));
         // The parent still owns its reference until the notebook removes the page.
         if (w->canvas) {
             ((KitDrawing *)w->canvas)->host = NULL;
@@ -199,11 +199,11 @@ void kit_destroy(void *window) {
     g_free(w);
 }
 
-void kit_invalidate(void *window) {
+void marki_invalidate(void *window) {
     Kit *w = window;
     if (w->canvas) gtk_widget_queue_draw(w->canvas);
 }
-void kit_close(void *window) {
+void marki_close(void *window) {
     Kit *w = window;
     if (w->window) gtk_window_close(GTK_WINDOW(w->window));
 }
@@ -253,7 +253,7 @@ static void detached(GtkWidget *editor, gpointer data) {
     w->composing = w->placed = w->deferred = w->ending = 0;
 }
 
-int kit_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
+int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password) {
     Kit *w = window;
     if (!w->canvas || (password && multiline)) return 0;
@@ -302,7 +302,7 @@ static void focus_editor(Kit *w) {
     else gtk_widget_grab_focus(w->editor);
 }
 
-void kit_place(void *view, double x, double y, double width, double height,
+void marki_place(void *view, double x, double y, double width, double height,
                int background, int foreground) {
     Kit *w = view;
     if (!w->editor) return;
@@ -335,7 +335,7 @@ void kit_place(void *view, double x, double y, double width, double height,
     }
 }
 
-void kit_gtk_show_editor(void *view, int visible) {
+void marki_gtk_show_editor(void *view, int visible) {
     Kit *w = view;
     if (!w->editor || !w->placed) return;
     // A modal cover hides the widget but an AT-SPI client may still hold its native reference.
@@ -347,7 +347,7 @@ void kit_gtk_show_editor(void *view, int visible) {
     else gtk_widget_grab_focus(w->canvas);
 }
 
-char *kit_end_edit(void *window) {
+char *marki_end_edit(void *window) {
     Kit *w = window;
     if (!w->editor || w->ending) return NULL;
     w->ending = 1;
@@ -362,17 +362,17 @@ char *kit_end_edit(void *window) {
     return result;
 }
 
-int kit_copy(void *window, const char *value) {
+int marki_copy(void *window, const char *value) {
     (void)window;
     GtkClipboard *board = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
     gtk_clipboard_set_text(board, value, -1);
     return TRUE;
 }
-char *kit_paste(void *window) {
+char *marki_paste(void *window) {
     (void)window;
     return gtk_clipboard_wait_for_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
 }
-char *kit_choose(void *window, const char *title, int directory) {
+char *marki_choose(void *window, const char *title, int directory) {
     Kit *w = window;
     GtkWidget *panel = gtk_file_chooser_dialog_new(title, GTK_WINDOW(w->window),
         directory ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
@@ -383,7 +383,7 @@ char *kit_choose(void *window, const char *title, int directory) {
     gtk_widget_destroy(panel);
     return path;
 }
-int kit_confirm(void *window, const char *message, const char *accept, const char *cancel) {
+int marki_confirm(void *window, const char *message, const char *accept, const char *cancel) {
     Kit *w = window;
     GtkWidget *panel = gtk_message_dialog_new(GTK_WINDOW(w->window), GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION,
                                               GTK_BUTTONS_NONE, "%s", message);
@@ -393,29 +393,29 @@ int kit_confirm(void *window, const char *message, const char *accept, const cha
     gtk_widget_destroy(panel);
     return ok;
 }
-void kit_dispose(char *value) { g_free(value); }
+void marki_dispose(char *value) { g_free(value); }
 
 static void color(cairo_t *cr, unsigned c) {
     cairo_set_source_rgba(cr, ((c >> 16) & 255) / 255., ((c >> 8) & 255) / 255., (c & 255) / 255., (c >> 24) / 255.);
 }
-void kit_save(void *cr) { cairo_save(cr); }
-void kit_restore(void *cr) { cairo_restore(cr); }
-void kit_translate(void *cr, double x, double y) { cairo_translate(cr, x, y); }
-void kit_clip(void *cr, double x, double y, double w, double h) {
+void marki_save(void *cr) { cairo_save(cr); }
+void marki_restore(void *cr) { cairo_restore(cr); }
+void marki_translate(void *cr, double x, double y) { cairo_translate(cr, x, y); }
+void marki_clip(void *cr, double x, double y, double w, double h) {
     cairo_rectangle(cr, x, y, w, h);
     cairo_clip(cr);
 }
-void kit_fill(void *cr, double x, double y, double w, double h, int argb) {
+void marki_fill(void *cr, double x, double y, double w, double h, int argb) {
     color(cr, argb);
     cairo_rectangle(cr, x, y, w, h);
     cairo_fill(cr);
 }
-void kit_circle(void *cr, double x, double y, double radius, int argb) {
+void marki_circle(void *cr, double x, double y, double radius, int argb) {
     color(cr, argb);
     cairo_arc(cr, x, y, radius, 0, 2 * G_PI);
     cairo_fill(cr);
 }
-void kit_curve(void *cr, double x, double y, double cx, double cy, double dx, double dy,
+void marki_curve(void *cr, double x, double y, double cx, double cy, double dx, double dy,
                double ex, double ey, double width, int argb) {
     color(cr, argb);
     cairo_set_line_width(cr, width);
@@ -435,14 +435,14 @@ static PangoLayout *text_line(void *cr, const char *words, double size, int stro
     pango_layout_set_text(line, words, -1);
     return line;
 }
-double kit_label_width(void *cr, const char *words, double size, int strong) {
+double marki_label_width(void *cr, const char *words, double size, int strong) {
     PangoLayout *line = text_line(cr, words, size, strong, 0);
     int width;
     pango_layout_get_pixel_size(line, &width, NULL);
     g_object_unref(line);
     return width;
 }
-void kit_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int strong, int center, int fixed) {
+void marki_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int strong, int center, int fixed) {
     PangoLayout *line = text_line(cr, words, size, strong, fixed);
     pango_layout_set_width(line, (int)(w * PANGO_SCALE));
     pango_layout_set_ellipsize(line, PANGO_ELLIPSIZE_END);

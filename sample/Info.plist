@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>org.example.kit.notes</string>
-    <key>CFBundleName</key><string>Kit Notes</string>
-    <key>CFBundleExecutable</key><string>KitSample</string>
+    <key>CFBundleIdentifier</key><string>io.github.hshevin.marki.notes</string>
+    <key>CFBundleName</key><string>MarkI Notes</string>
+    <key>CFBundleExecutable</key><string>MarkISample</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>

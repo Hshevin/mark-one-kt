@@ -40,35 +40,35 @@ static void range_value_init(AtkValueIface *iface);
 static void list_selection_init(AtkSelectionIface *iface);
 static void field_text_init(AtkTextIface *iface);
 static void field_editable_init(AtkEditableTextIface *iface);
-G_DEFINE_TYPE(KitDrawing, kit_drawing, GTK_TYPE_DRAWING_AREA)
-G_DEFINE_TYPE_WITH_CODE(KitRoot, kit_root, GTK_TYPE_WIDGET_ACCESSIBLE,
+G_DEFINE_TYPE(KitDrawing, marki_drawing, GTK_TYPE_DRAWING_AREA)
+G_DEFINE_TYPE_WITH_CODE(KitRoot, marki_root, GTK_TYPE_WIDGET_ACCESSIBLE,
     G_IMPLEMENT_INTERFACE(ATK_TYPE_COMPONENT, root_component_init))
-G_DEFINE_TYPE_WITH_CODE(KitNode, kit_node, ATK_TYPE_OBJECT,
+G_DEFINE_TYPE_WITH_CODE(KitNode, marki_node, ATK_TYPE_OBJECT,
     G_IMPLEMENT_INTERFACE(ATK_TYPE_COMPONENT, node_component_init)
     G_IMPLEMENT_INTERFACE(ATK_TYPE_ACTION, node_action_init))
 
 // AT-SPI reports interfaces by GType. A button must not claim to be an editable text or a range.
 typedef KitNode KitRange;
 typedef KitNodeClass KitRangeClass;
-G_DEFINE_TYPE_WITH_CODE(KitRange, kit_range, kit_node_get_type(),
+G_DEFINE_TYPE_WITH_CODE(KitRange, marki_range, marki_node_get_type(),
     G_IMPLEMENT_INTERFACE(ATK_TYPE_VALUE, range_value_init))
-static void kit_range_class_init(KitRangeClass *klass) { (void)klass; }
-static void kit_range_init(KitRange *range) { (void)range; }
+static void marki_range_class_init(KitRangeClass *klass) { (void)klass; }
+static void marki_range_init(KitRange *range) { (void)range; }
 
 typedef KitNode KitList;
 typedef KitNodeClass KitListClass;
-G_DEFINE_TYPE_WITH_CODE(KitList, kit_list, kit_node_get_type(),
+G_DEFINE_TYPE_WITH_CODE(KitList, marki_list, marki_node_get_type(),
     G_IMPLEMENT_INTERFACE(ATK_TYPE_SELECTION, list_selection_init))
-static void kit_list_class_init(KitListClass *klass) { (void)klass; }
-static void kit_list_init(KitList *list) { (void)list; }
+static void marki_list_class_init(KitListClass *klass) { (void)klass; }
+static void marki_list_init(KitList *list) { (void)list; }
 
 typedef KitNode KitField;
 typedef KitNodeClass KitFieldClass;
-G_DEFINE_TYPE_WITH_CODE(KitField, kit_field, kit_node_get_type(),
+G_DEFINE_TYPE_WITH_CODE(KitField, marki_field, marki_node_get_type(),
     G_IMPLEMENT_INTERFACE(ATK_TYPE_TEXT, field_text_init)
     G_IMPLEMENT_INTERFACE(ATK_TYPE_EDITABLE_TEXT, field_editable_init))
-static void kit_field_class_init(KitFieldClass *klass) { (void)klass; }
-static void kit_field_init(KitField *field) { (void)field; }
+static void marki_field_class_init(KitFieldClass *klass) { (void)klass; }
+static void marki_field_init(KitField *field) { (void)field; }
 
 static GtkWidget *root_widget(KitRoot *root) {
     return root ? gtk_accessible_get_widget(GTK_ACCESSIBLE(root)) : NULL;
@@ -94,11 +94,11 @@ static KitDrawing *active_area(KitNode *node) {
 
 static gboolean invoke(KitNode *node, int action, const char *value) {
     KitDrawing *area = active_area(node);
-    if (!area || !action || !KIT_CAN(&node->info, action)) return FALSE;
+    if (!area || !action || !MARKI_CAN(&node->info, action)) return FALSE;
     GtkWidget *widget = GTK_WIDGET(area);
     // A notebook tab may own keyboard focus when the reader first enters this panel.
     // Field focus belongs to the native editor. Any action may close the window synchronously.
-    gboolean focus_canvas = action == KIT_ACT_FOCUS && node->info.role != KIT_ROLE_FIELD && !gtk_widget_has_focus(widget);
+    gboolean focus_canvas = action == MARKI_ACT_FOCUS && node->info.role != MARKI_ROLE_FIELD && !gtk_widget_has_focus(widget);
     if (focus_canvas) g_object_ref(widget);
     gboolean accepted = area->action(area->owner, node->info.serial, action, value);
     if (focus_canvas) {
@@ -113,7 +113,7 @@ static GPtrArray *root_children(KitRoot *root) {
     if (!area || !area->action) return NULL;
     if (!area->root) {
         area->root = g_object_ref(root);
-        area->action(area->owner, 0, KIT_ACT_ENABLE, NULL);
+        area->action(area->owner, 0, MARKI_ACT_ENABLE, NULL);
     }
     return root->children;
 }
@@ -151,19 +151,19 @@ static gint node_index(AtkObject *object) { return ((KitNode *)object)->index; }
 static AtkRole node_role(AtkObject *object) {
     KitAccessNode *info = &((KitNode *)object)->info;
     switch (info->role) {
-        case KIT_ROLE_BUTTON: return ATK_ROLE_PUSH_BUTTON;
-        case KIT_ROLE_ITEM: return ATK_ROLE_LIST_ITEM;
-        case KIT_ROLE_DRAG_HANDLE: return ATK_ROLE_SPLIT_PANE;
-        case KIT_ROLE_TEXT: return ATK_ROLE_STATIC;
-        case KIT_ROLE_FIELD: return info->password ? ATK_ROLE_PASSWORD_TEXT :
+        case MARKI_ROLE_BUTTON: return ATK_ROLE_PUSH_BUTTON;
+        case MARKI_ROLE_ITEM: return ATK_ROLE_LIST_ITEM;
+        case MARKI_ROLE_DRAG_HANDLE: return ATK_ROLE_SPLIT_PANE;
+        case MARKI_ROLE_TEXT: return ATK_ROLE_STATIC;
+        case MARKI_ROLE_FIELD: return info->password ? ATK_ROLE_PASSWORD_TEXT :
                                      info->multiline ? ATK_ROLE_TEXT : ATK_ROLE_ENTRY;
-        case KIT_ROLE_MENU: return ATK_ROLE_MENU;
-        case KIT_ROLE_MENU_ITEM: return ATK_ROLE_MENU_ITEM;
-        case KIT_ROLE_LIST: return ATK_ROLE_LIST;
-        case KIT_ROLE_SCROLL_BAR: return ATK_ROLE_SCROLL_BAR;
-        case KIT_ROLE_GROUP: return ATK_ROLE_GROUPING;
-        case KIT_ROLE_STATUS: return ATK_ROLE_STATUSBAR;
-        case KIT_ROLE_CHECK_BOX: return ATK_ROLE_CHECK_BOX;
+        case MARKI_ROLE_MENU: return ATK_ROLE_MENU;
+        case MARKI_ROLE_MENU_ITEM: return ATK_ROLE_MENU_ITEM;
+        case MARKI_ROLE_LIST: return ATK_ROLE_LIST;
+        case MARKI_ROLE_SCROLL_BAR: return ATK_ROLE_SCROLL_BAR;
+        case MARKI_ROLE_GROUP: return ATK_ROLE_GROUPING;
+        case MARKI_ROLE_STATUS: return ATK_ROLE_STATUSBAR;
+        case MARKI_ROLE_CHECK_BOX: return ATK_ROLE_CHECK_BOX;
         default: return ATK_ROLE_UNKNOWN;
     }
 }
@@ -187,22 +187,22 @@ static AtkStateSet *node_states(AtkObject *object) {
         atk_state_set_add_state(states, ATK_STATE_ENABLED);
         atk_state_set_add_state(states, ATK_STATE_SENSITIVE);
     }
-    if (KIT_CAN(info, KIT_ACT_FOCUS)) atk_state_set_add_state(states, ATK_STATE_FOCUSABLE);
+    if (MARKI_CAN(info, MARKI_ACT_FOCUS)) atk_state_set_add_state(states, ATK_STATE_FOCUSABLE);
     if (has_focus(node)) atk_state_set_add_state(states, ATK_STATE_FOCUSED);
-    if (info->role == KIT_ROLE_CHECK_BOX) {
+    if (info->role == MARKI_ROLE_CHECK_BOX) {
         atk_state_set_add_state(states, ATK_STATE_CHECKABLE);
         if (info->selected) atk_state_set_add_state(states, ATK_STATE_CHECKED);
     } else {
-        if (info->role == KIT_ROLE_ITEM || info->role == KIT_ROLE_MENU_ITEM || info->selected)
+        if (info->role == MARKI_ROLE_ITEM || info->role == MARKI_ROLE_MENU_ITEM || info->selected)
             atk_state_set_add_state(states, ATK_STATE_SELECTABLE);
         if (info->selected) atk_state_set_add_state(states, ATK_STATE_SELECTED);
     }
-    if (info->role == KIT_ROLE_FIELD) {
+    if (info->role == MARKI_ROLE_FIELD) {
         atk_state_set_add_state(states, info->multiline ? ATK_STATE_MULTI_LINE : ATK_STATE_SINGLE_LINE);
         if (info->read_only) atk_state_set_add_state(states, ATK_STATE_READ_ONLY);
         else if (info->enabled) atk_state_set_add_state(states, ATK_STATE_EDITABLE);
     }
-    if (info->role == KIT_ROLE_SCROLL_BAR)
+    if (info->role == MARKI_ROLE_SCROLL_BAR)
         atk_state_set_add_state(states, info->h > info->w ? ATK_STATE_VERTICAL : ATK_STATE_HORIZONTAL);
     return states;
 }
@@ -279,12 +279,12 @@ static AtkObject *node_at_point(AtkComponent *component, gint x, gint y, AtkCoor
 }
 
 static gboolean node_focus(AtkComponent *component) {
-    return invoke((KitNode *)component, KIT_ACT_FOCUS, NULL);
+    return invoke((KitNode *)component, MARKI_ACT_FOCUS, NULL);
 }
 
 static gboolean node_scroll_to(AtkComponent *component, AtkScrollType type) {
     (void)type;
-    return invoke((KitNode *)component, KIT_ACT_REVEAL, NULL);
+    return invoke((KitNode *)component, MARKI_ACT_REVEAL, NULL);
 }
 
 static void root_component_init(AtkComponentIface *iface) { iface->ref_accessible_at_point = root_at; }
@@ -298,8 +298,8 @@ static void node_component_init(AtkComponentIface *iface) {
 
 // ATK actions have no arguments. SetText and SetValue are separate interfaces.
 static const char *action_names[] = {
-    [KIT_ACT_PRESS] = "click", [KIT_ACT_FOCUS] = "focus", [KIT_ACT_INCREMENT] = "increment",
-    [KIT_ACT_DECREMENT] = "decrement", [KIT_ACT_REVEAL] = "show", [KIT_ACT_DISMISS] = "dismiss"
+    [MARKI_ACT_PRESS] = "click", [MARKI_ACT_FOCUS] = "focus", [MARKI_ACT_INCREMENT] = "increment",
+    [MARKI_ACT_DECREMENT] = "decrement", [MARKI_ACT_REVEAL] = "show", [MARKI_ACT_DISMISS] = "dismiss"
 };
 
 static int action_at(AtkAction *action, int index, const char **name) {
@@ -307,7 +307,7 @@ static int action_at(AtkAction *action, int index, const char **name) {
     int count = 0;
     if (!node->root) return 0;
     for (guint i = 1; i < G_N_ELEMENTS(action_names); ++i) {
-        if (!action_names[i] || !KIT_CAN(&node->info, i)) continue;
+        if (!action_names[i] || !MARKI_CAN(&node->info, i)) continue;
         if (count++ == index) {
             if (name) *name = action_names[i];
             return i;
@@ -338,10 +338,10 @@ static gboolean selected(AtkSelection *selection, gint i) {
 }
 static gboolean select_child(AtkSelection *selection, gint i) {
     KitNode *child = node_at(((KitNode *)selection)->children, i);
-    if (!child || child->info.role != KIT_ROLE_ITEM) return FALSE;
+    if (!child || child->info.role != MARKI_ROLE_ITEM) return FALSE;
     // Selection is idempotent. Activating the same row can finish its open editor.
     if (child->info.selected) return active_area(child) != NULL;
-    return invoke(child, KIT_ACT_PRESS, NULL);
+    return invoke(child, MARKI_ACT_PRESS, NULL);
 }
 static gint selection_count(AtkSelection *selection) {
     int count = 0;
@@ -372,7 +372,7 @@ static double range_step(AtkValue *obj) { return ((KitNode *)obj)->info.step; }
 static void range_increment(AtkValue *obj, GValue *value) { range_number(value, range_step(obj)); }
 static gboolean range_change(AtkValue *obj, double number) {
     char buffer[G_ASCII_DTOSTR_BUF_SIZE];
-    return isfinite(number) && invoke((KitNode *)obj, KIT_ACT_SET_VALUE,
+    return isfinite(number) && invoke((KitNode *)obj, MARKI_ACT_SET_VALUE,
                                       g_ascii_dtostr(buffer, sizeof(buffer), number));
 }
 static gboolean range_set_current(AtkValue *obj, const GValue *value) {
@@ -444,7 +444,7 @@ static gchar *field_unit(AtkText *text, gint offset, AtkTextGranularity unit, gi
 }
 static void field_set(AtkEditableText *text, const char *value) {
     KitNode *node = (KitNode *)text;
-    if (!node->info.read_only && value) invoke(node, KIT_ACT_SET_TEXT, value);
+    if (!node->info.read_only && value) invoke(node, MARKI_ACT_SET_TEXT, value);
 }
 static void field_text_init(AtkTextIface *iface) {
     iface->get_text = field_read;
@@ -458,10 +458,10 @@ static void node_destroy(GObject *object) {
     KitNode *node = (KitNode *)object;
     g_clear_pointer(&node->children, g_ptr_array_unref);
     g_free((char *)node->info.value);
-    G_OBJECT_CLASS(kit_node_parent_class)->finalize(object);
+    G_OBJECT_CLASS(marki_node_parent_class)->finalize(object);
 }
 
-static void kit_node_class_init(KitNodeClass *klass) {
+static void marki_node_class_init(KitNodeClass *klass) {
     G_OBJECT_CLASS(klass)->finalize = node_destroy;
     klass->get_role = node_role;
     klass->ref_state_set = node_states;
@@ -472,21 +472,21 @@ static void kit_node_class_init(KitNodeClass *klass) {
     klass->get_attributes = node_attributes;
 }
 
-static void kit_node_init(KitNode *node) { node->index = node->previous_index = -1; }
+static void marki_node_init(KitNode *node) { node->index = node->previous_index = -1; }
 
 static void root_destroy(GObject *object) {
     KitRoot *root = (KitRoot *)object;
     g_clear_pointer(&root->nodes, g_ptr_array_unref);
     g_clear_pointer(&root->children, g_ptr_array_unref);
-    G_OBJECT_CLASS(kit_root_parent_class)->finalize(object);
+    G_OBJECT_CLASS(marki_root_parent_class)->finalize(object);
 }
 
-static void kit_root_class_init(KitRootClass *klass) {
+static void marki_root_class_init(KitRootClass *klass) {
     G_OBJECT_CLASS(klass)->finalize = root_destroy;
     ATK_OBJECT_CLASS(klass)->get_n_children = root_count;
     ATK_OBJECT_CLASS(klass)->ref_child = root_child;
 }
-static void kit_root_init(KitRoot *root) {
+static void marki_root_init(KitRoot *root) {
     root->children = g_ptr_array_new();
     root->nodes = g_ptr_array_new_with_free_func(g_object_unref);
 }
@@ -521,7 +521,7 @@ static void node_update(KitNode *node, const KitAccessNode *next, long long focu
     info->value = next->password ? NULL : g_strdup(next->value);
     info->focused = next->serial == focus;
     const char *description = next->hint;
-    if ((!description || !*description) && next->role != KIT_ROLE_FIELD) description = info->value;
+    if ((!description || !*description) && next->role != MARKI_ROLE_FIELD) description = info->value;
     if (!description) description = "";
     if (g_strcmp0(atk_object_get_name(object), next->name))
         atk_object_set_name(object, next->name ? next->name : "");
@@ -533,20 +533,20 @@ static void node_update(KitNode *node, const KitAccessNode *next, long long focu
             atk_object_notify_state_change(object, ATK_STATE_SENSITIVE, info->enabled);
         }
         if (old.selected != info->selected) {
-            AtkStateType state = info->role == KIT_ROLE_CHECK_BOX ? ATK_STATE_CHECKED : ATK_STATE_SELECTED;
+            AtkStateType state = info->role == MARKI_ROLE_CHECK_BOX ? ATK_STATE_CHECKED : ATK_STATE_SELECTED;
             atk_object_notify_state_change(object, state, info->selected);
             if (ATK_IS_SELECTION(node->parent)) g_signal_emit_by_name(node->parent, "selection-changed");
         }
         if (old.offscreen != info->offscreen && mapped(node->root))
             atk_object_notify_state_change(object, ATK_STATE_SHOWING, !info->offscreen);
-        if (KIT_CAN(&old, KIT_ACT_FOCUS) != KIT_CAN(info, KIT_ACT_FOCUS))
-            atk_object_notify_state_change(object, ATK_STATE_FOCUSABLE, KIT_CAN(info, KIT_ACT_FOCUS));
+        if (MARKI_CAN(&old, MARKI_ACT_FOCUS) != MARKI_CAN(info, MARKI_ACT_FOCUS))
+            atk_object_notify_state_change(object, ATK_STATE_FOCUSABLE, MARKI_CAN(info, MARKI_ACT_FOCUS));
         if (old.x != info->x || old.y != info->y || old.w != info->w || old.h != info->h) {
             AtkRectangle box;
             node_extents(ATK_COMPONENT(node), &box.x, &box.y, &box.width, &box.height, ATK_XY_SCREEN);
             g_signal_emit_by_name(node, "bounds-changed", &box);
         }
-        if (info->role == KIT_ROLE_FIELD) {
+        if (info->role == MARKI_ROLE_FIELD) {
             if (old.read_only != info->read_only) {
                 atk_object_notify_state_change(object, ATK_STATE_READ_ONLY, info->read_only);
                 atk_object_notify_state_change(object, ATK_STATE_EDITABLE, !info->read_only);
@@ -569,10 +569,10 @@ static void node_update(KitNode *node, const KitAccessNode *next, long long focu
 
 static GType node_type(int role) {
     switch (role) {
-        case KIT_ROLE_SCROLL_BAR: return kit_range_get_type();
-        case KIT_ROLE_LIST: return kit_list_get_type();
-        case KIT_ROLE_FIELD: return kit_field_get_type();
-        default: return kit_node_get_type();
+        case MARKI_ROLE_SCROLL_BAR: return marki_range_get_type();
+        case MARKI_ROLE_LIST: return marki_list_get_type();
+        case MARKI_ROLE_FIELD: return marki_field_get_type();
+        default: return marki_node_get_type();
     }
 }
 
@@ -645,7 +645,7 @@ static void publish(KitRoot *root, const KitAccessNode *nodes, int count, long l
     g_ptr_array_unref(old);
 }
 
-void kit_gtk_area_bind(void *drawing, void *owner, KitAccessAction callback) {
+void marki_gtk_area_bind(void *drawing, void *owner, KitAccessAction callback) {
     KitDrawing *area = drawing;
     if (!area) return;
     area->action = NULL;
@@ -657,7 +657,7 @@ void kit_gtk_area_bind(void *drawing, void *owner, KitAccessAction callback) {
     area->action = callback;
 }
 
-void kit_gtk_area_update(void *drawing, const KitAccessNode *nodes, int count, long long focus) {
+void marki_gtk_area_update(void *drawing, const KitAccessNode *nodes, int count, long long focus) {
     KitDrawing *area = drawing;
     if (!area || !area->action) return;
     // F6 can enable the same semantic tree before a screen reader makes its first query.
@@ -665,17 +665,17 @@ void kit_gtk_area_update(void *drawing, const KitAccessNode *nodes, int count, l
     publish(area->root, nodes, count, focus);
 }
 
-void kit_access_bind(void *window, void *owner, KitAccessAction callback) {
-    kit_gtk_area_bind(((Kit *)window)->canvas, owner, callback);
+void marki_access_bind(void *window, void *owner, KitAccessAction callback) {
+    marki_gtk_area_bind(((Kit *)window)->canvas, owner, callback);
 }
-void kit_access_update(void *window, const KitAccessNode *nodes, int count, long long focus) {
-    kit_gtk_area_update(((Kit *)window)->canvas, nodes, count, focus);
+void marki_access_update(void *window, const KitAccessNode *nodes, int count, long long focus) {
+    marki_gtk_area_update(((Kit *)window)->canvas, nodes, count, focus);
 }
 
 static void drawing_destroy(GtkWidget *widget, gpointer data) {
     (void)data;
     KitDrawing *area = (KitDrawing *)widget;
-    kit_gtk_area_bind(area, NULL, NULL);
+    marki_gtk_area_bind(area, NULL, NULL);
     if (area->host) area->host->canvas = NULL;
     area->host = NULL;
 }
@@ -698,24 +698,24 @@ static void drawing_focus(GtkWidget *widget, GParamSpec *property, gpointer data
     if (root) sync_focus(root);
 }
 
-static void kit_drawing_class_init(KitDrawingClass *klass) {
-    gtk_widget_class_set_accessible_type(GTK_WIDGET_CLASS(klass), kit_root_get_type());
+static void marki_drawing_class_init(KitDrawingClass *klass) {
+    gtk_widget_class_set_accessible_type(GTK_WIDGET_CLASS(klass), marki_root_get_type());
     gtk_widget_class_set_accessible_role(GTK_WIDGET_CLASS(klass), ATK_ROLE_PANEL);
 }
-static void kit_drawing_init(KitDrawing *area) {
+static void marki_drawing_init(KitDrawing *area) {
     g_signal_connect(area, "destroy", G_CALLBACK(drawing_destroy), NULL);
     g_signal_connect(area, "notify::has-focus", G_CALLBACK(drawing_focus), NULL);
     g_signal_connect(area, "map", G_CALLBACK(drawing_state), NULL);
     g_signal_connect(area, "unmap", G_CALLBACK(drawing_state), NULL);
 }
-static GtkWidget *kit_drawing_area(Kit *host) {
-    KitDrawing *area = g_object_new(kit_drawing_get_type(), NULL);
+static GtkWidget *marki_drawing_area(Kit *host) {
+    KitDrawing *area = g_object_new(marki_drawing_get_type(), NULL);
     area->host = host;
     return GTK_WIDGET(area);
 }
 
-void *kit_gtk_area_create(void) { return g_object_ref_sink(kit_drawing_area(NULL)); }
-void kit_gtk_area_release(void *drawing) {
-    kit_gtk_area_bind(drawing, NULL, NULL);
+void *marki_gtk_area_create(void) { return g_object_ref_sink(marki_drawing_area(NULL)); }
+void marki_gtk_area_release(void *drawing) {
+    marki_gtk_area_bind(drawing, NULL, NULL);
     g_object_unref(drawing);
 }

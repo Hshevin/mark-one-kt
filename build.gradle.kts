@@ -1,10 +1,13 @@
-plugins { kotlin("multiplatform") }
+plugins {
+    kotlin("multiplatform")
+    `maven-publish`
+}
+
+group = "io.github.hshevin"
+version = "0.1.0-SNAPSHOT"
 
 val bindings = file("src/nativeInterop/cinterop")
 val linuxRoot = providers.gradleProperty("linuxSysroot").map { file(it).absolutePath }.orElse("").get()
-val sharedRoot = file("../../shared/src/commonMain/kotlin")
-val primitives = listOf("com/rheniumnote/core/geometry/Pt.kt", "com/rheniumnote/core/geometry/Rect.kt",
-    "com/rheniumnote/core/model/Rgba.kt")
 
 fun gtkIncludes(): List<String> {
     if (linuxRoot.isNotEmpty()) {
@@ -44,10 +47,6 @@ kotlin {
         }
     }
     sourceSets {
-        commonMain {
-            kotlin.srcDir(sharedRoot)
-            kotlin.include("com/rheniumnote/kit/**", *primitives.toTypedArray())
-        }
         commonTest.dependencies { implementation(kotlin("test")) }
     }
 }
@@ -67,27 +66,28 @@ for (consumer in listOfNotNull(project, findProject(":sample"))) {
 }
 
 val commonSources = kotlin.sourceSets["commonMain"].kotlin
-val checkKitBoundary by tasks.registering {
+val checkMarkIBoundary by tasks.registering {
     group = "verification"
-    description = "Check the kit and standalone sample for dependencies on application code."
+    description = "Check MarkI and standalone sample for dependencies on application code."
     val sources = files(commonSources, fileTree("src") { include("*Main/kotlin/**/*.kt") },
         fileTree("sample/src") { include("*Main/kotlin/**/*.kt") })
     inputs.files(sources)
     doLast {
-        val shared = commonSources.files.filter { it.startsWith(sharedRoot) }.map { it.relativeTo(sharedRoot).invariantSeparatorsPath }
-        check(shared.toSet() == primitives.toSet()) { "Unexpected shared files compiled into kit: $shared" }
-        val types = primitives.map { it.removeSuffix(".kt").replace('/', '.') }
-        val prefixes = listOf("kotlin.", "kotlinx.cinterop.", "platform.", "com.rheniumnote.kit.")
+        val root = file("src/commonMain").canonicalFile.toPath()
+        check(commonSources.files.all { it.canonicalFile.toPath().startsWith(root) }) {
+            "MarkI must own its common sources"
+        }
+        val prefixes = listOf("kotlin.", "kotlinx.cinterop.", "platform.", "io.github.hshevin.marki.")
         for (source in sources.files) {
             val imports = source.readLines().map { it.trim() }.filter { it.startsWith("import ") }
             for (line in imports) {
                 val name = line.removePrefix("import ").substringBefore(' ')
-                check(name in types || prefixes.any { name.startsWith(it) }) {
+                check(prefixes.any { name.startsWith(it) }) {
                     "Unexpected import in ${source.name}: $name"
                 }
             }
         }
     }
 }
-tasks.named("check") { dependsOn(checkKitBoundary) }
-tasks.matching { it.name.startsWith("compileKotlin") }.configureEach { dependsOn(checkKitBoundary) }
+tasks.named("check") { dependsOn(checkMarkIBoundary) }
+tasks.matching { it.name.startsWith("compileKotlin") }.configureEach { dependsOn(checkMarkIBoundary) }

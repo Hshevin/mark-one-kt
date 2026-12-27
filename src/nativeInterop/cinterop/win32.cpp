@@ -50,7 +50,7 @@ static char *utf8(const wchar_t *text) {
     *dest = 0;
     return out;
 }
-void kit_dispose(char *value) { free(value); }
+void marki_dispose(char *value) { free(value); }
 
 struct Saved {
     D2D1_MATRIX_3X2_F transform;
@@ -90,7 +90,7 @@ static ID2D1SolidColorBrush *ink(Kit *k, unsigned argb) {
     k->brush->SetColor(D2D1::ColorF(argb & 0xffffff, (argb >> 24) / 255.f));
     return k->brush;
 }
-void kit_save(void *canvas) {
+void marki_save(void *canvas) {
     Kit *k = (Kit *)canvas;
     Saved *item = (Saved *)malloc(sizeof(Saved));
     if (!item) abort();
@@ -99,7 +99,7 @@ void kit_save(void *canvas) {
     item->previous = k->top;
     k->top = item;
 }
-void kit_restore(void *canvas) {
+void marki_restore(void *canvas) {
     Kit *k = (Kit *)canvas;
     Saved *item = k->top;
     if (!item) return;
@@ -111,7 +111,7 @@ void kit_restore(void *canvas) {
     k->top = item->previous;
     free(item);
 }
-void kit_translate(void *canvas, double x, double y) {
+void marki_translate(void *canvas, double x, double y) {
     Kit *k = (Kit *)canvas;
     D2D1_MATRIX_3X2_F matrix;
     k->target->GetTransform(&matrix);
@@ -119,20 +119,20 @@ void kit_translate(void *canvas, double x, double y) {
     matrix._32 += (float)y;
     k->target->SetTransform(matrix);
 }
-void kit_clip(void *canvas, double x, double y, double w, double h) {
+void marki_clip(void *canvas, double x, double y, double w, double h) {
     Kit *k = (Kit *)canvas;
     k->target->PushAxisAlignedClip(rect(x, y, w, h), D2D1_ANTIALIAS_MODE_ALIASED);
     ++k->clips;
 }
-void kit_fill(void *canvas, double x, double y, double w, double h, int color) {
+void marki_fill(void *canvas, double x, double y, double w, double h, int color) {
     Kit *k = (Kit *)canvas;
     k->target->FillRectangle(rect(x, y, w, h), ink(k, color));
 }
-void kit_circle(void *canvas, double x, double y, double radius, int color) {
+void marki_circle(void *canvas, double x, double y, double radius, int color) {
     Kit *k = (Kit *)canvas;
     k->target->FillEllipse(D2D1::Ellipse(D2D1::Point2F((float)x,(float)y), (float)radius, (float)radius), ink(k, color));
 }
-void kit_curve(void *canvas, double x, double y, double cx, double cy, double dx, double dy,
+void marki_curve(void *canvas, double x, double y, double cx, double cy, double dx, double dy,
                double ex, double ey, double width, int color) {
     Kit *k = (Kit *)canvas;
     auto a = D2D1::Point2F((float)x, (float)y);
@@ -153,7 +153,7 @@ void kit_curve(void *canvas, double x, double y, double cx, double cy, double dx
     release(sink);
     release(path);
 }
-double kit_label_width(void *canvas, const char *words, double size, int strong) {
+double marki_label_width(void *canvas, const char *words, double size, int strong) {
     Kit *k = (Kit *)canvas;
     IDWriteTextFormat *format = nullptr;
     IDWriteTextLayout *layout = nullptr;
@@ -168,7 +168,7 @@ double kit_label_width(void *canvas, const char *words, double size, int strong)
     release(format);
     return metrics.widthIncludingTrailingWhitespace;
 }
-void kit_text(void *canvas, double x, double y, double w, double h, const char *words,
+void marki_text(void *canvas, double x, double y, double w, double h, const char *words,
               double size, int color, int strong, int center, int fixed) {
     Kit *k = (Kit *)canvas;
     IDWriteTextFormat *format = nullptr;
@@ -196,7 +196,7 @@ static void discardTarget(Kit *k) {
 static void failedDraw(Kit *k) {
     discardTarget(k);
     // Recreate a lost surface on the next paint without spinning on a persistent failure.
-    if (!k->retry) kit_invalidate(k);
+    if (!k->retry) marki_invalidate(k);
     k->retry = true;
 }
 
@@ -218,7 +218,7 @@ static void draw(Kit *k) {
     k->target->BeginDraw();
     k->target->SetTransform(D2D1::Matrix3x2F::Identity());
     k->events.paint(k->events.owner, k, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
-    while (k->top) kit_restore(k);
+    while (k->top) marki_restore(k);
     if (FAILED(k->target->EndDraw())) return failedDraw(k);
     k->retry = false;
 }
@@ -250,12 +250,12 @@ static const wchar_t editKey[] = L"Kit.WinEdit";
 static Edit *editor(void *handle) {
     return handle ? (Edit *)GetPropW((HWND)handle, editKey) : nullptr;
 }
-int kit_win_composing(void *handle) {
+int marki_win_composing(void *handle) {
     Edit *edit = editor(handle);
     return edit && edit->composing;
 }
-int kit_composing(void *window) { return kit_win_composing(((Kit *)window)->editor); }
-void kit_win_changed(void *handle) {
+int marki_composing(void *window) { return marki_win_composing(((Kit *)window)->editor); }
+void marki_win_changed(void *handle) {
     Edit *edit = editor(handle);
     if (!edit || !edit->change || edit->composing || edit->readOnly) return;
     char *text = contents((HWND)handle);
@@ -292,7 +292,7 @@ static void labelEditor(HWND window, Edit *edit) {
 static LRESULT CALLBACK editMessage(HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
     Edit *edit = (Edit *)ref;
     if (!edit) return DefSubclassProc(window, message, wp, lp);
-    if (message == WM_GETOBJECT && edit->label && kit_win_access_request(lp)) {
+    if (message == WM_GETOBJECT && edit->label && marki_win_access_request(lp)) {
         labelEditor(window, edit);
         if (editor(window) != edit) return 0;
     }
@@ -312,7 +312,7 @@ static LRESULT CALLBACK editMessage(HWND window, UINT message, WPARAM wp, LPARAM
         free(edit);
     } else if (message == WM_IME_ENDCOMPOSITION && editor(window) == edit) {
         edit->composing = false;
-        kit_win_changed(window);
+        marki_win_changed(window);
     }
     return result;
 }
@@ -337,11 +337,11 @@ static Edit *observeEditor(HWND window, const char *label) {
     return edit;
 }
 
-int kit_win_observe_editor(void *handle, const char *label) {
+int marki_win_observe_editor(void *handle, const char *label) {
     return observeEditor((HWND)handle, label) != nullptr;
 }
 
-void *kit_win_edit(void *parent, void *owner, KitWinChange change, int token, const char *label,
+void *marki_win_edit(void *parent, void *owner, KitWinChange change, int token, const char *label,
                    const char *value, int multiline, int select_all, int read_only, int password) {
     if (multiline && password) return nullptr; // Win32 ignores ES_PASSWORD on multiline edits.
     Wide text(value, true);
@@ -365,7 +365,7 @@ void *kit_win_edit(void *parent, void *owner, KitWinChange change, int token, co
 }
 
 static COLORREF rgb(int argb) { return RGB(argb >> 16, argb >> 8, argb); }
-void kit_win_place(void *handle, double x, double y, double w, double h, double scale, int background, int foreground) {
+void marki_win_place(void *handle, double x, double y, double w, double h, double scale, int background, int foreground) {
     HWND window = (HWND)handle;
     Edit *edit = editor(window);
     if (!edit) return;
@@ -382,7 +382,7 @@ void kit_win_place(void *handle, double x, double y, double w, double h, double 
     MoveWindow(window, (int)round(x*scale), (int)round(y*scale), (int)round(w*scale), (int)round(h*scale), TRUE);
     InvalidateRect(window, nullptr, TRUE);
 }
-void kit_win_show(void *handle, int visible) {
+void marki_win_show(void *handle, int visible) {
     HWND window = (HWND)handle;
     if (visible) {
         ShowWindow(window, SW_SHOWNA);
@@ -396,7 +396,7 @@ void kit_win_show(void *handle, int visible) {
         ShowWindow(window, SW_HIDE);
     }
 }
-void *kit_win_color(void *handle, void *context) {
+void *marki_win_color(void *handle, void *context) {
     Edit *edit = editor(handle);
     if (!edit) return nullptr;
     HDC dc = (HDC)context;
@@ -405,7 +405,7 @@ void *kit_win_color(void *handle, void *context) {
     SetDCBrushColor(dc, edit->background);
     return GetStockObject(DC_BRUSH);
 }
-char *kit_win_end_edit(void *handle) {
+char *marki_win_end_edit(void *handle) {
     HWND window = (HWND)handle;
     Edit *edit = editor(window);
     if (!edit) return nullptr;
@@ -425,27 +425,27 @@ char *kit_win_end_edit(void *handle) {
     return value;
 }
 
-int kit_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
+int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password) {
     Kit *k = (Kit *)window;
-    k->editor = (HWND)kit_win_edit(k->window, k->events.owner, k->events.change, token, label, value,
+    k->editor = (HWND)marki_win_edit(k->window, k->events.owner, k->events.change, token, label, value,
                                    multiline, select_all, read_only, password);
     return k->editor != nullptr;
 }
-void kit_place(void *window, double x, double y, double w, double h, int background, int foreground) {
+void marki_place(void *window, double x, double y, double w, double h, int background, int foreground) {
     Kit *k = (Kit *)window;
     if (!k->editor) return;
-    kit_win_place(k->editor, x, y, w, h, k->scale, background, foreground);
-    if (!(GetWindowLongW(k->editor, GWL_STYLE) & WS_VISIBLE)) kit_win_show(k->editor, 1);
+    marki_win_place(k->editor, x, y, w, h, k->scale, background, foreground);
+    if (!(GetWindowLongW(k->editor, GWL_STYLE) & WS_VISIBLE)) marki_win_show(k->editor, 1);
 }
-char *kit_end_edit(void *window) {
+char *marki_end_edit(void *window) {
     Kit *k = (Kit *)window;
     HWND handle = k->editor;
     k->editor = nullptr;
-    return kit_win_end_edit(handle);
+    return marki_win_end_edit(handle);
 }
 
-const char *kit_win_key(int vk) {
+const char *marki_win_key(int vk) {
     static const char digits[][2] = {"0","1","2","3","4","5","6","7","8","9"};
     static const char letters[][2] = {"a","b","c","d","e","f","g","h","i","j","k","l","m",
                                       "n","o","p","q","r","s","t","u","v","w","x","y","z"};
@@ -488,26 +488,26 @@ static void releasePointer(Kit *k) {
 
 static void cancelPointer(Kit *k) {
     releasePointer(k);
-    k->events.pointer(k->events.owner, KIT_CANCEL, 0, 0, 0, 0, 0);
+    k->events.pointer(k->events.owner, MARKI_CANCEL, 0, 0, 0, 0, 0);
 }
 
 static bool key(Kit *k, HWND receiver, int vk, bool up) {
     bool ctrl = GetKeyState(VK_CONTROL) < 0;
     bool alt = GetKeyState(VK_MENU) < 0;
-    if (!up && (kit_win_composing(k->editor) || (ctrl && alt))) return false;
+    if (!up && (marki_win_composing(k->editor) || (ctrl && alt))) return false;
     bool shift = GetKeyState(VK_SHIFT) < 0;
     if (!up && ctrl && (vk == 'W' || vk == 'Q')) {
-        PostMessageW(k->window, WM_CLOSE, vk == 'Q' ? KIT_QUIT : KIT_CLOSE, 0);
+        PostMessageW(k->window, WM_CLOSE, vk == 'Q' ? MARKI_QUIT : MARKI_CLOSE, 0);
         return true;
     }
     if (!up && receiver == k->editor && ctrl && vk == 'A') {
         SendMessageW(receiver, EM_SETSEL, 0, -1);
         return true;
     }
-    const char *name = kit_win_key(vk);
+    const char *name = marki_win_key(vk);
     if (!name) return false;
-    int flags = (ctrl ? KIT_CTRL : 0) | (shift ? KIT_SHIFT : 0) | (alt ? KIT_ALT : 0);
-    bool handled = k->events.key(k->events.owner, name, up ? flags | KIT_KEY_UP : flags);
+    int flags = (ctrl ? MARKI_CTRL : 0) | (shift ? MARKI_SHIFT : 0) | (alt ? MARKI_ALT : 0);
+    bool handled = k->events.key(k->events.owner, name, up ? flags | MARKI_KEY_UP : flags);
     if (handled && !up && vk == VK_ESCAPE) releasePointer(k);
     return handled;
 }
@@ -515,8 +515,8 @@ static bool key(Kit *k, HWND receiver, int vk, bool up) {
 // Keyboard navigation (F6) can publish a frame before the first system query.
 static void *accessBinding(Kit *k) {
     if (!k->access && k->accessAction && k->window) {
-        k->access = kit_win_access(k->window, k->accessOwner, k->accessAction);
-        kit_win_access_place(k->access, 0, 0, 0, 0, k->scale);
+        k->access = marki_win_access(k->window, k->accessOwner, k->accessAction);
+        marki_win_access_place(k->access, 0, 0, 0, 0, k->scale);
     }
     return k->access;
 }
@@ -535,8 +535,8 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     };
     switch (msg) {
         case WM_GETOBJECT: {
-            if (!k->accessAction || !kit_win_access_request(lp)) break;
-            if (auto result = kit_win_access_object(accessBinding(k), wp, lp)) return result;
+            if (!k->accessAction || !marki_win_access_request(lp)) break;
+            if (auto result = marki_win_access_object(accessBinding(k), wp, lp)) return result;
             break;
         }
         case WM_PAINT: {
@@ -556,44 +556,44 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_SIZE: case WM_SETTINGCHANGE: case WM_THEMECHANGED:
             if (msg == WM_SIZE && wp == SIZE_MINIMIZED) cancelPointer(k);
-            kit_invalidate(k);
+            marki_invalidate(k);
             return 0;
         case WM_DPICHANGED: {
             k->scale = LOWORD(wp) / 96.;
-            kit_win_access_place(k->access, 0, 0, 0, 0, k->scale);
+            marki_win_access_place(k->access, 0, 0, 0, 0, k->scale);
             auto next = (RECT *)lp;
             SetWindowPos(window, nullptr, next->left, next->top, next->right - next->left,
                          next->bottom - next->top, SWP_NOZORDER | SWP_NOACTIVATE);
-            kit_invalidate(k);
+            marki_invalidate(k);
             return 0;
         }
         case WM_COMMAND:
-            if ((HWND)lp == k->editor && HIWORD(wp) == EN_CHANGE) kit_win_changed(k->editor);
+            if ((HWND)lp == k->editor && HIWORD(wp) == EN_CHANGE) marki_win_changed(k->editor);
             break;
         case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC:
-            if ((HWND)lp == k->editor) return (LRESULT)kit_win_color(k->editor, (HDC)wp);
+            if ((HWND)lp == k->editor) return (LRESULT)marki_win_color(k->editor, (HDC)wp);
             break;
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: {
             bool middle = msg == WM_MBUTTONDOWN || msg == WM_MBUTTONDBLCLK;
             SetCapture(window);
             k->releaseMessage = middle ? WM_MBUTTONUP : WM_LBUTTONUP;
-            pointer(KIT_PRESS, (wp & MK_SHIFT ? KIT_SHIFT : 0) | (middle ? KIT_MIDDLE : 0) |
-                               (msg == WM_LBUTTONDBLCLK ? KIT_DOUBLE : 0));
+            pointer(MARKI_PRESS, (wp & MK_SHIFT ? MARKI_SHIFT : 0) | (middle ? MARKI_MIDDLE : 0) |
+                               (msg == WM_LBUTTONDBLCLK ? MARKI_DOUBLE : 0));
             return 0;
         }
         case WM_MOUSEMOVE: {
             TRACKMOUSEEVENT tracking = {sizeof(TRACKMOUSEEVENT), TME_LEAVE, window, 0};
             TrackMouseEvent(&tracking);
-            pointer(KIT_MOVE);
+            pointer(MARKI_MOVE);
             return 0;
         }
         case WM_MOUSELEAVE:
-            if (GetCapture() != window) events.pointer(events.owner, KIT_MOVE, -1, -1, 0, 0, 0);
+            if (GetCapture() != window) events.pointer(events.owner, MARKI_MOVE, -1, -1, 0, 0, 0);
             return 0;
         case WM_LBUTTONUP: case WM_MBUTTONUP:
             if (msg != k->releaseMessage) return 0;
             releasePointer(k);
-            pointer(KIT_RELEASE, msg == WM_MBUTTONUP ? KIT_MIDDLE : 0);
+            pointer(MARKI_RELEASE, msg == WM_MBUTTONUP ? MARKI_MIDDLE : 0);
             return 0;
         case WM_CAPTURECHANGED:
             if (k->releaseMessage) cancelPointer(k);
@@ -624,21 +624,21 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             bool sideways = horizontal || (!zoom && (wp & MK_SHIFT));
             double by = GET_WHEEL_DELTA_WPARAM(wp) / (double)WHEEL_DELTA;
             if (!horizontal) by = -by;
-            events.pointer(events.owner, KIT_WHEEL, p.x/k->scale, p.y/k->scale,
-                           sideways ? by : 0, sideways ? 0 : by, KIT_STEPS | (zoom ? KIT_CTRL : 0));
+            events.pointer(events.owner, MARKI_WHEEL, p.x/k->scale, p.y/k->scale,
+                           sideways ? by : 0, sideways ? 0 : by, MARKI_STEPS | (zoom ? MARKI_CTRL : 0));
             return 0;
         }
         case WM_CLOSE:
             releasePointer(k);
-            if (events.allow(events.owner, wp == KIT_QUIT ? KIT_QUIT : KIT_CLOSE)) DestroyWindow(window);
+            if (events.allow(events.owner, wp == MARKI_QUIT ? MARKI_QUIT : MARKI_CLOSE)) DestroyWindow(window);
             return 0;
         case WM_QUERYENDSESSION:
             releasePointer(k);
-            return events.allow(events.owner, KIT_SESSION_END);
+            return events.allow(events.owner, MARKI_SESSION_END);
         case WM_ENDSESSION: if (wp) DestroyWindow(window); return 0;
         case WM_DESTROY:
             k->ended = true;
-            kit_access_bind(k, nullptr, nullptr);
+            marki_access_bind(k, nullptr, nullptr);
             return 0;
         case WM_NCDESTROY:
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
@@ -649,12 +649,12 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 // Do this before Window creates the dispatcher HWND, without changing the policy of embedding hosts.
-void kit_prepare_window(void) {
+void marki_prepare_window(void) {
     auto setDpi = (BOOL (WINAPI *)(HANDLE))GetProcAddress(GetModuleHandleW(L"user32"), "SetProcessDpiAwarenessContext");
     if (setDpi) setDpi((HANDLE)-4);
 }
 
-void *kit_create(const KitEvents *events, const char *id, const char *title, int width, int height, int min_w, int min_h) {
+void *marki_create(const KitEvents *events, const char *id, const char *title, int width, int height, int min_w, int min_h) {
     HMODULE user = GetModuleHandleW(L"user32");
     auto systemDpi = (UINT (WINAPI *)())GetProcAddress(user, "GetDpiForSystem");
     Wide name(id);
@@ -679,13 +679,13 @@ void *kit_create(const KitEvents *events, const char *id, const char *title, int
         FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)&k->write)) ||
         !CreateWindowExW(0, name.text, caption.text, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
             frame.right - frame.left, frame.bottom - frame.top, nullptr, nullptr, cls.hInstance, k)) {
-        kit_destroy(k);
+        marki_destroy(k);
         return nullptr;
     }
     return k;
 }
 
-void kit_run(void *window) {
+void marki_run(void *window) {
     Kit *k = (Kit *)window;
     ShowWindow(k->window, SW_SHOW);
     UpdateWindow(k->window);
@@ -699,9 +699,9 @@ void kit_run(void *window) {
         DispatchMessageW(&m);
     }
 }
-void kit_destroy(void *window) {
+void marki_destroy(void *window) {
     Kit *k = (Kit *)window;
-    kit_access_bind(k, nullptr, nullptr);
+    marki_access_bind(k, nullptr, nullptr);
     if (k->window) DestroyWindow(k->window);
     if (k->kind) UnregisterClassW(MAKEINTATOM(k->kind), GetModuleHandleW(nullptr));
     discardTarget(k);
@@ -709,18 +709,18 @@ void kit_destroy(void *window) {
     release(k->write);
     free(k);
 }
-void kit_invalidate(void *window) {
+void marki_invalidate(void *window) {
     Kit *k = (Kit *)window;
     if (k->window) InvalidateRect(k->window, nullptr, FALSE);
 }
-void kit_close(void *window) {
+void marki_close(void *window) {
     Kit *k = (Kit *)window;
-    if (k->window) PostMessageW(k->window, WM_CLOSE, KIT_CLOSE, 0);
+    if (k->window) PostMessageW(k->window, WM_CLOSE, MARKI_CLOSE, 0);
 }
-int kit_copy(void *window, const char *value) {
-    return kit_win_copy(((Kit *)window)->window, value);
+int marki_copy(void *window, const char *value) {
+    return marki_win_copy(((Kit *)window)->window, value);
 }
-int kit_win_copy(void *parent, const char *value) {
+int marki_win_copy(void *parent, const char *value) {
     Wide text(value, true);
     size_t n = sizeof(wchar_t) * (1 + wcslen(text.text));
     HGLOBAL transfer = GlobalAlloc(GMEM_MOVEABLE, n);
@@ -737,7 +737,7 @@ int kit_win_copy(void *parent, const char *value) {
     if (!ok) GlobalFree(transfer);
     return ok;
 }
-char *kit_paste(void *window) {
+char *marki_paste(void *window) {
     Kit *k = (Kit *)window;
     if (!OpenClipboard(k->window)) return nullptr;
     HANDLE data = GetClipboardData(CF_UNICODETEXT);
@@ -751,7 +751,7 @@ char *kit_paste(void *window) {
     CloseClipboard();
     return result;
 }
-char *kit_choose(void *window, const char *title, int directory) {
+char *marki_choose(void *window, const char *title, int directory) {
     Kit *k = (Kit *)window;
     Wide caption(title);
     if (directory) {
@@ -788,7 +788,7 @@ char *kit_choose(void *window, const char *title, int directory) {
     info.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
     return GetOpenFileNameW(&info) ? utf8(path) : nullptr;
 }
-int kit_confirm(void *window, const char *message, const char *accept, const char *cancel) {
+int marki_confirm(void *window, const char *message, const char *accept, const char *cancel) {
     Kit *k = (Kit *)window;
     Wide text(message), yes(accept), no(cancel);
     TASKDIALOG_BUTTON buttons[] = {{IDCANCEL, no.text}, {IDOK, yes.text}};
@@ -807,17 +807,17 @@ int kit_confirm(void *window, const char *message, const char *accept, const cha
     return MessageBoxW(k->window, text.text, nullptr, MB_OKCANCEL | MB_DEFBUTTON2) == IDOK;
 }
 
-void kit_access_bind(void *window, void *owner, KitAccessAction callback) {
+void marki_access_bind(void *window, void *owner, KitAccessAction callback) {
     Kit *k = (Kit *)window;
     void *old = k->access;
     k->access = nullptr;
     k->accessOwner = owner;
     k->accessAction = callback;
-    kit_win_access_close(old);
+    marki_win_access_close(old);
 }
 
-void kit_access_update(void *window, const KitAccessNode *nodes, int count, long long focus) {
-    kit_win_access_update(accessBinding((Kit *)window), nodes, count, focus);
+void marki_access_update(void *window, const KitAccessNode *nodes, int count, long long focus) {
+    marki_win_access_update(accessBinding((Kit *)window), nodes, count, focus);
 }
 
 #include "winAccess.h"

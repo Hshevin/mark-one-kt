@@ -5,7 +5,7 @@
 
 // The caller supplies storage for a printable ASCII key. Special keys use the shared
 // logical names for both presses and releases, including the reader's zoom shortcuts.
-static inline const char *kit_gtk_key_name(guint keyval, char ascii[2]) {
+static inline const char *marki_gtk_key_name(guint keyval, char ascii[2]) {
     guint symbol = gdk_keyval_to_lower(keyval);
     switch (symbol) {
         case GDK_KEY_Return: case GDK_KEY_KP_Enter: return "enter";
@@ -44,7 +44,7 @@ typedef struct {
 
 // GTK also emits GDK_2BUTTON_PRESS after GDK_BUTTON_PRESS. Count clicks here so that
 // the second press arrives once, with the correct count and the desktop's thresholds.
-static inline gboolean kit_gtk_double_click(KitGtkClick *last, GtkWidget *widget, GdkEventButton *event) {
+static inline gboolean marki_gtk_double_click(KitGtkClick *last, GtkWidget *widget, GdkEventButton *event) {
     if (event->button != 1) { last->time = 0; return FALSE; }
     guint ms, distance;
     g_object_get(gtk_widget_get_settings(widget), "gtk-double-click-time", &ms,
@@ -60,7 +60,7 @@ static inline gboolean kit_gtk_double_click(KitGtkClick *last, GtkWidget *widget
 
 // An embedded reader view consumes logical units. A standalone window requests
 // discrete steps so the common window code can scale those once on every platform.
-static inline gboolean kit_gtk_scroll(GdkEvent *event, double *dx, double *dy, gboolean *steps) {
+static inline gboolean marki_gtk_scroll(GdkEvent *event, double *dx, double *dy, gboolean *steps) {
     gboolean zoom = event->scroll.state & GDK_CONTROL_MASK;
     gboolean discrete = !gdk_event_get_scroll_deltas(event, dx, dy);
     if (steps) *steps = discrete;

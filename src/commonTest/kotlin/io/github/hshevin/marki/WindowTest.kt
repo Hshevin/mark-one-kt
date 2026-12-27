@@ -1,0 +1,343 @@
+package io.github.hshevin.marki
+
+import kotlin.test.*
+
+internal val options = WindowOptions("org.example.kittest", "Kit test", colors = { palette })
+
+class WindowTest {
+    private val changes = mutableListOf<String>()
+    private val title = TextField("title", "Title") { changes += it }
+    private val body = TextField("body", "Body", multiline = true) { changes += it }
+    private val at = Rect(5.0, 10.0, 200.0, 26.0)
+    private var showTitle = true
+    private var redraws = 0
+    private var edits = 0
+    private var canEdit = true
+    private var moved = 0
+    private var finishes = 0
+    private var closed = 0
+    private var accept = false
+    private var attempts = 0
+    private var duringConfirmation: () -> Unit = {}
+    private var observed = ""
+    private var token = 0
+    private var native = ""
+    private var wheel = Pt.ZERO
+    private var editorStyle: FieldStyle? = null
+    private val peer = object : WindowPeer {
+        override fun redraw() { redraws++ }
+        override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
+            edits++
+            editorStyle = style
+            this@WindowTest.token = token
+            native = field.text
+            return canEdit
+        }
+        override fun place(box: Rect, style: FieldStyle) { moved++; editorStyle = style }
+        override fun endEdit(): String {
+            finishes++
+            win.surface.changed(token, "stale")
+            win.finishText()
+            return native
+        }
+        override fun copy(text: String) = error("unexpected copy")
+        override fun paste() = error("unexpected paste")
+        override fun chooseFile(title: String) = error("unexpected chooser")
+        override fun confirm(message: String, accept: String, cancel: String) = error("unexpected dialog")
+        override fun requestClose() = error("unexpected close")
+    }
+    private val win: Window = Window(options, peer) { window ->
+        object : WindowContent {
+            override fun paint(scene: Scene, bounds: Rect) {
+                if (showTitle) window.field(scene, title, at)
+                window.field(scene, body, at.translate(0.0, 40.0))
+            }
+            override fun scroll(at: Pt, by: Pt) { wheel += by }
+            override fun mayClose(reason: CloseReason): Boolean {
+                attempts++
+                assertFalse(window.mayClose(reason))
+                observed = title.text
+                duringConfirmation()
+                return accept
+            }
+            override fun closed() { closed++ }
+        }
+    }
+
+    private fun paint(scale: Double = 1.0) = win.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 400.0), scale, false)
+    private fun key(name: String, composing: Boolean = false, cmd: Boolean = false) =
+        win.surface.key(Key(name, cmd, false, cmd, false), composing)
+
+    @Test fun nativeFieldsKeepTheirDescriptionsWhileFocusAndColorsChange() {
+        var style = FieldStyle(false, Rgba(33, 33, 33), palette.text, selectAll = true)
+        var controls = emptyList<ControlInfo>()
+        val host = Window(options, peer) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    controls = scene.describeControls { window.field(scene, title, at, style) }
+                }
+            }
+        }
+        fun draw() = host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        draw()
+        val field = ControlInfo(title.id, at, title.label, Role.FIELD, value = "")
+        assertEquals(field, controls.single())
+        assertEquals(title.id, host.surface.targets.single().id)
+        host.focus(title)
+        assertEquals(style, editorStyle)
+        style = style.copy(background = style.foreground, foreground = style.background)
+        draw()
+        assertEquals(style, editorStyle)
+        assertEquals(1, edits)
+        assertEquals(1, moved)
+        assertTrue(host.surface.targets.isEmpty())
+        assertEquals(field.copy(focused = true, nativeEditor = true, acts = setOf(Act.FOCUS, Act.PRESS)), controls.single())
+    }
+
+    @Test fun contentCanScheduleWorkDuringConstructionAndFailureClosesTheSurface() {
+        lateinit var pending: Window
+        assertFailsWith<IllegalArgumentException> {
+            Window(options, peer) { window ->
+                pending = window
+                assertFalse(window.isEditing)
+                window.after(0) { error("factory failed") }
+                window.post { error("factory failed") }
+                throw IllegalArgumentException("construction failed")
+            }
+        }
+        assertTrue(pending.surface.closed)
+    }
+
+    @Test fun editingSurvivesRepaintAndLaterEventsCannotEditAnotherField() {
+        paint()
+        win.surface.press(at.center)
+        win.surface.release(at.center)
+        assertTrue(win.isEditing)
+        repeat(5) { paint() }
+        assertEquals(1, edits)
+        assertEquals(0, moved)
+        win.appearance = Appearance.DARK
+        paint()
+        assertTrue(win.dark)
+        assertEquals(1, moved)
+        val old = token
+        for (name in listOf("escape", "enter", "tab")) assertFalse(key(name, composing = true))
+        assertFalse(key("c", cmd = true))
+        assertEquals(0, finishes)
+        native = "已确认"
+        win.surface.changed(token, native)
+        assertTrue(key("tab"))
+        assertEquals(listOf("已确认"), changes)
+        win.surface.changed(old, "old editor")
+        assertEquals("", body.text)
+        assertFalse(key("enter"))
+        native = "双行\n输入"
+        assertTrue(key("enter", cmd = true))
+        win.finishText()
+        assertFalse(win.isEditing)
+        assertEquals(2, finishes)
+        assertEquals(listOf("已确认", "双行\n输入"), changes)
+    }
+
+    @Test fun inputBeforeTheNextPaintUsesTheCurrentFieldsAndButtons() {
+        var current = title
+        var picked = ""
+        val button = at.translate(0.0, 40.0)
+        val host = Window(options, peer) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    val item = current
+                    window.field(scene, item, at)
+                    scene.button("open", "Open", button) { picked = item.id }
+                }
+            }
+        }
+        host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        current = body
+        host.invalidate()
+        host.surface.press(at.center)
+        host.surface.release(at.center)
+        assertTrue(host.isEditing)
+        host.surface.changed(token, "New")
+        assertEquals("New", body.text)
+        assertEquals("", title.text)
+        native = "New"
+        host.surface.press(button.center)
+        current = title
+        host.invalidate()
+        host.surface.release(button.center)
+        assertEquals(title.id, picked)
+    }
+
+    @Test fun hoverAndClickSeeTheSameRowsBeforeTheNextFrame() {
+        var rows = listOf("a", "b")
+        var hover: String? = null
+        var picked: String? = null
+        val host = Window(options, peer) {
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    hover = rows.firstOrNull(scene::active)
+                    rows.forEachIndexed { i, id -> scene.hit(id, at.translate(0.0, i * 40.0)) { picked = id } }
+                }
+            }
+        }
+        fun draw() = host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        draw()
+        rows = listOf("new") + rows
+        host.invalidate()
+        val second = at.center + Pt(0.0, 40.0)
+        host.surface.move(second)
+        draw()
+        assertEquals("a", hover)
+        host.surface.press(second)
+        host.surface.release(second)
+        assertEquals(hover, picked)
+    }
+
+    @Test fun tabMovesToTheRemainingFieldEvenBeforeTheNextPaint() {
+        paint()
+        win.focus(title)
+        native = "last title"
+        showTitle = false
+        win.invalidate()
+        assertTrue(key("tab"))
+        assertSame(body, win.surface.editing)
+        assertEquals(1, finishes)
+        win.surface.changed(token, "first line")
+        assertEquals("last title", title.text)
+        assertEquals("first line", body.text)
+    }
+
+    @Test fun removingAFieldCommitsExactlyOnce() {
+        paint()
+        win.focus(title)
+        native = "draft"
+        showTitle = false
+        paint()
+        paint()
+        assertEquals("draft", title.text)
+        assertEquals(1, finishes)
+        assertFalse(win.isEditing)
+    }
+
+    @Test fun exitIsVetoableAndOnlyTheAcceptedCloseCanTearDownTheWindow() {
+        paint()
+        win.focus(title)
+        native = "中文"
+        assertFalse(win.mayClose(CloseReason.QUIT))
+        assertEquals("中文", observed)
+        assertEquals(0, closed)
+        paint()
+        win.focus(title)
+        assertEquals("中文", native)
+        native += "草稿"
+        accept = true
+        assertTrue(win.mayClose(CloseReason.WINDOW))
+        assertTrue(win.mayClose(CloseReason.QUIT))
+        assertEquals(2, attempts)
+        assertEquals("中文草稿", observed)
+        win.closed()
+        win.closed()
+        val frames = redraws
+        win.invalidate()
+        win.surface.changed(token, "after close")
+        assertEquals(1, closed)
+        assertEquals(frames, redraws)
+        assertEquals(listOf("中文", "中文草稿"), changes)
+    }
+
+    @Test fun densityOnlyChangeMovesTheSameNativeEditor() {
+        paint()
+        win.focus(title)
+        native = "草稿"
+        paint(1.5)
+        paint(1.5)
+        assertEquals(1, moved)
+        assertEquals(1, edits)
+        win.finishText()
+        assertEquals("草稿", title.text)
+    }
+
+    @Test fun unavailableEditorCanBeRetriedWithoutLosingText() {
+        paint()
+        title.update("One\r\nTwo")
+        canEdit = false
+        win.focus(title)
+        assertFalse(win.isEditing)
+        win.surface.changed(token, "not an editor")
+        canEdit = true
+        win.focus(title)
+        assertEquals("One Two", native)
+        assertTrue(win.isEditing)
+        assertEquals(0, finishes)
+    }
+
+    @Test fun aModalCloseQuestionStillPaintsItsParentButRejectsInput() {
+        paint()
+        win.focus(title)
+        native = "完成输入"
+        duringConfirmation = {
+            val output = TestCanvas()
+            win.paint(output, Rect(0.0, 0.0, 500.0, 400.0), 1.0, false)
+            assertEquals(listOf("完成输入", "Body"), output.labels)
+            win.surface.press(at.center)
+            win.surface.release(at.center)
+            assertFalse(key("tab"))
+            assertFalse(win.isEditing)
+        }
+        assertFalse(win.mayClose(CloseReason.WINDOW))
+        assertEquals(1, attempts)
+        assertEquals(1, finishes)
+        assertEquals(listOf("完成输入"), changes)
+        assertTrue(key("tab"))
+        assertTrue(win.isEditing)
+    }
+
+    @Test fun aSessionEndQueryDoesNotPermanentlyAcceptClose() {
+        paint()
+        win.focus(body)
+        native = "一\r\n二"
+        accept = true
+        assertTrue(win.mayClose(CloseReason.SESSION_END))
+        assertEquals("一\n二", body.text)
+        accept = false
+        assertFalse(win.mayClose(CloseReason.WINDOW))
+        win.focus(body)
+        assertTrue(win.isEditing)
+        assertEquals(2, attempts)
+    }
+
+    @Test fun escapeRollsBackAPointerOperationWithoutClosingThePanel() {
+        var cancelled = false
+        var committed = false
+        var dismissed = false
+        val host = Window(options, peer) {
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    scene.drag("marker", at, cancel = { cancelled = true }, finish = { committed = true }) {}
+                }
+                override fun key(event: Key): Boolean {
+                    dismissed = event.name == "escape"
+                    return dismissed
+                }
+            }
+        }
+        val escape = Key("escape", false, false, false, false)
+        host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 380.0), 1.0, false)
+        host.surface.press(at.center)
+        host.surface.move(Pt.ZERO)
+        assertTrue(host.surface.key(escape, false))
+        host.surface.release(at.center)
+        assertTrue(cancelled)
+        assertFalse(committed)
+        assertFalse(dismissed)
+        assertTrue(host.surface.key(escape, false))
+        assertTrue(dismissed)
+    }
+
+    @Test fun wheelUnitsAreConvertedExactlyOnce() {
+        win.surface.wheel(Pt.ZERO, 1.0, -1.0, steps = true)
+        win.surface.wheel(Pt.ZERO, .75, 1.5)
+        assertEquals(Pt(36.75, -34.5), wheel)
+    }
+}

@@ -102,7 +102,7 @@ struct Api {
             resolve(dll, api.structure, "UiaRaiseStructureChangedEvent");
             resolve(dll, api.property, "UiaRaiseAutomationPropertyChangedEvent");
             resolve(dll, api.disconnect, "UiaDisconnectProvider");
-            api.wake = RegisterWindowMessageW(L"Rhenium.Kit.UIAutomation");
+            api.wake = RegisterWindowMessageW(L"MarkI.UIAutomation");
         }
         return TRUE;
     }
@@ -246,12 +246,12 @@ struct Element final : Simple, Fragment, Root, IInvokeProvider, IToggleProvider,
     HRESULT STDMETHODCALLTYPE GetRuntimeId(SAFEARRAY **out) override;
     HRESULT STDMETHODCALLTYPE get_BoundingRectangle(UiaRect *out) override;
     HRESULT STDMETHODCALLTYPE GetEmbeddedFragmentRoots(SAFEARRAY **out) override;
-    HRESULT STDMETHODCALLTYPE SetFocus() override { return tree->post(this, KIT_ACT_FOCUS, nullptr); }
+    HRESULT STDMETHODCALLTYPE SetFocus() override { return tree->post(this, MARKI_ACT_FOCUS, nullptr); }
     HRESULT STDMETHODCALLTYPE get_FragmentRoot(Root **out) override;
     HRESULT STDMETHODCALLTYPE ElementProviderFromPoint(double x, double y, Fragment **out) override;
     HRESULT STDMETHODCALLTYPE GetFocus(Fragment **out) override;
     HRESULT STDMETHODCALLTYPE Invoke() override;
-    HRESULT STDMETHODCALLTYPE Toggle() override { return tree->post(this, KIT_ACT_PRESS, nullptr); }
+    HRESULT STDMETHODCALLTYPE Toggle() override { return tree->post(this, MARKI_ACT_PRESS, nullptr); }
     HRESULT STDMETHODCALLTYPE get_ToggleState(ToggleState *out) override;
     HRESULT STDMETHODCALLTYPE GetSelection(SAFEARRAY **out) override;
     HRESULT STDMETHODCALLTYPE get_CanSelectMultiple(BOOL *out) override;
@@ -270,7 +270,7 @@ struct Element final : Simple, Fragment, Root, IInvokeProvider, IToggleProvider,
     HRESULT STDMETHODCALLTYPE get_Minimum(double *out) override;
     HRESULT STDMETHODCALLTYPE get_LargeChange(double *out) override;
     HRESULT STDMETHODCALLTYPE get_SmallChange(double *out) override;
-    HRESULT STDMETHODCALLTYPE ScrollIntoView() override { return tree->post(this, KIT_ACT_REVEAL, nullptr); }
+    HRESULT STDMETHODCALLTYPE ScrollIntoView() override { return tree->post(this, MARKI_ACT_REVEAL, nullptr); }
 };
 
 const Node *Read::node(const Element *element) const {
@@ -330,8 +330,8 @@ Request::~Request() {
 }
 
 static bool can(const Node &item, int action) {
-    if (!item.serial) return action == KIT_ACT_FOCUS;
-    return KIT_CAN(&item, action) && !(action == KIT_ACT_SET_TEXT && item.read_only);
+    if (!item.serial) return action == MARKI_ACT_FOCUS;
+    return MARKI_CAN(&item, action) && !(action == MARKI_ACT_SET_TEXT && item.read_only);
 }
 
 // Only the wake-up and a generation number cross the window procedure. Neither a client nor
@@ -369,13 +369,13 @@ void Tree::dispatch() {
     Read current(this);
     auto item = current.node(request->target);
     if (item && item->enabled && can(*item, request->action) && IsWindowEnabled(hwnd) &&
-        !IsIconic(hwnd) && !kit_win_composing(GetFocus())) {
+        !IsIconic(hwnd) && !marki_win_composing(GetFocus())) {
         if (!item->serial) SetFocus(hwnd);
         else {
             // A callback may synchronously replace the frame, hide this tab or close its HWND.
-            if (request->action == KIT_ACT_FOCUS && GetActiveWindow() == hwnd && !GetFocus()) SetFocus(hwnd);
+            if (request->action == MARKI_ACT_FOCUS && GetActiveWindow() == hwnd && !GetFocus()) SetFocus(hwnd);
             if (callback && callback(owner, item->serial, request->action, request->value) &&
-                request->action == KIT_ACT_PRESS && Read(this).node(request->target) && api.event && api.subscribed())
+                request->action == MARKI_ACT_PRESS && Read(this).node(request->target) && api.event && api.subscribed())
                 api.event(request->target, 20009 /* Invoke_Invoked */);
         }
     }
@@ -408,7 +408,7 @@ bool Tree::bind() {
 Simple *Tree::provider() {
     if (!enabled && callback) {
         enabled = true;
-        callback(owner, 0, KIT_ACT_ENABLE, nullptr);
+        callback(owner, 0, MARKI_ACT_ENABLE, nullptr);
     }
     Read current(this);
     if (!current.frame) return nullptr;
@@ -480,18 +480,18 @@ UiaRect Read::bounds(HWND hwnd, const Node &item) const {
 // UIA_ControlTypeIds in Windows SDK UIAutomationClient.idl.
 static int controlType(int role) {
     switch (role) {
-        case KIT_ROLE_BUTTON:      return 50000;
-        case KIT_ROLE_CHECK_BOX:   return 50002;
-        case KIT_ROLE_FIELD:       return 50004;
-        case KIT_ROLE_ITEM:        return 50007;
-        case KIT_ROLE_LIST:        return 50008;
-        case KIT_ROLE_MENU:        return 50009;
-        case KIT_ROLE_MENU_ITEM:   return 50011;
-        case KIT_ROLE_SCROLL_BAR:  return 50014;
-        case KIT_ROLE_STATUS:      return 50017;
-        case KIT_ROLE_TEXT:        return 50020;
-        case KIT_ROLE_GROUP:       return 50026;
-        case KIT_ROLE_DRAG_HANDLE: return 50027;
+        case MARKI_ROLE_BUTTON:      return 50000;
+        case MARKI_ROLE_CHECK_BOX:   return 50002;
+        case MARKI_ROLE_FIELD:       return 50004;
+        case MARKI_ROLE_ITEM:        return 50007;
+        case MARKI_ROLE_LIST:        return 50008;
+        case MARKI_ROLE_MENU:        return 50009;
+        case MARKI_ROLE_MENU_ITEM:   return 50011;
+        case MARKI_ROLE_SCROLL_BAR:  return 50014;
+        case MARKI_ROLE_STATUS:      return 50017;
+        case MARKI_ROLE_TEXT:        return 50020;
+        case MARKI_ROLE_GROUP:       return 50026;
+        case MARKI_ROLE_DRAG_HANDLE: return 50027;
         default:                   return 50025;
     }
 }
@@ -500,13 +500,13 @@ enum Pattern { InvokeId = 10000, SelectionId = 10001, ValueId = 10002, RangeId =
                SelectionItemId = 10010, ToggleId = 10015, ScrollItemId = 10017 };
 static bool supports(const Node &item, int kind) {
     switch (kind) {
-        case InvokeId: return can(item, KIT_ACT_PRESS) || can(item, KIT_ACT_DISMISS);
-        case ToggleId: return item.role == KIT_ROLE_CHECK_BOX;
-        case SelectionId: return item.role == KIT_ROLE_LIST;
-        case SelectionItemId: return item.role == KIT_ROLE_ITEM;
-        case ValueId: return item.role == KIT_ROLE_FIELD;
-        case RangeId: return item.role == KIT_ROLE_SCROLL_BAR;
-        case ScrollItemId: return can(item, KIT_ACT_REVEAL);
+        case InvokeId: return can(item, MARKI_ACT_PRESS) || can(item, MARKI_ACT_DISMISS);
+        case ToggleId: return item.role == MARKI_ROLE_CHECK_BOX;
+        case SelectionId: return item.role == MARKI_ROLE_LIST;
+        case SelectionItemId: return item.role == MARKI_ROLE_ITEM;
+        case ValueId: return item.role == MARKI_ROLE_FIELD;
+        case RangeId: return item.role == MARKI_ROLE_SCROLL_BAR;
+        case ScrollItemId: return can(item, MARKI_ACT_REVEAL);
         default: return false;
     }
 }
@@ -583,7 +583,7 @@ static VARIANT label(const char *value) {
 }
 
 static bool immutable(const Node &item) {
-    return item.read_only || !can(item, item.role == KIT_ROLE_SCROLL_BAR ? KIT_ACT_SET_VALUE : KIT_ACT_SET_TEXT);
+    return item.read_only || !can(item, item.role == MARKI_ROLE_SCROLL_BAR ? MARKI_ACT_SET_VALUE : MARKI_ACT_SET_TEXT);
 }
 
 HRESULT Element::GetPropertyValue(PROPERTYID id, VARIANT *out) {
@@ -609,7 +609,7 @@ HRESULT Element::GetPropertyValue(PROPERTYID id, VARIANT *out) {
         case UIA_NamePropertyId: *out = label(item->name); break;
         case UIA_HelpTextPropertyId: *out = label(item->hint); break;
         case UIA_IsEnabledPropertyId: *out = boolean(item->enabled && IsWindowEnabled(tree->hwnd)); break;
-        case UIA_IsKeyboardFocusablePropertyId: *out = boolean(item->enabled && can(*item, KIT_ACT_FOCUS)); break;
+        case UIA_IsKeyboardFocusablePropertyId: *out = boolean(item->enabled && can(*item, MARKI_ACT_FOCUS)); break;
         case UIA_IsPasswordPropertyId: *out = boolean(item->password); break;
         case UIA_IsOffscreenPropertyId:
             *out = boolean(!IsWindowVisible(tree->hwnd) || !current.bounds(tree->hwnd, *item).width);
@@ -640,7 +640,7 @@ HRESULT Element::GetPropertyValue(PROPERTYID id, VARIANT *out) {
         case UIA_SelectionItemIsSelectedPropertyId:
             if (supports(*item, SelectionItemId) || item->selected) *out = boolean(item->selected);
             break;
-        case 30135: if (item->role == KIT_ROLE_STATUS) *out = integer(1); break; // LiveSetting_Polite
+        case 30135: if (item->role == MARKI_ROLE_STATUS) *out = integer(1); break; // LiveSetting_Polite
         case 30152: if (item->index >= 0) *out = integer(item->index + 1); break; // PositionInSet
         case 30153: if (item->count > 0) *out = integer(item->count); break; // SizeOfSet
     }
@@ -734,7 +734,7 @@ HRESULT Element::Invoke() {
     Read current(tree);
     auto item = current.node(this);
     if (!item) return unavailable;
-    return tree->post(this, can(*item, KIT_ACT_PRESS) ? KIT_ACT_PRESS : KIT_ACT_DISMISS, nullptr);
+    return tree->post(this, can(*item, MARKI_ACT_PRESS) ? MARKI_ACT_PRESS : MARKI_ACT_DISMISS, nullptr);
 }
 
 HRESULT Element::GetSelection(SAFEARRAY **out) {
@@ -745,7 +745,7 @@ HRESULT Element::GetSelection(SAFEARRAY **out) {
     Simple *selected = nullptr;
     for (int i = 1; i < current.frame->count; ++i) {
         auto &n = current.frame->nodes[i];
-        if (n.parent == serial && n.role == KIT_ROLE_ITEM && n.selected) {
+        if (n.parent == serial && n.role == MARKI_ROLE_ITEM && n.selected) {
             selected = n.provider;
             break;
         }
@@ -770,7 +770,7 @@ HRESULT Element::Select() {
     auto item = current.node(this);
     if (!item) return unavailable;
     if (!item->enabled) return disabled;
-    return item->selected ? S_OK : tree->post(this, KIT_ACT_PRESS, nullptr);
+    return item->selected ? S_OK : tree->post(this, MARKI_ACT_PRESS, nullptr);
 }
 HRESULT Element::AddToSelection() {
     Read current(tree);
@@ -778,7 +778,7 @@ HRESULT Element::AddToSelection() {
     if (!item) return unavailable;
     if (!item->selected) for (int i = 1; i < current.frame->count; ++i) {
         auto &n = current.frame->nodes[i];
-        if (n.parent == item->parent && n.role == KIT_ROLE_ITEM && n.selected) return invalid;
+        if (n.parent == item->parent && n.role == MARKI_ROLE_ITEM && n.selected) return invalid;
     }
     return Select();
 }
@@ -795,14 +795,14 @@ HRESULT Element::get_SelectionContainer(Simple **out) {
     auto item = current.node(this);
     if (!item) return unavailable;
     auto parent = current.frame->find(item->parent);
-    return give(out, parent && parent->role == KIT_ROLE_LIST ? parent->provider : nullptr);
+    return give(out, parent && parent->role == MARKI_ROLE_LIST ? parent->provider : nullptr);
 }
 
 HRESULT Element::SetValue(LPCWSTR text) {
     if (!text) return E_INVALIDARG;
     char *bytes = utf8(text);
     if (!bytes) return E_OUTOFMEMORY;
-    HRESULT result = tree->post(this, KIT_ACT_SET_TEXT, bytes);
+    HRESULT result = tree->post(this, MARKI_ACT_SET_TEXT, bytes);
     SecureZeroMemory(bytes, strlen(bytes));
     free(bytes);
     return result;
@@ -815,7 +815,7 @@ HRESULT Element::SetValue(double value) {
     char text[64];
     snprintf(text, sizeof(text), "%.17g", value);
     if (char *comma = strchr(text, ',')) *comma = '.';
-    return tree->post(this, KIT_ACT_SET_VALUE, text);
+    return tree->post(this, MARKI_ACT_SET_VALUE, text);
 }
 HRESULT Element::get_Value(BSTR *out) {
     if (!out) return E_POINTER;
@@ -881,15 +881,15 @@ void Frame::notify(const Frame &old) const {
         if (before.current != next->current)
             notify(UIA_RangeValueValuePropertyId, number(before.current), number(next->current));
         if (before.selected != next->selected) {
-            if (next->role == KIT_ROLE_CHECK_BOX)
+            if (next->role == MARKI_ROLE_CHECK_BOX)
                 notify(UIA_ToggleToggleStatePropertyId, integer(before.selected), integer(next->selected));
             else {
                 notify(UIA_SelectionItemIsSelectedPropertyId, boolean(before.selected), boolean(next->selected));
-                if (api.event && next->role == KIT_ROLE_ITEM && next->selected)
+                if (api.event && next->role == MARKI_ROLE_ITEM && next->selected)
                     api.event(next->provider, 20012 /* SelectionItem_ElementSelected */);
             }
         }
-        if (api.event && next->role == KIT_ROLE_STATUS && changed(before.name, next->name))
+        if (api.event && next->role == MARKI_ROLE_STATUS && changed(before.name, next->name))
             api.event(next->provider, 20024 /* LiveRegionChanged */);
         moved |= before.x != next->x || before.y != next->y || before.w != next->w || before.h != next->h;
     }
@@ -902,24 +902,24 @@ void Frame::notify(const Frame &old) const {
 
 } // namespace WinUia
 
-int kit_win_access_request(long long l) {
+int marki_win_access_request(long long l) {
     // WM_GETOBJECT also carries e.g. OBJID_QUERYCLASSNAMEIDX, sent without a UIA client.
     return (LONG)l == UiaRootObjectId || (LONG)l == (LONG)OBJID_CLIENT;
 }
-void *kit_win_access(void *parent, void *owner, KitAccessAction callback) {
+void *marki_win_access(void *parent, void *owner, KitAccessAction callback) {
     if (!owner || !callback || !parent || !WinUia::api.load()) return nullptr;
     auto tree = new WinUia::Tree((HWND)parent, owner, callback);
     if (tree->bind()) return tree;
-    kit_win_access_close(tree);
+    marki_win_access_close(tree);
     return nullptr;
 }
-void kit_win_access_place(void *binding, double x, double y, double width, double height, double scale) {
+void marki_win_access_place(void *binding, double x, double y, double width, double height, double scale) {
     if (binding) ((WinUia::Tree *)binding)->place({x, y, width, height, scale});
 }
-void kit_win_access_update(void *binding, const KitAccessNode *nodes, int count, long long focus) {
+void marki_win_access_update(void *binding, const KitAccessNode *nodes, int count, long long focus) {
     if (binding) ((WinUia::Tree *)binding)->update(nodes, count, focus);
 }
-void *kit_win_access_provider(void *binding) {
+void *marki_win_access_provider(void *binding) {
     if (!binding) return nullptr;
     auto tree = (WinUia::Tree *)binding;
     tree->retain();
@@ -927,16 +927,16 @@ void *kit_win_access_provider(void *binding) {
     tree->drop();
     return provider;
 }
-long long kit_win_access_object(void *binding, unsigned long long w, long long l) {
+long long marki_win_access_object(void *binding, unsigned long long w, long long l) {
     if (!binding) return 0;
     HWND hwnd = ((WinUia::Tree *)binding)->hwnd;
-    auto provider = (WinUia::Simple *)kit_win_access_provider(binding);
+    auto provider = (WinUia::Simple *)marki_win_access_provider(binding);
     if (!provider) return 0;
     LRESULT result = WinUia::api.publish(hwnd, w, l, provider);
     provider->Release();
     return result;
 }
-void kit_win_access_close(void *binding) {
+void marki_win_access_close(void *binding) {
     if (!binding) return;
     auto tree = (WinUia::Tree *)binding;
     tree->disconnect();

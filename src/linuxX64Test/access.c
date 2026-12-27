@@ -10,7 +10,7 @@ typedef struct {
 
 static int perform(void *data, long long serial, int action, const char *value) {
     Probe *probe = data;
-    if (action == KIT_ACT_ENABLE) ++probe->requested;
+    if (action == MARKI_ACT_ENABLE) ++probe->requested;
     probe->serial = serial;
     probe->action = action;
     g_free(probe->value);
@@ -35,7 +35,7 @@ static void ignore_blur(void *data) { (void)data; }
 
 static void pump(void) {
     for (int i = 0; i < 10; ++i) {
-        while (kit_gtk_iteration()) {}
+        while (marki_gtk_iteration()) {}
         g_usleep(5000);
     }
 }
@@ -48,31 +48,31 @@ static gboolean state(AtkObject *object, AtkStateType flag) {
 }
 
 static void check_editor(Kit *host) {
-    g_assert_false(kit_edit(host, 1, "Bad", "", 1, 0, 0, 1));
-    g_assert_true(kit_edit(host, 2, "Private", "private-value", 0, 0, 0, 1));
-    kit_place(host, 20, 100, 210, 32, 0xffffff, 0);
+    g_assert_false(marki_edit(host, 1, "Bad", "", 1, 0, 0, 1));
+    g_assert_true(marki_edit(host, 2, "Private", "private-value", 0, 0, 0, 1));
+    marki_place(host, 20, 100, 210, 32, 0xffffff, 0);
     AtkObject *entry = gtk_widget_get_accessible(host->editor);
     g_assert_cmpint(atk_object_get_role(entry), ==, ATK_ROLE_PASSWORD_TEXT);
     char *text = atk_text_get_text(ATK_TEXT(entry), 0, -1);
     g_assert_true(!text || !strstr(text, "private-value"));
     g_free(text);
-    kit_gtk_show_editor(host, 0);
+    marki_gtk_show_editor(host, 0);
     g_assert_false(gtk_editable_get_editable(GTK_EDITABLE(host->editor)));
-    kit_gtk_show_editor(host, 1);
+    marki_gtk_show_editor(host, 1);
     g_assert_true(gtk_editable_get_editable(GTK_EDITABLE(host->editor)));
-    text = kit_end_edit(host);
+    text = marki_end_edit(host);
     g_assert_cmpstr(text, ==, "private-value");
     g_free(text);
 
     for (int multiple = 0; multiple < 2; ++multiple) {
-        g_assert_true(kit_edit(host, 3, "Fixed", "original", multiple, 0, 1, 0));
-        kit_place(host, 20, 100, 210, 32, 0xffffff, 0);
-        kit_gtk_show_editor(host, 0);
-        kit_gtk_show_editor(host, 1);
+        g_assert_true(marki_edit(host, 3, "Fixed", "original", multiple, 0, 1, 0));
+        marki_place(host, 20, 100, 210, 32, 0xffffff, 0);
+        marki_gtk_show_editor(host, 0);
+        marki_gtk_show_editor(host, 1);
         AtkObject *editor = gtk_widget_get_accessible(host->editor);
         g_assert_false(state(editor, ATK_STATE_EDITABLE));
         atk_editable_text_set_text_contents(ATK_EDITABLE_TEXT(editor), "rejected");
-        text = kit_end_edit(host);
+        text = marki_end_edit(host);
         g_assert_cmpstr(text, ==, "original");
         g_free(text);
     }
@@ -81,8 +81,8 @@ static void check_editor(Kit *host) {
 static void test_area(gboolean hosted) {
     Probe probe = {0};
     KitEvents events = { .paint = draw, .pointer = ignore_mouse, .change = ignore_text, .blur = ignore_blur };
-    Kit *host = hosted ? kit_gtk_create(NULL, draw, ignore_mouse, ignore_text) :
-        kit_create(&events, "kit-test", "Kit access", 450, 220, 100, 100);
+    Kit *host = hosted ? marki_gtk_create(NULL, draw, ignore_mouse, ignore_text) :
+        marki_create(&events, "kit-test", "Kit access", 450, 220, 100, 100);
     GtkWidget *window = host->window;
     GtkNotebook *pages = NULL;
     if (hosted) {
@@ -94,7 +94,7 @@ static void test_area(gboolean hosted) {
         gtk_notebook_append_page(pages, host->overlay, gtk_label_new("View"));
         gtk_notebook_append_page(pages, gtk_label_new("Other"), gtk_label_new("Other"));
     }
-    kit_access_bind(host, &probe, perform);
+    marki_access_bind(host, &probe, perform);
     gtk_widget_show_all(window);
     gtk_widget_grab_focus(host->canvas);
     gdk_window_focus(gtk_widget_get_window(window), GDK_CURRENT_TIME);
@@ -107,16 +107,16 @@ static void test_area(gboolean hosted) {
     g_signal_connect(root, "children-changed::remove", G_CALLBACK(removed), &probe);
 
     KitAccessNode nodes[] = {
-        { .serial = 1, .name = "Notes", .enabled = 1, .role = KIT_ROLE_LIST, .x = 9, .y = 10, .w = 308, .h = 70 },
-        { .serial = 2, .parent = 1, .name = "First", .enabled = 1, .role = KIT_ROLE_ITEM, .index = 5, .count = 10000,
-          .actions = (1 << KIT_ACT_PRESS) | (1 << KIT_ACT_FOCUS), .x = 11.25, .y = 25, .w = 99.5, .h = 21 },
-        { .serial = 3, .parent = 1, .name = "Scroll", .enabled = 1, .role = KIT_ROLE_SCROLL_BAR,
-          .actions = (1 << KIT_ACT_SET_VALUE), .maximum = 101, .current = 48, .step = 9, .w = 8, .h = 70 },
-        { .serial = 4, .name = "Value", .value = "文📝本", .role = KIT_ROLE_FIELD, .enabled = 1,
-          .actions = (1 << KIT_ACT_SET_TEXT), .x = 20, .y = 100, .w = 210, .h = 32 },
-        { .serial = 5, .name = "Private", .value = "hidden", .role = KIT_ROLE_FIELD, .password = 1, .enabled = 1 }
+        { .serial = 1, .name = "Notes", .enabled = 1, .role = MARKI_ROLE_LIST, .x = 9, .y = 10, .w = 308, .h = 70 },
+        { .serial = 2, .parent = 1, .name = "First", .enabled = 1, .role = MARKI_ROLE_ITEM, .index = 5, .count = 10000,
+          .actions = (1 << MARKI_ACT_PRESS) | (1 << MARKI_ACT_FOCUS), .x = 11.25, .y = 25, .w = 99.5, .h = 21 },
+        { .serial = 3, .parent = 1, .name = "Scroll", .enabled = 1, .role = MARKI_ROLE_SCROLL_BAR,
+          .actions = (1 << MARKI_ACT_SET_VALUE), .maximum = 101, .current = 48, .step = 9, .w = 8, .h = 70 },
+        { .serial = 4, .name = "Value", .value = "文📝本", .role = MARKI_ROLE_FIELD, .enabled = 1,
+          .actions = (1 << MARKI_ACT_SET_TEXT), .x = 20, .y = 100, .w = 210, .h = 32 },
+        { .serial = 5, .name = "Private", .value = "hidden", .role = MARKI_ROLE_FIELD, .password = 1, .enabled = 1 }
     };
-    kit_access_update(host, nodes, G_N_ELEMENTS(nodes), 2);
+    marki_access_update(host, nodes, G_N_ELEMENTS(nodes), 2);
     g_assert_cmpint(atk_object_get_n_accessible_children(root), ==, 3);
     AtkObject *list = atk_object_ref_accessible_child(root, 0);
     AtkObject *item = atk_object_ref_accessible_child(list, 0);
@@ -129,10 +129,10 @@ static void test_area(gboolean hosted) {
     g_assert_cmpstr(atk_object_get_name(item), ==, "First");
     g_assert_true(state(item, ATK_STATE_FOCUSED));
     g_assert_true(atk_action_do_action(ATK_ACTION(item), 0));
-    g_assert_cmpint(probe.action, ==, KIT_ACT_PRESS);
+    g_assert_cmpint(probe.action, ==, MARKI_ACT_PRESS);
     g_assert_cmpint(probe.serial, ==, 2);
     g_assert_true(atk_component_grab_focus(ATK_COMPONENT(item)));
-    g_assert_cmpint(probe.action, ==, KIT_ACT_FOCUS);
+    g_assert_cmpint(probe.action, ==, MARKI_ACT_FOCUS);
     g_assert_false(atk_action_do_action(ATK_ACTION(item), -1));
     g_assert_false(atk_action_do_action(ATK_ACTION(item), 2));
     g_assert_false(ATK_IS_VALUE(item));
@@ -141,14 +141,14 @@ static void test_area(gboolean hosted) {
     atk_value_get_value_and_text(ATK_VALUE(bar), &current, NULL);
     g_assert_cmpfloat(current, ==, 48);
     atk_value_set_value(ATK_VALUE(bar), 65.25);
-    g_assert_cmpint(probe.action, ==, KIT_ACT_SET_VALUE);
+    g_assert_cmpint(probe.action, ==, MARKI_ACT_SET_VALUE);
     g_assert_cmpstr(probe.value, ==, "65.25");
     g_assert_cmpint(atk_text_get_character_count(ATK_TEXT(password)), ==, 0);
     char *part = atk_text_get_text(ATK_TEXT(field), 1, 2);
     g_assert_cmpstr(part, ==, "📝");
     g_free(part);
     atk_editable_text_set_text_contents(ATK_EDITABLE_TEXT(field), "新标题");
-    g_assert_cmpint(probe.action, ==, KIT_ACT_SET_TEXT);
+    g_assert_cmpint(probe.action, ==, MARKI_ACT_SET_TEXT);
     g_assert_cmpstr(probe.value, ==, "新标题");
     for (int mode = ATK_XY_SCREEN; mode <= ATK_XY_PARENT; ++mode) {
         int ox, oy, x, y, w, h;
@@ -177,7 +177,7 @@ static void test_area(gboolean hosted) {
     nodes[1].name = "Updated";
     nodes[2].current = 65.25;
     nodes[3].native_editor = 1;
-    kit_access_update(host, nodes, G_N_ELEMENTS(nodes), 0);
+    marki_access_update(host, nodes, G_N_ELEMENTS(nodes), 0);
     AtkObject *again = atk_selection_ref_selection(ATK_SELECTION(list), 0);
     g_assert_true(again == item);
     g_object_unref(again);
@@ -187,7 +187,7 @@ static void test_area(gboolean hosted) {
     g_assert_true(atk_selection_add_selection(ATK_SELECTION(list), 0));
     g_assert_cmpint(probe.action, ==, 0);
     g_assert_true(atk_action_do_action(ATK_ACTION(item), 0));
-    g_assert_cmpint(probe.action, ==, KIT_ACT_PRESS);
+    g_assert_cmpint(probe.action, ==, MARKI_ACT_PRESS);
     g_assert_cmpstr(atk_object_get_name(item), ==, "Updated");
     g_assert_true(state(field, ATK_STATE_DEFUNCT));
     g_assert_cmpint(atk_object_get_n_accessible_children(root), ==, 2);
@@ -198,12 +198,12 @@ static void test_area(gboolean hosted) {
     check_editor(host);
 
     nodes[1].serial = 6;
-    kit_access_update(host, nodes, G_N_ELEMENTS(nodes), 0);
+    marki_access_update(host, nodes, G_N_ELEMENTS(nodes), 0);
     g_assert_true(state(item, ATK_STATE_DEFUNCT));
     g_assert_false(atk_action_do_action(ATK_ACTION(item), 0));
     g_assert_null(atk_object_get_parent(item));
     if (!hosted) gtk_widget_destroy(window); // GTK can destroy the canvas before the Kotlin close callback.
-    kit_destroy(host);
+    marki_destroy(host);
     g_assert_true(state(bar, ATK_STATE_DEFUNCT));
     g_assert_cmpint(atk_object_get_n_accessible_children(root), ==, 0);
     g_assert_true(state(list, ATK_STATE_DEFUNCT));
@@ -221,14 +221,14 @@ static void test_area(gboolean hosted) {
 
 static void test_rebind(void) {
     Probe first = {0}, second = {0};
-    GtkWidget *widget = kit_gtk_area_create();
-    kit_gtk_area_bind(widget, &first, perform);
+    GtkWidget *widget = marki_gtk_area_create();
+    marki_gtk_area_bind(widget, &first, perform);
     KitAccessNode field = {
-        .serial = 1, .name = "Body", .enabled = 1, .role = KIT_ROLE_FIELD, .multiline = 1,
-        .value = "alpha beta\n📝第二行", .actions = 1 << KIT_ACT_SET_TEXT
+        .serial = 1, .name = "Body", .enabled = 1, .role = MARKI_ROLE_FIELD, .multiline = 1,
+        .value = "alpha beta\n📝第二行", .actions = 1 << MARKI_ACT_SET_TEXT
     };
     // The application can start keyboard navigation before there is an AT-SPI client.
-    kit_gtk_area_update(widget, &field, 1, 0);
+    marki_gtk_area_update(widget, &field, 1, 0);
     AtkObject *root = gtk_widget_get_accessible(widget);
     AtkObject *old = atk_object_ref_accessible_child(root, 0);
     g_assert_cmpint(first.requested, ==, 0);
@@ -241,15 +241,15 @@ static void test_rebind(void) {
     g_assert_cmpint(end, ==, 15);
     g_assert_cmpstr(part, ==, "📝第二行");
     g_free(part);
-    kit_gtk_area_bind(widget, &second, perform);
+    marki_gtk_area_bind(widget, &second, perform);
     g_assert_true(state(old, ATK_STATE_DEFUNCT));
     g_assert_cmpint(atk_text_get_character_count(ATK_TEXT(old)), ==, 0);
     g_assert_cmpint(atk_object_get_n_accessible_children(root), ==, 0);
     g_assert_cmpint(second.requested, ==, 1);
-    kit_gtk_area_update(widget, &field, 1, 0);
+    marki_gtk_area_update(widget, &field, 1, 0);
     AtkObject *next = atk_object_ref_accessible_child(root, 0);
     g_assert_true(old != next);
-    kit_gtk_area_release(widget);
+    marki_gtk_area_release(widget);
     g_assert_true(state(next, ATK_STATE_DEFUNCT));
     g_object_unref(next);
     g_object_unref(old);

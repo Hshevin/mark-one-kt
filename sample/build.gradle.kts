@@ -3,7 +3,7 @@ plugins { kotlin("multiplatform") }
 kotlin {
     for (target in listOf(macosArm64(), mingwX64(), linuxX64())) {
         target.binaries.executable {
-            baseName = "KitSample"
+            baseName = "MarkISample"
             entryPoint = "sample.main"
             if (target.name == "mingwX64") linkerOpts("-Wl,--subsystem,windows")
         }
@@ -16,11 +16,11 @@ kotlin {
 
 tasks.register<Sync>("bundleMac") {
     dependsOn("linkReleaseExecutableMacosArm64")
-    val app = layout.buildDirectory.dir("Kit Notes.app")
+    val app = layout.buildDirectory.dir("MarkI Notes.app")
     from("Info.plist") { into("Contents") }
-    from(layout.buildDirectory.file("bin/macosArm64/releaseExecutable/KitSample.kexe")) {
+    from(layout.buildDirectory.file("bin/macosArm64/releaseExecutable/MarkISample.kexe")) {
         into("Contents/MacOS")
-        rename { "KitSample" }
+        rename { "MarkISample" }
         filePermissions { unix("755") }
     }
     into(app)

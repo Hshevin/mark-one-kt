@@ -3,7 +3,7 @@
 # Requires libgtk-3-dev libatspi2.0-dev at-spi2-core dbus-x11 xvfb xauth xdotool.
 set -eu
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-app=${1:-"$here/build/bin/linuxX64/debugExecutable/KitSample.kexe"}
+app=${1:-"$here/build/bin/linuxX64/debugExecutable/MarkISample.kexe"}
 test -x "$app"
 if [ "$#" -ge 3 ]; then
     local_test=$2
@@ -25,7 +25,7 @@ NO_AT_BRIDGE=1 G_DEBUG=fatal-criticals "$2"
 "$1" </dev/null &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
-window=$(xdotool search --sync --onlyvisible --name '^Kit Notes$' | head -1)
+window=$(xdotool search --sync --onlyvisible --name '^MarkI Notes$' | head -1)
 xdotool windowfocus --sync "$window"
 "$3" "$pid"
 CHECK
