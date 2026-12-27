@@ -62,7 +62,7 @@ struct Kit {
     KitEvents events;
     void (*childClosed)(void *);
     HWND window, editor;
-    bool editorHidden;
+    bool editorHidden, firstPlacement;
     void *accessOwner, *access;
     KitAccessAction accessAction;
     ATOM kind;
@@ -440,12 +440,25 @@ int marki_edit(void *window, int token, const char *label, const char *value, in
     k->editorHidden = false;
     k->editor = (HWND)marki_win_edit(k->window, k->events.owner, k->events.change, token, label, value,
                                    multiline, select_all, read_only, password);
+    k->firstPlacement = k->editor && !multiline;
     return k->editor != nullptr;
 }
 void marki_place(void *window, double x, double y, double w, double h, int background, int foreground) {
     Kit *k = (Kit *)window;
     if (!k->editor) return;
     marki_win_place(k->editor, x, y, w, h, k->scale, background, foreground);
+    if (k->firstPlacement && k->editor) {
+        // EDIT computed its horizontal scroll at the initial 1x1 size. Reveal the start,
+        // then the original caret at the real width. Later placements must preserve user scroll.
+        k->firstPlacement = false;
+        HWND edit = k->editor;
+        DWORD start = 0, end = 0;
+        SendMessageW(edit, EM_GETSEL, (WPARAM)&start, (LPARAM)&end);
+        SendMessageW(edit, EM_SETSEL, 0, 0);
+        SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+        SendMessageW(edit, EM_SETSEL, start, end);
+        SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+    }
     if (!k->editorHidden && !(GetWindowLongW(k->editor, GWL_STYLE) & WS_VISIBLE)) marki_win_show(k->editor, 1);
 }
 void marki_show_editor(void *window, int visible) {
@@ -457,6 +470,7 @@ char *marki_end_edit(void *window) {
     Kit *k = (Kit *)window;
     HWND handle = k->editor;
     k->editor = nullptr;
+    k->firstPlacement = false;
     return marki_win_end_edit(handle);
 }
 
