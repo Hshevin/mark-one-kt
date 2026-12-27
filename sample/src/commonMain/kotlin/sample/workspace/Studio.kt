@@ -84,7 +84,10 @@ private class Studio(private val main: Window, fixed: Boolean) : WindowContent {
         return true
     }
 
-    override fun keyUp(event: Key) { if (event.name == "space") art.bypass = false }
+    override fun keyUp(event: Key) {
+        workspace.keyUp(event)
+        if (event.name == "space") art.bypass = false
+    }
     override fun blur() { art.bypass = false; workspace.blur() }
     override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = workspace.wheel(at, dx, dy, zoom)
     override fun closed() = workspace.closed()

@@ -20,7 +20,13 @@ internal class Layer(val id: String, title: String, private val initial: Rect, v
     fun paint(scene: Scene, at: Rect) = with(scene) {
         val ink = color
         when (id) {
-            "type" -> label("FORMA", at, at.h * .83, ink, strong = true)
+            "type" -> {
+                val size = at.h * .83
+                val width = labelWidth("FORMA", size, strong = true) ?: size * 4.5
+                // Leave room for rounding each glyph at fractional zoom in the system font.
+                val scale = ((at.w - 4.0) / width.coerceAtLeast(1.0)).coerceIn(.1, 1.0)
+                label("FORMA", at, size * scale, ink, strong = true)
+            }
             "sun" -> rounded(at, ink, at.w / 2)
             "arch" -> {
                 fun arch(box: Rect, fill: Rgba) {
