@@ -60,7 +60,7 @@ val design = DesignSystem { dark ->
 
 ## 嵌入、自绘和键盘
 
-普通独立窗口使用 `design.content` 会自动连接事件。已有 `WindowContent` 可跨帧保留 `val ui = UiState(window)`，在 `paint` 调用 `ui.paint(scene, bounds, design.theme(window.dark)) { … }`。已有 `Surface` 的宿主改用 `UiState(surface)`，继续通过 `surface.frame` 和 `surface.describe` 传入本帧场景。将区域对应的 `key`、`wheel` 和 `blur` 转给同一个 `ui`，替换区域时调用 `ui.clear()`。坐标按传给 paint 的区域所在坐标系转交。多区域使用互不冲突的 ID。需要弹出菜单时由最上层统一处理模态内容。
+普通独立窗口使用 `design.content` 会自动连接事件。已有 `WindowContent` 可跨帧保留 `val ui = UiState(window)`，在 `paint` 调用 `ui.paint(scene, bounds, design.theme(window.dark)) { … }`。已有 `Surface` 的宿主改用 `UiState(surface)`，继续通过 `surface.frame` 和 `surface.describe` 传入本帧场景。将区域对应的 `key`、`wheel` 和 `blur` 转给同一个 `ui`，替换区域时调用 `ui.clear()`。坐标按传给 paint 的区域所在坐标系转交。同一窗口中为各区域指定独立根标识，如 `UiState(window, regionId = "left")`，并确保所有控件 ID 全局唯一。根标识与其 `.scroll` 后缀由区域保留。需要弹出菜单时由最上层统一处理模态内容。
 
 F6 让独立窗口进入控件导航，Tab 和 Shift+Tab 前后移动，Enter 或空格执行，Esc 或 F6 退出。普通 Tab 切换原生字段。列表使用方向键、Home、End 和翻页键。嵌入模式沿用宿主快捷键约定。文字输入法组字时优先交给系统编辑器处理。
 

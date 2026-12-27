@@ -23,9 +23,12 @@ internal class Popup(val id: String, val name: String, val menu: MenuState) {
     var anchor: Rect? = null
 }
 
-/** Retain one per content region. With no Surface, paint is a read-only preview for native fields. */
-class UiState(internal val host: Surface? = null) : SurfaceContent {
-    constructor(window: Window) : this(window.surface)
+/** Retain one per content region. [regionId] names the root and its optional scroll bar.
+ * With no Surface, paint is a read-only preview for native fields. */
+class UiState(internal val host: Surface? = null, private val regionId: String = "ui") : SurfaceContent {
+    constructor(window: Window, regionId: String = "ui") : this(window.surface, regionId)
+
+    init { require(regionId.isNotBlank()) }
 
     val scroll = ScrollState()
     internal val transitions = host?.let { Transitions(it::after, it::redraw) }
@@ -44,8 +47,9 @@ class UiState(internal val host: Surface? = null) : SurfaceContent {
     ) {
         region = bounds
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
-        val root = Node("ui", "Root", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
-        Ui(root, theme, mutableSetOf(root.id)).body()
+        val root = Node(regionId, "Root", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
+        val barId = "$regionId.scroll"
+        Ui(root, theme, mutableSetOf(root.id, barId)).body()
         root.measureTree(scene)
         root.reflow(scene, bounds.w)
         val bar = if (root.minHeight > bounds.h) minOf(10.0, bounds.w / 4) else 0.0
@@ -61,7 +65,7 @@ class UiState(internal val host: Surface? = null) : SurfaceContent {
             val frame = Frame(scene, this, bounds, observer)
             scene.fill(frame.viewport, theme.palette.background)
             frame.paint(root, null, theme.palette.background)
-            if (bar > 0) scroll.bar(scene, "ui.scroll", "页面滚动条", Rect(width, 0.0, bar, bounds.h), ::invalidate)
+            if (bar > 0) scroll.bar(scene, barId, "页面滚动条", Rect(width, 0.0, bar, bounds.h), ::invalidate)
             popup?.let { popup ->
                 val anchor = popup.anchor
                 if (anchor == null || anchor.intersection(frame.viewport) == null) dismiss()

@@ -46,6 +46,13 @@ internal fun render(options: Options): Snapshot {
             }
             snapshot.nodes = surface.semantics.nodes.map { it.info }
             snapshot.hits = surface.targets.map { it.id to it.at }
+            // MenuState is a Core control. Its published rectangles are the visible modal layer.
+            if (snapshot.nodes.any { it.role == Role.MENU }) {
+                for (item in snapshot.nodes.filterNot { it.offscreen }) {
+                    snapshot.placed(Placement(item.id, item.parent, item.role.name, item.at,
+                        bounds, 0.0, 0.0, Layer.OVERLAY))
+                }
+            }
         }
         try {
             surface.enableSemantics()
@@ -54,17 +61,22 @@ internal fun render(options: Options): Snapshot {
                 val candidates = snapshot.placements.filter { item ->
                     val action = if (options.state == "menu") item.component == "MenuButton"
                         else item.component in listOf("Button", "IconButton", "Switch", "MenuButton", "ListRow")
-                    action && item.parent != "header" && item.parent != "catalog.list"
+                    action && (item.id == options.target || item.parent != "header" && item.parent != "catalog.list")
                 }
                 val id = options.target ?: candidates.firstOrNull { p ->
                     snapshot.nodes.any { it.id == p.id && it.enabled && !it.offscreen }
-                }?.id
+                }?.id ?: candidates.firstOrNull()?.id ?: throw IllegalArgumentException(
+                    "No ${options.state} target in ${options.page}. Specify --target with an actionable id.")
+                val box = candidates.firstOrNull { it.id == id }?.bounds
+                if (box != null && state.scroll.reveal(box.top, box.bottom)) frame()
                 val target = requireNotNull(surface.semantics.nodes.firstOrNull { it.info.id == id &&
                     it.info.enabled && !it.info.offscreen }) { "No available interaction target: $id" }
                 val point = target.info.at.center
                 when (options.state) {
-                    "hover" -> surface.move(point)
-                    "pressed" -> surface.press(point)
+                    "hover", "pressed" -> {
+                        require(surface.targets.hitAt(point)?.id == id) { "No pointer hit for $id" }
+                        if (options.state == "hover") surface.move(point) else surface.press(point)
+                    }
                     "focus" -> check(surface.perform(target.serial, Act.FOCUS)) { "Cannot focus $id" }
                     "menu" -> {
                         check(candidates.any { it.id == id } && surface.perform(target.serial, Act.PRESS)) {

@@ -101,6 +101,36 @@ class LayoutTest {
         assertEquals(trace["help"].bottom, trace["ok"].top)
     }
 
+    @Test fun aSingleValueMovesIntactAndLongCjkTextDoesNotRemeasureTheWholeSuffix() {
+        val trace = render(160.0) {
+            row("tokens") {
+                custom("colors", Size(width = 108.0, height = 28.0)) {}
+                text("hex", "#235CC7", theme.type.caption)
+            }
+            text("body", "汉字".repeat(800))
+        }
+        assertTrue(trace["hex"].top >= trace["colors"].bottom)
+        val labels = trace.labels.filter { it.id == "body" }
+        assertTrue(labels.size > 50 && labels.all { it.advance!! <= it.bounds.w })
+        assertTrue(canvas.calls.sumOf { it.first.length } < 40000)
+    }
+
+    @Test fun twoEmbeddedRegionsUseIndependentScrollTargetsAndCoordinates() {
+        val left = UiState(regionId = "left")
+        val right = UiState(regionId = "right")
+        val nodes = scene.describeControls {
+            for ((index, region) in listOf(left, right).withIndex()) {
+                region.paint(scene, Rect(index * 240.0, 18.0, 236.0, 112.0), Theme(false)) {
+                    custom("graph.$index", Size(height = 500.0)) {}
+                }
+            }
+        }
+        assertEquals(listOf("left.scroll", "right.scroll"), nodes.map { it.id })
+        right.wheel(Pt(300.0, 40.0), 0.0, 25.0, false)
+        assertEquals(25.0, right.scroll.offset)
+        assertEquals(0.0, left.scroll.offset)
+    }
+
     @Test fun localThemeDoesNotReplaceALegacyScenesPaletteOrChangeItsOrigin() {
         class Legacy : Scene(canvas, colors, 2.0, hits, null, null) {
             fun legacy() { button("legacy", "Existing", Rect(0.0, 0.0, 70.0, 25.0)) {} }

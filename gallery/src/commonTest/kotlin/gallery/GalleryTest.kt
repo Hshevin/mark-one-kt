@@ -31,6 +31,10 @@ class GalleryTest {
         assertTrue(menu.nodes.none { it.id == "actions" })
         assertTrue(menu.nodes.single { it.id == "pin" }.focused)
         assertTrue(menu.nodes.single { it.id == "share" }.acts.isEmpty())
+        assertTrue(menu.placements.any { it.id == "pin" && it.layer == Layer.OVERLAY })
+        val narrow = render(Options(width = 320, height = 240, state = "menu"))
+        assertTrue(narrow.nodes.any { it.role == Role.MENU })
+        assertTrue(narrow.nodes.none { it.id == "autosave" })
     }
 
     @Test fun editorUpdatesTheActualThemeValidatesInputAndCanRestoreIt() {
