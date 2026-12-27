@@ -8,6 +8,18 @@ static gboolean desktop_coordinates(Kit *w) {
     return display && g_str_equal(G_OBJECT_TYPE_NAME(display), "GdkX11Display");
 }
 
+static int desktop_order(Kit *w) {
+    // The transient can cover its owner while the owner still has the keyboard and pointer grab.
+    // An EWMH window manager supplies the actual stacking order, bottom first.
+    GList *stack = gdk_screen_get_window_stack(gtk_widget_get_screen(w->window));
+    int index = g_list_index(stack, gtk_widget_get_window(w->window));
+    g_list_free_full(stack, g_object_unref);
+    if (index >= 0) return -index;
+    // Bare X servers have no stacking hint. Prefer palettes over the parent in an overlap.
+    if (!gtk_window_get_transient_for(GTK_WINDOW(w->window))) return 2;
+    return gtk_window_is_active(GTK_WINDOW(w->window)) ? 0 : 1;
+}
+
 int marki_desktop_frame(void *window, KitDesktopFrame *out) {
     Kit *w = window;
     if (!desktop_coordinates(w) || !w->canvas) return 0;
@@ -17,7 +29,7 @@ int marki_desktop_frame(void *window, KitDesktopFrame *out) {
     int visible = gtk_widget_get_mapped(w->canvas) &&
         !(gdk_window_get_state(gtk_widget_get_window(w->window)) & GDK_WINDOW_STATE_ICONIFIED);
     *out = (KitDesktopFrame){x, y, gtk_widget_get_allocated_width(w->canvas),
-        gtk_widget_get_allocated_height(w->canvas), 1, visible, gtk_window_is_active(GTK_WINDOW(w->window)) ? 0 : 1};
+        gtk_widget_get_allocated_height(w->canvas), 1, visible, desktop_order(w)};
     return 1;
 }
 

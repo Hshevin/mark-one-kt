@@ -132,7 +132,26 @@ sleep .15
 click "$main" 970 505
 expect Orbit
 xdotool key Escape
+if [ "${MARKI_TEST_OPENBOX:-0}" = 1 ]; then
+    # Openbox keeps a transient above its owner, even while dragging from the active owner.
+    # Move Layers into the covering Properties window, then select the second layer there.
+    drag "$main" 955 442 "$main" 1340 250
+    drop
+    palette
+    x=$(xdotool getwindowgeometry --shell "$main" | awk -F= '$1 == "X" {print $2}')
+    y=$(xdotool getwindowgeometry --shell "$main" | awk -F= '$1 == "Y" {print $2}')
+    xdotool windowmove "$child" "$((x + 325 * GDK_SCALE))" "$((y + 166 * GDK_SCALE))"
+    focus "$main"
+    drag "$main" 954 69 "$child" 80 119
+    drop
+    palette
+    click "$child" 92 108
+    click "$child" 60 16
+    click "$child" 70 82
+    expect 横纹
+fi
 quit
+test -z "$(children)"
 
 # A fixed workspace ignores the same drag and F2, without losing ordinary editing.
 start "$1" --fixed
