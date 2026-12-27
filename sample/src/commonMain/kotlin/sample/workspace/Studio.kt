@@ -27,7 +27,7 @@ fun main(args: Array<String>) = runWindow(options) { Studio(it, "--fixed" in arg
 private class Studio(private val main: Window, fixed: Boolean) : WindowContent {
     private val art: Artwork = Artwork(::redraw)
     private val workspace: Workspace = main.workspace("studio", docking = if (fixed) null else DockOptions()) {
-        center(340.0, 300.0) { scene, box -> art.paint(scene, box) }
+        center(340.0, 300.0, input = art) { scene, box -> art.paint(scene, box) }
         panel("tools", "工具", Dock.left(188.0), minWidth = 160.0, minHeight = 398.0) { scene, box ->
             tools(scene, box)
         }

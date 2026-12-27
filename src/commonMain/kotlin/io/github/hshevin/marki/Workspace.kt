@@ -14,18 +14,23 @@ typealias PanelPaint = PanelContext.(Scene, Rect) -> Unit
 class WorkspaceBuilder internal constructor() {
     internal val specs = linkedMapOf<String, PanelSpec>()
     internal val content = mutableMapOf<String, PanelPaint>()
+    internal val inputs = mutableMapOf<String, SurfaceContent>()
     internal var minimum = Pt(120.0, 80.0)
 
-    fun center(minWidth: Double = 120.0, minHeight: Double = 80.0, paint: PanelPaint) {
+    fun center(
+        minWidth: Double = 120.0, minHeight: Double = 80.0, input: SurfaceContent? = null, paint: PanelPaint,
+    ) {
         require("" !in content && minWidth.validSize() && minHeight.validSize())
         minimum = Pt(minWidth, minHeight)
         content[""] = paint
+        if (input != null) inputs[""] = input
     }
 
-    /** Minima include the tab strip. Ids are independent of localized titles. */
+    /** Minima include the tab strip. Ids are independent of localized titles. Optional [input]
+     * receives unclaimed gestures and wheel events in the same local coordinates as [paint]. */
     fun panel(
         id: String, title: String, dock: Dock = Dock.right(), minWidth: Double = 140.0, minHeight: Double = 90.0,
-        visible: Boolean = true, paint: PanelPaint,
+        visible: Boolean = true, input: SurfaceContent? = null, paint: PanelPaint,
     ) {
         require(id !in specs && specs.size < MAX_PANELS) { "Duplicate panel or too many panels: $id" }
         val target = when (dock) {
@@ -36,6 +41,7 @@ class WorkspaceBuilder internal constructor() {
         require(target == null || target in specs) { "Declare $target before $id" }
         specs[id] = PanelSpec(id, title, dock, Pt(minWidth, minHeight), visible)
         content[id] = paint
+        if (input != null) inputs[id] = input
     }
 }
 
@@ -61,6 +67,7 @@ class Workspace internal constructor(
 
     private val definition = WorkspaceBuilder().apply(build)
     internal val panels = definition.specs.toMap()
+    internal val inputs = definition.inputs.toMap()
     internal val geometry = DockGeometry(panels, definition.minimum, style)
     private val defaults = DockLayout().reconcile(panels)
     internal var layout = defaults
@@ -98,10 +105,12 @@ class Workspace internal constructor(
         val panel = panels[id] ?: return false
         if (docking == null) {
             val tabs = layout.tabs(id) ?: return false
-            return update(layout.replace(tabs, tabs.copy(active = id)))
+            val changed = update(layout.replace(tabs, tabs.copy(active = id)))
+            main.input.select(id)
+            return changed
         }
         val changed = update(layout.open(panel))
-        if (isDetached(id)) windows.activate(id)
+        if (isDetached(id)) windows.activate(id) else main.input.select(id)
         return changed
     }
 
@@ -160,7 +169,11 @@ class Workspace internal constructor(
     internal fun paintPanel(id: String, context: PanelContext, scene: Scene, box: Rect) {
         val paint = definition.content[id] ?: return
         scene.scope(id) {
-            scene.inside(box) { paint(context, scene, Rect(0.0, 0.0, box.w, box.h)) }
+            scene.inside(box) {
+                val local = Rect(0.0, 0.0, box.w, box.h)
+                if (id in inputs) scene.passiveArea("${this.id}/dock/input/$id", local)
+                paint(context, scene, local)
+            }
         }
     }
 
@@ -176,6 +189,7 @@ class Workspace internal constructor(
         val ok = windows.sync(previous, next, restoring)
         if (!ok) layout = previous
         windows.transfer(edit, layout)
+        windows.reconcileInput()
         invalidate()
         return ok && previous != next
     }
@@ -207,6 +221,7 @@ class Workspace internal constructor(
     }
 
     override fun cancel() {
+        main.input.cancel()
         drag = null
         resize = null
         invalidate()
@@ -217,12 +232,20 @@ class Workspace internal constructor(
         windows.appearance()
         main.paint(scene, bounds)
     }
+    override fun activate(hit: Hit) { if (!disposed) main.input.activate(hit) }
+    override fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean, hit: Hit?) =
+        main.input.press(at, clicks, shift, middle, hit)
+    override fun drag(at: Pt) = main.input.drag(at)
+    override fun release(at: Pt) = main.input.release(at)
     override fun key(event: Key) = !disposed && main.key(event)
-    override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = main.scroll(dy)
+    override fun keyUp(event: Key) = main.input.keyUp(event)
+    override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = main.wheel(at, dx, dy, zoom)
     override fun blur() = main.blur()
     override fun closed() {
         if (disposed) return
         disposed = true
+        main.retired = true
+        main.input.blur()
         windows.close()
         main.dismiss()
         cancel()

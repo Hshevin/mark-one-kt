@@ -3,7 +3,9 @@ package io.github.hshevin.marki
 /** One input/paint surface. Retains geometry and menu state, never a Scene or native drawing context. */
 internal class DockView(val workspace: Workspace, val key: Int, val window: Window?) {
     private val style get() = workspace.style
-    private val prefix = "${workspace.id}/dock/"
+    val input = DockInput(this)
+    val hasMenu get() = menu != null
+    val prefix = "${workspace.id}/dock/"
     private val context = PanelContext(window, workspace::invalidate)
     var retired = false
     private class Transfer(val id: String, val field: TextField, val layout: DockLayout)
@@ -280,6 +282,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
 
     private fun open(entries: List<MenuEntry>, at: Rect) {
         window?.cancelPointer()
+        input.cancel()
         window?.finishText()
         anchor = at
         menu = MenuState(entries)
@@ -328,7 +331,8 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
 
     fun dismiss() { menu = null }
     fun key(event: Key): Boolean {
-        if (retired || workspace.docking == null) return false
+        if (retired) return false
+        if (workspace.docking == null) return input.key(event)
         menu?.let { return it.key(event, ::dismiss, workspace::invalidate) }
         if (event.name == "f2" && !event.command && !event.alt && !event.control) {
             showPanels()
@@ -338,11 +342,16 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
             workspace.cancel()
             return true
         }
-        return false
+        return input.key(event)
     }
 
-    fun scroll(dy: Double) { if (menu?.scroll(dy) == true) workspace.invalidate() }
+    fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
+        val current = menu ?: return input.wheel(at, dx, dy, zoom)
+        if (current.scroll(dy)) workspace.invalidate()
+    }
+
     fun blur() {
+        input.blur()
         dismiss()
         if (!retired && (workspace.drag == null || workspace.drag?.window == key)) workspace.cancel()
     }

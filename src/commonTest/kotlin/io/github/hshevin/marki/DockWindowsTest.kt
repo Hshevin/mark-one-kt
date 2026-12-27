@@ -64,17 +64,16 @@ class DockWindowsTest {
         }
     }
 
-    private fun start(native: Boolean = true, restore: String? = null) {
+    private fun start(native: Boolean = true, inputEvents: SurfaceContent? = null) {
         main.window = Window(options, main) { window ->
             workspace = window.workspace("desk", docking = DockOptions(nativeWindows = native)) {
                 center { _, _ -> }
-                panel("tools", "Tools", Dock.left(170.0)) { scene, _ ->
+                panel("tools", "Tools", Dock.left(170.0), input = inputEvents) { scene, _ ->
                     this.window!!.field(scene, input, Rect(5.0, 4.0, 115.0, 25.0))
                 }
                 panel("layers", "Layers", Dock.right()) { _, _ -> }
                 panel("props", "Properties", Dock.Tab("layers")) { _, _ -> }
             }
-            if (restore != null) assertTrue(workspace.restore(restore))
             object : WindowContent by workspace {
                 override fun paint(scene: Scene, bounds: Rect) = workspace.paint(scene, work)
             }
@@ -169,6 +168,31 @@ class DockWindowsTest {
         assertFalse(embedded.isDetached("props"))
         assertFalse(embedded.isFloating("props"))
         assertFalse(embedded.detach("props"))
+        main.window.closed()
+    }
+
+    @Test fun reparentingCancelsTheOriginalGestureAndRoutesInputToTheNewClient() {
+        val events = mutableListOf<Any>()
+        start(inputEvents = object : SurfaceContent {
+            override fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean, hit: Hit?) { events += at }
+            override fun release(at: Pt) { events += "released" }
+            override fun cancel() { events += "cancel" }
+            override fun blur() { events += "blur" }
+            override fun key(event: Key): Boolean { events += event.name; return true }
+            override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) { events.add(listOf(at, dx, dy, zoom)) }
+        })
+        val down = work.topLeft + Pt(80.0, 120.0)
+        main.window.surface.press(down)
+        assertTrue(workspace.detach("tools"))
+        main.window.surface.release(down)
+        val child = children.single()
+        child.draw()
+        child.window.surface.wheel(Pt(20.0, 150.0), 3.0, 4.0, zoom = true)
+        child.window.surface.press(Pt(30.0, 100.0))
+        child.window.surface.release(Pt(900.0, -10.0))
+        assertTrue(child.window.surface.key(Key("k")))
+        assertEquals(listOf<Any>(Pt(80.0, 88.0), "cancel", "blur", listOf(Pt(20.0, 118.0), 3.0, 4.0, true),
+            Pt(30.0, 68.0), "released", "k"), events)
         main.window.closed()
     }
 

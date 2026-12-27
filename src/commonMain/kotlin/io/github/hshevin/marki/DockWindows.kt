@@ -18,6 +18,10 @@ internal class DockWindows(
         for (child in children.values) child.window?.invalidate()
     }
 
+    fun reconcileInput() {
+        for (view in views()) view.input.reconcile()
+    }
+
     fun appearance() {
         val mode = owner?.appearance ?: return
         for (child in children.values) child.window?.appearance = mode
@@ -25,7 +29,10 @@ internal class DockWindows(
 
     fun activate(id: String) {
         val key = workspace.layout.detached.firstOrNull { it.root.tabs(id) != null }?.key ?: 0
-        view(key)?.window?.desktop?.activate()
+        view(key)?.let {
+            it.input.select(id)
+            it.window?.desktop?.activate()
+        }
     }
 
     fun current(layout: DockLayout): DockLayout {
@@ -169,10 +176,10 @@ internal class DockWindows(
         val child = host.openChild(options, fit) { win ->
             win.appearance = root.appearance
             view = DockView(workspace, frame.key, win)
-            object : WindowContent {
+            object : WindowContent, SurfaceContent by view.input {
                 override fun paint(scene: Scene, bounds: Rect) = view.paint(scene, bounds)
                 override fun key(event: Key) = view.key(event)
-                override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = view.scroll(dy)
+                override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = view.wheel(at, dx, dy, zoom)
                 override fun blur() = view.blur()
                 override fun mayClose(reason: CloseReason): Boolean {
                     if (reason != CloseReason.QUIT) return true
@@ -182,6 +189,8 @@ internal class DockWindows(
                 override fun closed() {
                     if (children[frame.key] !== view) return
                     children.remove(frame.key)
+                    view.retired = true
+                    view.input.blur()
                     if (root.surface.closed || !root.surface.acceptingInput) return
                     val members = workspace.layout.detached.find { it.key == frame.key }?.root?.panels() ?: return
                     workspace.update(workspace.layout.close(members.toSet()))
@@ -194,6 +203,7 @@ internal class DockWindows(
     private fun retire(view: DockView) {
         children.remove(view.key)
         view.retired = true
+        view.input.blur()
         val window = view.window ?: return
         window.cancelPointer()
         window.finishText()

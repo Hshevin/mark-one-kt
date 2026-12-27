@@ -51,7 +51,7 @@ internal class Layer(val id: String, title: String, private val initial: Rect, v
 }
 
 /** The sample owns every document edit. MarkI only reports a preview and a final rectangle. */
-internal class Artwork(private val redraw: () -> Unit) {
+internal class Artwork(private val redraw: () -> Unit) : SurfaceContent {
     private fun layer(id: String, name: String, box: Rect, color: Int) = Layer(id, name, box, swatches[color], redraw)
     val layers = listOf(
         layer("arch", "拱门", Rect(326.0, 68.0, 230.0, 324.0), 2),
@@ -67,6 +67,16 @@ internal class Artwork(private val redraw: () -> Unit) {
     var bypass = false
         set(value) { if (field != value) { field = value; redraw() } }
     private var zoom: Double? = null
+    private var scaleAtPaint = 1.0
+    private var maxZoom = 1.0
+
+    override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
+        if (zoom && preview == null && at.y >= 40 && dy != 0.0) {
+            this.zoom = (scaleAtPaint * (1 - dy / 300)).coerceIn(minOf(.25, maxZoom), maxZoom)
+            redraw()
+        }
+    }
+
     private var preview: SnapResult? = null
     val selection: Rect
         get() {
@@ -109,6 +119,8 @@ internal class Artwork(private val redraw: () -> Unit) {
         val fit = minOf((bounds.w - 56) / page.w, (bounds.h - 108) / page.h).coerceIn(.15, 2.0)
         val maximum = minOf((bounds.w - 8) / page.w, (bounds.h - 48) / page.h).coerceAtLeast(.15)
         val scale = zoom?.coerceAtMost(maximum) ?: fit
+        scaleAtPaint = scale
+        maxZoom = maximum
         val top = Rect(0.0, 0.0, bounds.w, 40.0)
         fill(top, colors.hover)
         label("画布   600 × 480", Rect(16.0, 0.0, bounds.w - 232, 40.0), 12.0, colors.secondary, true)
