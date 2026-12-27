@@ -64,7 +64,9 @@ sample/build/bin/linuxX64/debugExecutable/MarkISample.kexe
 
 [窗口测试](sample/check-linux.sh) 每次启动专用的 Xvfb，使用其中的剪贴板。检查滚动选中、输入和换焦、中文粘贴、深浅切换、取消关闭后继续编辑和拖动取消。还会连续发送 Ctrl+N、Tab 和字母，确认输入落在新便笺，原来的标题不变。单行与多行输入框都用 GTK 自带的 Unicode 输入，按回车确认「拼」，按 Esc 取消「取」，再检查焦点和最终文字。
 
-用 [AT-SPI 客户端](src/linuxX64Test/atspi.c) 从另一个进程检查控件时，另需 C 编译器、`libatspi2.0-dev`、`at-spi2-core` 和 `dbus-x11`。下面的脚本会先检查原生 GTK 控件，再通过私有 D-Bus 和 Xvfb 操作实际示例。检查项目包括选中和滚动、按坐标命中、弹出菜单、原生输入换焦、只读与密码保护、横向滚动条与分栏的方向和数值。客户端还会调用目录选择按钮，在临时主目录选择带中文和空格的路径，再打开并取消，检查路径没有被覆盖。
+用 [AT-SPI 客户端](src/linuxX64Test/atspi.c) 从另一个进程检查控件时，另需 C 编译器、`libatspi2.0-dev`、`at-spi2-core` 和 `dbus-x11`。下面的脚本会先检查原生 GTK 控件，再通过私有 D-Bus 和 Xvfb 操作实际示例。检查项目包括选中和滚动、按坐标命中、弹出菜单、原生输入换焦、只读与密码保护、横向滚动条与分栏的方向和数值。
+
+客户端还会分别打开文件和目录选择框。脚本在临时主目录中创建 `-历史 [v1].txt`，快速按下并松开 Ctrl+L，粘贴完整路径后按回车。两种选择框都要返回准确路径，再次打开并取消时保留原值。运行时启用 `G_DEBUG=fatal-criticals`，GTK 断言失败会中止测试。
 
 ```sh
 sample/check-access-linux.sh

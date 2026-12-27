@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run the real GTK widget tests and a separate AT-SPI client on a private X server and bus.
-# Requires libgtk-3-dev libatspi2.0-dev at-spi2-core dbus-x11 xvfb xauth xdotool.
+# Requires libgtk-3-dev libatspi2.0-dev at-spi2-core dbus-x11 xvfb xauth xdotool xclip.
 set -eu
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 app=${1:-"$here/build/bin/linuxX64/debugExecutable/MarkISample.kexe"}
@@ -28,6 +28,8 @@ folder=$(mktemp -d)
 export HOME="$folder" XDG_CONFIG_HOME="$folder/config" XDG_DATA_HOME="$folder/data" XDG_CACHE_HOME="$folder/cache"
 chosen="$folder/示例 目录"
 mkdir "$chosen"
+file="$chosen/-历史 [v1].txt"
+printf 'sample\n' > "$file"
 app=$(realpath "$1")
 (cd "$chosen" && HOME="$chosen" G_DEBUG=fatal-criticals exec "$app" </dev/null) &
 pid=$!
@@ -39,12 +41,19 @@ xdotool windowfocus --sync "$window"
 # The X window can appear well before the AT-SPI tree is available.
 ready="$folder/chooser-ready"
 (
-    for answer in open cancel; do
+    for answer in file cancel folder cancel; do
         while [ ! -f "$ready" ]; do sleep .04; done
-        rm "$ready"
-        dialog=$(xdotool search --sync --onlyvisible --name '^选择示例文件夹$' | head -1)
+        dialog=$(xdotool search --sync --onlyvisible --name '^选择(参考文件|示例文件夹)$' | head -1)
         xdotool windowfocus --sync "$dialog"
-        if [ "$answer" = open ]; then
+        if [ "$answer" = file ]; then
+            printf '%s' "$file" | xclip -selection clipboard -loops 1
+            # Release both keys before GTK gets another frame to map the location entry.
+            xdotool key --delay 0 ctrl+l
+            sleep .2
+            xdotool key ctrl+v
+            sleep .12
+            xdotool key Return
+        elif [ "$answer" = folder ]; then
             xdotool key alt+Home
             sleep .4
             xdotool key alt+o
@@ -53,10 +62,12 @@ ready="$folder/chooser-ready"
         fi
         while xdotool getwindowname "$dialog" >/dev/null 2>&1; do sleep .04; done
         xdotool windowfocus --sync "$window"
+        # The next accessibility action needs an active owner window.
+        rm "$ready"
     done
 ) &
 driver=$!
-MARKI_TEST_CHOOSER_READY="$ready" "$3" "$pid" "$chosen"
+MARKI_TEST_CHOOSER_READY="$ready" "$3" "$pid" "$chosen" "$file"
 wait "$driver"
 driver=
 CHECK

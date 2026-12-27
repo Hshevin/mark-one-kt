@@ -1,5 +1,6 @@
 // An external client. No application bindings or in-process test hooks.
 #include <marki/testing/atspi-client.h>
+#include <locale.h>
 
 static void check_list(AtspiAccessible *app) {
     AtspiAccessible *second = expect(app, ATSPI_ROLE_LIST_ITEM, "读书摘记");
@@ -166,38 +167,44 @@ static void check_example(AtspiAccessible *app) {
 
 // Use a single client throughout. The X11 helper must not close the chooser
 // until this process has actually seen it through AT-SPI.
-static void check_folder(AtspiAccessible *app, const char *expected, gboolean cancel) {
-    AtspiAccessible *button = expect(app, ATSPI_ROLE_PUSH_BUTTON, "选择文件夹");
-    g_print("Opening folder picker for %s\n", cancel ? "cancel" : "selection");
-    click(button);
-    g_object_unref(button);
-    AtspiAccessible *dialog = expect(app, ATSPI_ROLE_FILE_CHOOSER, "选择示例文件夹");
-    for (int i = 0; i < 100 && !state(dialog, ATSPI_STATE_SHOWING); ++i) tick();
-    g_assert_true(state(dialog, ATSPI_STATE_SHOWING));
+static void check_picker(AtspiAccessible *app, const char *button_name, const char *title, const char *expected) {
     const char *ready = g_getenv("MARKI_TEST_CHOOSER_READY");
-    if (ready) g_assert_true(g_file_set_contents(ready, "", 0, NULL));
-    for (int i = 0; i < 120 && state(dialog, ATSPI_STATE_SHOWING); ++i) tick();
-    g_assert_false(state(dialog, ATSPI_STATE_SHOWING));
-    g_object_unref(dialog);
-    AtspiAccessible *caption = expect(app, ATSPI_ROLE_STATIC, expected);
-    char *path = atspi_accessible_get_name(caption, NULL);
-    g_assert_cmpstr(path, ==, expected);
-    g_free(path);
-    g_object_unref(caption);
-    g_print("Native folder picker %s OK\n", cancel ? "cancel" : "selection");
+    // Select once, then reopen and cancel. Both must show the same exact path.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        AtspiAccessible *button = expect(app, ATSPI_ROLE_PUSH_BUTTON, button_name);
+        click(button);
+        g_object_unref(button);
+        AtspiAccessible *dialog = expect(app, ATSPI_ROLE_FILE_CHOOSER, title);
+        for (int i = 0; i < 100 && !state(dialog, ATSPI_STATE_SHOWING); ++i) tick();
+        g_assert_true(state(dialog, ATSPI_STATE_SHOWING));
+        if (ready) {
+            g_assert_true(g_file_set_contents(ready, "", 0, NULL));
+            // On bare Xvfb the parent stays inactive until the driver restores focus.
+            for (int i = 0; i < 120 && g_file_test(ready, G_FILE_TEST_EXISTS); ++i) tick();
+            g_assert_false(g_file_test(ready, G_FILE_TEST_EXISTS));
+        }
+        for (int i = 0; i < 120 && state(dialog, ATSPI_STATE_SHOWING); ++i) tick();
+        g_assert_false(state(dialog, ATSPI_STATE_SHOWING));
+        g_object_unref(dialog);
+        AtspiAccessible *caption = expect(app, ATSPI_ROLE_STATIC, expected);
+        char *path = atspi_accessible_get_name(caption, NULL);
+        g_assert_cmpstr(path, ==, expected);
+        g_free(path);
+        g_object_unref(caption);
+    }
+    g_print("Native picker selection and cancellation OK for %s\n", expected);
 }
 
 int main(int argc, char **argv) {
-    g_assert_true(argc == 2 || argc == 3);
+    setlocale(LC_CTYPE, ""); // Keep non-ASCII picker paths readable in GLib diagnostics.
+    g_assert_true(argc >= 2 && argc <= 4);
     g_assert_cmpint(atspi_init(), ==, 0);
     AtspiAccessible *app = application(atoi(argv[1]));
+    if (argc == 4) check_picker(app, "选择文件…", "选择参考文件", argv[3]);
     check_list(app);
     check_editor(app);
     check_example(app);
-    if (argc == 3) {
-        check_folder(app, argv[2], FALSE);
-        check_folder(app, argv[2], TRUE);
-    }
+    if (argc >= 3) check_picker(app, "选择文件夹", "选择示例文件夹", argv[2]);
     g_object_unref(app);
     atspi_exit();
     return 0;
