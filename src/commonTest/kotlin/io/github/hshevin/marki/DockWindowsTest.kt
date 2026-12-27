@@ -177,6 +177,21 @@ class DockWindowsTest {
         main.window.closed()
     }
 
+    @Test fun commandsActivateTheReceivingHostEvenWithoutGlobalCoordinates() {
+        main.location = null
+        start()
+        assertTrue(workspace.detach("props"))
+        val child = children.single()
+        assertTrue(workspace.dock("tools", Dock.Tab("props")))
+        assertEquals(1, child.activations)
+        assertTrue(workspace.dock("tools", Dock.left()))
+        assertEquals(1, main.activations)
+        assertTrue(workspace.dock("props", Dock.Tab("layers")))
+        assertEquals(2, main.activations)
+        assertFalse(workspace.isDetached("props"))
+        main.window.closed()
+    }
+
     @Test fun reparentingCancelsTheOriginalGestureAndRoutesInputToTheNewClient() {
         val events = mutableListOf<Any>()
         start(inputEvents = object : SurfaceContent {

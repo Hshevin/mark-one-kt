@@ -129,7 +129,11 @@ class Workspace internal constructor(
             is Dock.Tab -> DockDrop.Tab(dock.with)
             is Dock.Floating -> DockDrop.Free(dock.bounds)
         }
-        return update(layout.move(DockTabs(listOf(id)), drop))
+        val fromChild = isDetached(id)
+        val changed = update(layout.move(DockTabs(listOf(id)), drop))
+        // A keyboard/menu move must leave the receiving window reachable just like a pointer drop.
+        if (changed && (fromChild || isDetached(id))) windows.activate(id)
+        return changed
     }
 
     // A reset also invalidates any outstanding command, even when the previous layout was the default.
