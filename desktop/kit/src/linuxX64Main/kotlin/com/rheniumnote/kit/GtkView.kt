@@ -38,13 +38,14 @@ class GtkView(
     )
 
     val widget get() = checkNotNull(kit_gtk_widget(checkNotNull(handle)))
-    val composing get() = handle?.let { kit_gtk_composing(it) != 0 } == true
+    val composing get() = handle?.let { kit_composing(it) != 0 } == true
 
-    val surface = Surface(object : SystemSurface() {
+    private val peer = object : SystemSurface() {
         override val handle get() = checkNotNull(this@GtkView.handle)
         override fun redraw() = requestFrame()
         override fun showEditor(visible: Boolean) = kit_gtk_show_editor(handle, if (visible) 1 else 0)
-    }, content)
+    }
+    val surface = Surface(peer, content).also(peer::connect)
 
     private fun pointer(kind: Int, at: Pt, dx: Double, dy: Double, flags: Int) {
         val action = when (kind) {

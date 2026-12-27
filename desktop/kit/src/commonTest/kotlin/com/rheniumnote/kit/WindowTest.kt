@@ -83,7 +83,7 @@ class WindowTest {
         }
         fun draw() = host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
         draw()
-        val field = ControlInfo(title.id, at, title.label, Role.FIELD)
+        val field = ControlInfo(title.id, at, title.label, Role.FIELD, value = "")
         assertEquals(field, controls.single())
         assertEquals(title.id, host.surface.targets.single().id)
         host.focus(title)
@@ -94,7 +94,7 @@ class WindowTest {
         assertEquals(1, edits)
         assertEquals(1, moved)
         assertTrue(host.surface.targets.isEmpty())
-        assertEquals(field.copy(focused = true), controls.single())
+        assertEquals(field.copy(focused = true, nativeEditor = true, acts = setOf(Act.FOCUS, Act.PRESS)), controls.single())
     }
 
     @Test fun contentCanScheduleWorkDuringConstructionAndFailureClosesTheSurface() {

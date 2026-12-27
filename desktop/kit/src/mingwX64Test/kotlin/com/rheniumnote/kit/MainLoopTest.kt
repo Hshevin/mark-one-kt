@@ -10,6 +10,20 @@ import kotlin.test.*
 import platform.windows.*
 
 class MainLoopTest {
+    @Test fun delayedHintsFollowTheLiveTargetAndNeverTakeInput() {
+        val window = start()
+        SemanticsTest().delayedHint { done ->
+            while (!done()) dispatch(take(window, WM_TIMER))
+        }
+    }
+
+    @Test fun deferredActionsRequireTheSameLiveTargetOnTheNextTurn() {
+        val window = start()
+        SemanticsTest().deferredActions { done ->
+            while (!done()) dispatch(take(window, WM_APP))
+        }
+    }
+
     // Remove a real message now, then let the test decide when it is safe to dispatch.
     private fun take(window: HWND?, kind: Int): CValue<MSG> = memScoped {
         val msg = alloc<MSG>()

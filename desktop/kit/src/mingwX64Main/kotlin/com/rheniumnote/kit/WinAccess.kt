@@ -1,0 +1,74 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package com.rheniumnote.kit
+
+import com.rheniumnote.core.geometry.Rect
+import com.rheniumnote.kit.system.*
+import kotlinx.cinterop.*
+import platform.windows.*
+
+/**
+ * A single visible region of the client area. The shell forwards WM_GETOBJECT to the front
+ * region only. Hiding a tab or opening a modal panel ends the lifetime of all its UIA objects.
+ */
+class WinAccess(private var window: HWND, private val source: AccessibilitySource) {
+    private var area: Rect? = null
+    private var density = 1.0
+    private var link: AccessLink? = null
+    private var binding: COpaquePointer? = null
+    private var sent: Semantics? = null
+
+    internal fun acquireProvider() = kit_win_access_provider(binding)
+
+    fun attach(parent: HWND) {
+        hide()
+        window = parent
+    }
+
+    fun place(box: Rect, scale: Double) {
+        if (box.w <= 0 || box.h <= 0) return hide()
+        if (box == area && density == scale) return
+        area = box
+        density = scale
+        binding?.let { kit_win_access_place(it, box.x, box.y, box.w, box.h, scale) }
+    }
+
+    /** Return null to let the default window procedure serve other accessibility protocols. */
+    fun query(w: WPARAM, l: LPARAM): LRESULT? {
+        val box = area ?: return null
+        if (kit_win_access_request(l) == 0) return null
+        if (binding == null) {
+            val owner = AccessLink(source)
+            val handle = kit_win_access(window, owner.owner, owner.callback)
+            if (handle == null) {
+                owner.close()
+                return null
+            }
+            link = owner
+            binding = handle
+            kit_win_access_place(handle, box.x, box.y, box.w, box.h, density)
+            // A returning tab can already have a published frame.
+            sync()
+        }
+        return kit_win_access_object(binding, w, l).takeUnless { it == 0L }
+    }
+
+    fun sync() {
+        val handle = binding ?: return
+        val next = source.semantics
+        if (sent === next) return
+        sent = next
+        next.withNativeNodes { nodes, count, focus -> kit_win_access_update(handle, nodes, count, focus) }
+    }
+
+    fun hide() {
+        area = null
+        val handle = binding ?: return
+        val owner = link
+        binding = null
+        link = null
+        sent = null
+        kit_win_access_close(handle)
+        owner?.close()
+    }
+}

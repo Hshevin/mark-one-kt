@@ -25,6 +25,7 @@ static inline const char *kit_gtk_key_name(guint keyval, char ascii[2]) {
         case GDK_KEY_KP_Subtract: return "-";
         case GDK_KEY_F1: return "f1";
         case GDK_KEY_F2: return "f2";
+        case GDK_KEY_F6: return "f6";
         case GDK_KEY_F3: return "f3";
         case GDK_KEY_F9: return "f9";
         case GDK_KEY_F11: return "f11";

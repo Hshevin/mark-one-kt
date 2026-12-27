@@ -1,4 +1,4 @@
 package = com.rheniumnote.kit.system
 headers = window.h winView.h
 headerFilter = window.h winView.h
-linkerOpts = -ld2d1 -ldwrite -luser32 -lgdi32 -lcomdlg32 -lcomctl32 -limm32 -ladvapi32
+linkerOpts = -ld2d1 -ldwrite -luser32 -lgdi32 -lcomdlg32 -lcomctl32 -limm32 -ladvapi32 -lole32 -loleaut32 -luuid

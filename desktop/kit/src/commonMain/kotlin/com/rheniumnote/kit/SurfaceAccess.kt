@@ -1,0 +1,204 @@
+package com.rheniumnote.kit
+
+import com.rheniumnote.core.geometry.Pt
+import com.rheniumnote.core.geometry.Rect
+
+/** Coordinates focus and native notifications without retaining a drawing context. */
+internal class SurfaceAccess(
+    private val surface: Surface, private val controls: Controls, private val peer: SurfacePeer,
+) {
+    private var sent = Semantics.EMPTY
+    private var panel: Controls? = null
+    private var covered = false
+    private var described = false
+    private var navigating = false
+    private var dispatching = false
+    private class Request(val serial: Long, val act: Act, val text: String?)
+    private var pending: Request? = null
+    private var posted = false
+    var modal = false
+        private set
+    val snapshot get() = if (covered && panel == null) Semantics.EMPTY else controls.semantics
+
+    fun enable() {
+        if (surface.closed || controls.describing) return
+        controls.requestFrame = surface::invalidate
+        controls.enableSemantics()
+        panel?.enableSemantics()
+    }
+
+    fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
+        described = true
+        scene.onModal = {
+            modal = true
+            navigating = false
+            surface.clearFields()
+        }
+        try {
+            if (covered || panel != null) scene.collect(bounds, null, draw)
+            else controls.describe(scene, bounds, draw)
+        } finally { scene.onModal = null }
+    }
+
+    fun beginFrame() {
+        described = false
+        modal = false
+    }
+
+    fun endFrame() {
+        if (!described && panel == null) controls.showPanel(null)
+        // A second invalidation may postpone dispatch for another frame. Retire a missing target
+        // immediately so a stale request cannot block the replacement's first action.
+        pending?.let { if (controls.target(it.serial, it.act) == null) cancelPending() }
+        send()
+    }
+
+    private fun send() {
+        if (surface.closed || !controls.describing) return
+        val old = sent
+        val next = snapshot
+        if (old === next) return
+        sent = next
+        peer.semanticsChanged(old, next)
+    }
+
+    fun cover(hidden: Boolean) {
+        if (covered == hidden) return
+        covered = hidden
+        cancelPending()
+        if (panel == null) {
+            controls.showPanel(null)
+            send()
+            if (!hidden && controls.describing) surface.invalidate()
+        }
+    }
+
+    fun overlay(next: Controls?, origin: Pt) {
+        if (surface.closed) return
+        if (panel !== next) {
+            cancelPending()
+            controls.showPanel(null)
+            panel = next
+        }
+        controls.showPanel(next, origin)
+        send()
+    }
+
+    fun leave() {
+        cancelPending()
+        navigating = false
+        controls.unfocus()
+    }
+
+    fun close() {
+        cancelPending()
+        panel = null
+        sent = Semantics.EMPTY
+        controls.detach()
+        peer.detachSemantics()
+    }
+
+    fun cancelPending() { pending = null }
+
+    /** A dirty embedded view cannot be laid out on demand. Keep just the request, never its target.
+     * Recheck on a later turn so actions cannot start a modal loop inside the native paint callback. */
+    fun frameReady() {
+        if (pending == null || posted || surface.needsFrame) return
+        posted = true
+        surface.post {
+            posted = false
+            val request = pending ?: return@post
+            if (surface.needsFrame) return@post
+            pending = null
+            perform(request.serial, request.act, request.text)
+        }
+    }
+
+    private fun defer(serial: Long, act: Act, text: String?): Boolean {
+        if (surface.relayout != null || !surface.canAct || controls.target(serial, act) == null) return false
+        if (act == Act.SET_TEXT && text == null) return false
+        pending = Request(serial, act, text)
+        surface.redraw()
+        return true
+    }
+
+    fun perform(serial: Long, act: Act, text: String?): Boolean {
+        if (dispatching || !surface.canAct || surface.pressed || peer.composing || covered && panel == null) return false
+        dispatching = true
+        try {
+            if (pending != null) return false
+            if (panel == null && !surface.refreshActions()) return defer(serial, act, text)
+            val target = controls.target(serial, act) ?: return false
+            val field = target.field
+            if (field != null) {
+                if (act == Act.PRESS || act == Act.FOCUS) {
+                    surface.focus(field)
+                    return surface.focused === field
+                }
+                if (act != Act.SET_TEXT || text == null || field.readOnly || surface.editing === field) return false
+                if (surface.focused != null) {
+                    surface.finishText()
+                    if (surface.focused != null) return false
+                    if (!surface.refreshActions()) return defer(serial, act, text)
+                    if (controls.target(serial, act)?.field !== field) return false
+                }
+                if (field.update(text)) {
+                    field.onEnd()
+                    surface.invalidate()
+                }
+                return true
+            }
+            // Moving the accessibility cursor must not detach an editor. A Done button can
+            // disappear as soon as the edit ends, so only PRESS commits the current text.
+            return controls.dispatch(serial, act, text) { hit ->
+                surface.finishText()
+                surface.activate(hit)
+            }
+        } finally { dispatching = false }
+    }
+
+    /** Standalone windows keep their ordinary field-only Tab order until F6 is pressed. */
+    fun key(event: Key): Boolean {
+        if (event.command || event.alt || event.control || surface.pressed || surface.relayout == null) return false
+        if (event.name == "f6") {
+            if (navigating) {
+                leave()
+                surface.invalidate()
+                return true
+            }
+            surface.finishText()
+            enable()
+            navigating = true
+        }
+        if (!navigating) return false
+        // Hand the whole navigation sequence, including the next Enter, back to the list.
+        when (event.name) {
+            "up", "down", "home", "end", "pageUp", "pageDown" -> {
+                leave()
+                return false
+            }
+        }
+        if (!surface.refreshActions() || modal) {
+            leave()
+            return false
+        }
+        val order = snapshot.nodes.filter { Act.FOCUS in it.info.acts && !it.info.offscreen && it.info.role != Role.FIELD }
+        if (order.isEmpty() || event.name == "escape") {
+            leave()
+            surface.invalidate()
+            return true
+        }
+        val current = order.indexOfFirst { it.serial == (controls.focusedSerial ?: snapshot.focus) }
+        val index = when (event.name) {
+            "tab", "f6" -> if (current < 0) { if (event.shift) order.lastIndex else 0 }
+                else (current + if (event.shift) -1 else 1).mod(order.size)
+            "enter", "space" -> {
+                order.getOrNull(current)?.let { perform(it.serial, Act.PRESS, null) }
+                return true
+            }
+            else -> return false
+        }
+        perform(order[index].serial, Act.FOCUS, null)
+        return true
+    }
+}

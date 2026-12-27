@@ -9,6 +9,9 @@ data class FieldStyle(val dark: Boolean, val background: Rgba, val foreground: R
 
 /** Native services for one view in an existing window. All boxes use local logical coordinates. */
 interface SurfacePeer {
+    val composing: Boolean get() = false
+    fun semanticsChanged(old: Semantics, next: Semantics) {}
+    fun detachSemantics() {}
     fun redraw()
     fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean
     fun place(box: Rect, style: FieldStyle)
@@ -35,7 +38,7 @@ interface SurfaceContent {
  * A single event and editing lifetime, shared by standalone windows and embedded native views.
  * Run on the UI thread. The host supplies the drawing context only for the duration of [frame].
  */
-class Surface internal constructor(private val peer: SurfacePeer) {
+class Surface internal constructor(private val peer: SurfacePeer) : AccessibilitySource {
     constructor(peer: SurfacePeer, content: SurfaceContent) : this(peer) { attach(content) }
 
     private lateinit var content: SurfaceContent
@@ -49,6 +52,9 @@ class Surface internal constructor(private val peer: SurfacePeer) {
     init { MainLoop.start() }
 
     private val controls = Controls(::redraw)
+    private val access = SurfaceAccess(this, controls, peer)
+    private val hint = Hint(this)
+    private var drawing = false
     private val timers = mutableSetOf<ViewTimer>()
     private val fields = linkedMapOf<TextField, Placement>()
     private var density = 1.0
@@ -74,7 +80,33 @@ class Surface internal constructor(private val peer: SurfacePeer) {
     internal var acceptingInput = true
     private var dirty = false
     private val open get() = !closed && acceptingInput
-    private fun redraw() { if (open) peer.redraw() }
+    internal val canAct get() = open && !drawing
+    internal val needsFrame get() = dirty
+    internal fun redraw() { if (open) peer.redraw() }
+
+    override val semantics get() = access.snapshot
+    override fun enableSemantics() = access.enable()
+    override fun perform(serial: Long, act: Act, text: String?) = access.perform(serial, act, text)
+
+    /** Wrap the live scene inside [frame]. Snapshots and background renders must skip this call. */
+    fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
+        access.describe(scene, bounds, draw)
+        hint.paint(scene, bounds)
+    }
+
+    /** A modal panel drawn in the same native view supplies its own local coordinates. */
+    fun overlay(panel: Controls?, origin: Pt = Pt.ZERO) = access.overlay(panel, origin)
+    internal fun clearFields() = fields.clear()
+    internal fun activate(hit: Hit) {
+        if (open) {
+            content.activate(hit)
+            invalidate()
+        }
+    }
+    internal fun refreshActions(): Boolean {
+        refresh()
+        return canAct && !dirty
+    }
 
     fun invalidate() {
         if (!open) return
@@ -103,19 +135,23 @@ class Surface internal constructor(private val peer: SurfacePeer) {
         this.density = density
         layout(draw)
         if (open) arrange()
+        if (open) access.frameReady()
     }
 
     internal fun layout(draw: (MutableList<Hit>, String?, String?) -> Unit) {
         dirty = false
         fields.clear()
-        controls.begin(draw)
+        drawing = true
+        access.beginFrame()
+        try { controls.begin(draw) } finally { drawing = false }
+        access.endFrame()
     }
 
     private fun refresh() { if (dirty) relayout?.invoke() }
 
     /** Register a field for this frame, in Tab order. Returns the visible part of its box. */
     fun field(scene: Scene, field: TextField, box: Rect, style: FieldStyle): Rect? {
-        val visible = scene.fieldBounds(field, box, focused === field) ?: return null
+        val visible = scene.fieldBounds(field, box, focused === field, focused === field && !obscured) ?: return null
         fields[field] = Placement(visible, style, density)
         return visible
     }
@@ -132,6 +168,7 @@ class Surface internal constructor(private val peer: SurfacePeer) {
     private fun focus(field: TextField, initial: Placement?) {
         if (!open) return
         if (focused === field) {
+            controls.unfocus()
             if (initial != null && placed == null) arrange(initial)
             return
         }
@@ -141,6 +178,7 @@ class Surface internal constructor(private val peer: SurfacePeer) {
         if (!open || focused != null) return
         refresh()
         if (relayout != null && field !in fields) return
+        access.leave()
         focused = field
         if (initial != null || field in fields) arrange(initial)
         invalidate()
@@ -173,6 +211,8 @@ class Surface internal constructor(private val peer: SurfacePeer) {
     fun cover(area: Rect?) {
         if (closed) return
         cover = area
+        if (area != null) hint.hide()
+        access.cover(area != null)
         updateVisibility()
     }
 
@@ -190,7 +230,10 @@ class Surface internal constructor(private val peer: SurfacePeer) {
 
     /** Only the current native editor may report confirmed text. */
     fun changed(token: Int, text: String) {
-        if (open && serial == token && editing?.update(text) == true) invalidate()
+        if (open && serial == token && editing?.update(text) == true) {
+            controls.unfocus()
+            invalidate()
+        }
     }
 
     fun finishText() {
@@ -208,6 +251,8 @@ class Surface internal constructor(private val peer: SurfacePeer) {
     fun press(at: Pt, clicks: Int = 1, shift: Boolean = false, middle: Boolean = false) {
         if (!open) return
         if (pressed) cancelPointer()
+        hint.hide()
+        access.leave()
         refresh()
         val hit = if (middle) null else targets.hitAt(at)
         val gesture = hit == null || hit.passive
@@ -222,7 +267,8 @@ class Surface internal constructor(private val peer: SurfacePeer) {
         if (!open) return
         if (pressed && !controls.pressed) return content.drag(at)
         if (!pressed) refresh()
-        controls.move(at)
+        val next = controls.hover(at)
+        if (!pressed) hint.hover(next)
     }
 
     fun release(at: Pt, middle: Boolean = false) {
@@ -237,6 +283,8 @@ class Surface internal constructor(private val peer: SurfacePeer) {
     }
 
     fun cancelPointer() {
+        access.cancelPending()
+        hint.hide()
         val raw = pressed && !controls.pressed
         down = null
         controls.cancel()
@@ -247,21 +295,31 @@ class Surface internal constructor(private val peer: SurfacePeer) {
     fun blur() {
         if (!open) return
         cancelPointer()
+        access.leave()
         content.blur()
     }
 
     /** Smooth deltas are logical units. Discrete wheel events use the same step on every platform. */
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean = false, steps: Boolean = false) {
+        access.cancelPending()
+        hint.hide()
         val unit = if (steps) 36.0 else 1.0
         if (open) content.wheel(at, dx * unit, dy * unit, zoom)
     }
 
     fun key(event: Key, composing: Boolean = false): Boolean {
-        if (!open || composing) return false
+        if (!open || composing || peer.composing) return false
+        access.cancelPending()
+        hint.hide()
         if (event.name == "escape" && pressed) {
             cancelPointer()
             return true
         }
+        if (access.modal) {
+            refresh()
+            if (access.modal) return content.key(event)
+        }
+        if (access.key(event)) return true
         val field = focused
         if (event.name == "tab" && !event.command && !event.alt && (field != null || relayout != null)) {
             // An embedded editor may already have focus before its first frame replaces the old Tab order.
@@ -299,12 +357,15 @@ class Surface internal constructor(private val peer: SurfacePeer) {
     fun close() {
         if (closed) return
         closed = true
-        timers.toList().forEach { it.cancel() }
-        cancelPointer()
-        finishText()
-        relayout = null
-        fields.clear()
-        controls.targets.clear()
+        try {
+            timers.toList().forEach { it.cancel() }
+            cancelPointer()
+            finishText()
+        } finally {
+            relayout = null
+            fields.clear()
+            access.close()
+        }
     }
 
     private companion object {

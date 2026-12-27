@@ -6,6 +6,7 @@
 #include <commdlg.h>
 #include <commctrl.h>
 #include <imm.h>
+#include <oleacc.h>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <math.h>
@@ -59,6 +60,8 @@ struct Saved {
 struct Kit {
     KitEvents events;
     HWND window, editor;
+    void *accessOwner, *access;
+    KitAccessAction accessAction;
     ATOM kind;
     int minWidth, minHeight, clips;
     double scale;
@@ -198,7 +201,9 @@ struct Edit {
     void *owner;
     KitWinChange change;
     int token;
-    bool composing;
+    bool composing, readOnly, initialized;
+    wchar_t *label;
+    IAccPropServices *properties;
     HFONT font;
     double scale;
     COLORREF background, foreground;
@@ -212,23 +217,61 @@ int kit_win_composing(void *handle) {
     Edit *edit = editor(handle);
     return edit && edit->composing;
 }
+int kit_composing(void *window) { return kit_win_composing(((Kit *)window)->editor); }
 void kit_win_changed(void *handle) {
     Edit *edit = editor(handle);
-    if (!edit || !edit->change || edit->composing) return;
+    if (!edit || !edit->change || edit->composing || edit->readOnly) return;
     char *text = contents((HWND)handle);
     if (text) edit->change(edit->owner, edit->token, text);
     free(text);
 }
+
+// A cue banner is ignored on multiline EDITs. Annotate the system control on demand
+// without replacing its own text, password, selection or IME accessibility provider.
+static const MSAAPROPID editorNames[] = {
+    // UIAutomationCoreApi.h: Name_Property_GUID (missing in the MinGW headers).
+    {0xc3a6921b, 0x4a99, 0x44f1, {0xbc,0xa6,0x61,0x18,0x70,0x52,0xc4,0x31}},
+    PROPID_ACC_NAME
+};
+static void labelEditor(HWND window, Edit *edit) {
+    wchar_t *label = edit->label;
+    edit->label = nullptr;
+    bool initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    IAccPropServices *props = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_IAccPropServices, (void **)&props))) {
+        for (const auto &name : editorNames)
+            if (editor(window) == edit) props->SetHwndPropStr(window, OBJID_CLIENT, CHILDID_SELF, name, label);
+    }
+    free(label);
+    if (editor(window) == edit) {
+        edit->initialized = initialized;
+        edit->properties = props;
+    } else {
+        release(props);
+        if (initialized) CoUninitialize();
+    }
+}
 static LRESULT CALLBACK editMessage(HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
     Edit *edit = (Edit *)ref;
+    if (!edit) return DefSubclassProc(window, message, wp, lp);
+    if (message == WM_GETOBJECT && edit->label && kit_win_access_request(lp)) {
+        labelEditor(window, edit);
+        if (editor(window) != edit) return 0;
+    }
     if (message == WM_IME_STARTCOMPOSITION) edit->composing = true;
     if (message == WM_NCDESTROY) {
         RemovePropW(window, editKey);
         RemoveWindowSubclass(window, editMessage, id);
+        if (edit->properties)
+            edit->properties->ClearHwndProps(window, OBJID_CLIENT, CHILDID_SELF, editorNames, ARRAYSIZE(editorNames));
     }
     LRESULT result = DefSubclassProc(window, message, wp, lp);
     if (message == WM_NCDESTROY) {
         if (edit->font) DeleteObject(edit->font);
+        free(edit->label);
+        release(edit->properties);
+        if (edit->initialized) CoUninitialize();
         free(edit);
     } else if (message == WM_IME_ENDCOMPOSITION && editor(window) == edit) {
         edit->composing = false;
@@ -237,25 +280,49 @@ static LRESULT CALLBACK editMessage(HWND window, UINT message, WPARAM wp, LPARAM
     return result;
 }
 
-void *kit_win_edit(void *parent, void *owner, KitWinChange change, int token, const char *label,
-                   const char *value, int multiline, int select_all) {
-    Wide text(value, true);
-    DWORD style = WS_CHILD | (multiline ? ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL : ES_AUTOHSCROLL);
-    HWND window = CreateWindowExW(0, L"EDIT", text.text, style, 0, 0, 1, 1, (HWND)parent, nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (!window) return nullptr;
+// The same subclass supplies a name and observes composition for the shell's own fields.
+// Only kit-created editors get an owner and a change callback.
+static Edit *observeEditor(HWND window, const char *label) {
+    if (!window || editor(window)) return nullptr;
+    Wide cue(label);
+    if (*cue.text && !(GetWindowLongW(window, GWL_STYLE) & ES_MULTILINE))
+        SendMessageW(window, EM_SETCUEBANNER, TRUE, (LPARAM)cue.text);
     Edit *edit = (Edit *)calloc(1, sizeof(Edit));
     if (!edit || !SetPropW(window, editKey, edit) || !SetWindowSubclass(window, editMessage, 1, (DWORD_PTR)edit)) {
         RemovePropW(window, editKey);
         free(edit);
+        return nullptr;
+    }
+    if (*cue.text) {
+        edit->label = cue.text;
+        cue.text = nullptr;
+    }
+    return edit;
+}
+
+int kit_win_observe_editor(void *handle, const char *label) {
+    return observeEditor((HWND)handle, label) != nullptr;
+}
+
+void *kit_win_edit(void *parent, void *owner, KitWinChange change, int token, const char *label,
+                   const char *value, int multiline, int select_all, int read_only, int password) {
+    if (multiline && password) return nullptr; // Win32 ignores ES_PASSWORD on multiline edits.
+    Wide text(value, true);
+    DWORD style = WS_CHILD | (multiline ? ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL : ES_AUTOHSCROLL);
+    if (read_only) style |= ES_READONLY;
+    if (password) style |= ES_PASSWORD;
+    HWND window = CreateWindowExW(0, L"EDIT", text.text, style, 0, 0, 1, 1, (HWND)parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!window) return nullptr;
+    Edit *edit = observeEditor(window, label);
+    if (!edit) {
         DestroyWindow(window);
         return nullptr;
     }
     edit->owner = owner;
     edit->change = change;
     edit->token = token;
+    edit->readOnly = read_only;
     SendMessageW(window, EM_SETLIMITTEXT, 0, 0);
-    Wide cue(label);
-    SendMessageW(window, EM_SETCUEBANNER, TRUE, (LPARAM)cue.text);
     SendMessageW(window, EM_SETSEL, select_all ? 0 : INT_MAX, select_all ? -1 : INT_MAX);
     return window;
 }
@@ -316,14 +383,16 @@ char *kit_win_end_edit(void *handle) {
     }
     if (GetFocus() == window) SetFocus(GetParent(window));
     if (editor(window) != edit) return nullptr;
-    char *value = edit->composing ? nullptr : contents(window);
+    char *value = edit->composing || edit->readOnly ? nullptr : contents(window);
     DestroyWindow(window);
     return value;
 }
 
-int kit_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all) {
+int kit_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
+             int read_only, int password) {
     Kit *k = (Kit *)window;
-    k->editor = (HWND)kit_win_edit(k->window, k->events.owner, k->events.change, token, label, value, multiline, select_all);
+    k->editor = (HWND)kit_win_edit(k->window, k->events.owner, k->events.change, token, label, value,
+                                   multiline, select_all, read_only, password);
     return k->editor != nullptr;
 }
 void kit_place(void *window, double x, double y, double w, double h, int background, int foreground) {
@@ -362,6 +431,8 @@ const char *kit_win_key(int vk) {
         case VK_F1: return "f1";
         case VK_F2: return "f2";
         case VK_F3: return "f3";
+        case VK_F4: return "f4";
+        case VK_F6: return "f6";
         case VK_F9: return "f9";
         case VK_F11: return "f11";
         case VK_OEM_5: return "\\";
@@ -404,6 +475,15 @@ static bool key(Kit *k, HWND receiver, int vk, bool up) {
     return handled;
 }
 
+// Keyboard navigation (F6) can publish a frame before the first system query.
+static void *accessBinding(Kit *k) {
+    if (!k->access && k->accessAction && k->window) {
+        k->access = kit_win_access(k->window, k->accessOwner, k->accessAction);
+        kit_win_access_place(k->access, 0, 0, 0, 0, k->scale);
+    }
+    return k->access;
+}
+
 static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     Kit *k = (Kit *)GetWindowLongPtrW(window, GWLP_USERDATA);
     if (msg == WM_NCCREATE) {
@@ -417,6 +497,11 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         events.pointer(events.owner, kind, GET_X_LPARAM(lp) / k->scale, GET_Y_LPARAM(lp) / k->scale, 0, 0, flags);
     };
     switch (msg) {
+        case WM_GETOBJECT: {
+            if (!k->accessAction || !kit_win_access_request(lp)) break;
+            if (auto result = kit_win_access_object(accessBinding(k), wp, lp)) return result;
+            break;
+        }
         case WM_PAINT: {
             PAINTSTRUCT ps;
             BeginPaint(window, &ps);
@@ -438,6 +523,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_DPICHANGED: {
             k->scale = LOWORD(wp) / 96.;
+            kit_win_access_place(k->access, 0, 0, 0, 0, k->scale);
             auto next = (RECT *)lp;
             SetWindowPos(window, nullptr, next->left, next->top, next->right - next->left,
                          next->bottom - next->top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -447,7 +533,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_COMMAND:
             if ((HWND)lp == k->editor && HIWORD(wp) == EN_CHANGE) kit_win_changed(k->editor);
             break;
-        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC:
             if ((HWND)lp == k->editor) return (LRESULT)kit_win_color(k->editor, (HDC)wp);
             break;
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: {
@@ -513,7 +599,10 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             releasePointer(k);
             return events.allow(events.owner, KIT_SESSION_END);
         case WM_ENDSESSION: if (wp) DestroyWindow(window); return 0;
-        case WM_DESTROY: k->ended = true; return 0;
+        case WM_DESTROY:
+            k->ended = true;
+            kit_access_bind(k, nullptr, nullptr);
+            return 0;
         case WM_NCDESTROY:
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
             k->window = nullptr;
@@ -575,6 +664,7 @@ void kit_run(void *window) {
 }
 void kit_destroy(void *window) {
     Kit *k = (Kit *)window;
+    kit_access_bind(k, nullptr, nullptr);
     if (k->window) DestroyWindow(k->window);
     if (k->kind) UnregisterClassW(MAKEINTATOM(k->kind), GetModuleHandleW(nullptr));
     discardTarget(k);
@@ -655,3 +745,18 @@ int kit_confirm(void *window, const char *message, const char *accept, const cha
     if (show && SUCCEEDED(show(&dialog, &answer, nullptr, nullptr))) return answer == IDOK;
     return MessageBoxW(k->window, text.text, nullptr, MB_OKCANCEL | MB_DEFBUTTON2) == IDOK;
 }
+
+void kit_access_bind(void *window, void *owner, KitAccessAction callback) {
+    Kit *k = (Kit *)window;
+    void *old = k->access;
+    k->access = nullptr;
+    k->accessOwner = owner;
+    k->accessAction = callback;
+    kit_win_access_close(old);
+}
+
+void kit_access_update(void *window, const KitAccessNode *nodes, int count, long long focus) {
+    kit_win_access_update(accessBinding((Kit *)window), nodes, count, focus);
+}
+
+#include "winAccess.h"

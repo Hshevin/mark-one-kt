@@ -10,6 +10,18 @@ import kotlin.native.runtime.GC
 import kotlin.test.*
 
 class MainLoopTest {
+    @Test fun changingAnotherEmbeddedFieldWaitsForItsCurrentLayout() {
+        SemanticsTest().deferredTextChange(::pump)
+    }
+
+    @Test fun delayedHintsFollowTheLiveTargetAndNeverTakeInput() {
+        SemanticsTest().delayedHint(::pump)
+    }
+
+    @Test fun deferredActionsRequireTheSameLiveTargetOnTheNextTurn() {
+        SemanticsTest().deferredActions(::pump)
+    }
+
     private fun pump(done: () -> Boolean) {
         val deadline = NSDate.dateWithTimeIntervalSinceNow(3.0)
         while (!done() && deadline.timeIntervalSinceNow > 0) autoreleasepool {

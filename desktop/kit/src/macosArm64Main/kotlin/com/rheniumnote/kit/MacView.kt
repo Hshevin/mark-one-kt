@@ -4,6 +4,7 @@ package com.rheniumnote.kit
 
 import com.rheniumnote.core.geometry.Pt
 import com.rheniumnote.core.geometry.Rect
+import com.rheniumnote.kit.mac.KitAccessViewProtocol
 import com.rheniumnote.kit.mac.KitTabObserverProtocol
 import kotlinx.cinterop.*
 import platform.AppKit.*
@@ -18,6 +19,7 @@ internal fun NSEvent.key(): Key? {
         122 -> "f1"
         120 -> "f2"
         99 -> "f3"
+        97 -> "f6"
         101 -> "f9"
         103 -> "f11"
         36, 76 -> "enter"
@@ -46,38 +48,49 @@ internal fun NSEvent.key(): Key? {
 typealias MacPaint = (context: CGContextRef, bounds: Rect, density: Double) -> Unit
 
 /** A native content view for an existing AppKit window. It never starts or stops the application. */
-class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : NSView(frame) {
+class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : NSView(frame), KitAccessViewProtocol {
     internal var host: Surface? = null
         private set
     private var paint: MacPaint? = null
     private var active: MacEditor? = null
     private var tabs: TabSelection? = null
+    private var access: MacAccess? = null
     internal val editor get() = active?.view
     private var direct = backing != null
 
     internal val peer = object : SurfacePeer {
+        override val composing get() = editor?.hasMarkedText() == true
+        override fun semanticsChanged(old: Semantics, next: Semantics) { access?.sync() }
+        override fun detachSemantics() {
+            access?.detach()
+            access = null
+        }
         override fun redraw() { needsDisplay = true }
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
             val target = host ?: return false
             if (active != null || window == null) return false
             val input = MacEditor(target, token, field, box)
             active = input
-            addSubview(input.scroll)
+            addSubview(input.container)
             input.place(box, style)
             input.focus(style.selectAll)
+            access?.editor = input.element
             return true
         }
         override fun place(box: Rect, style: FieldStyle) { active?.place(box, style) }
         override fun showEditor(visible: Boolean) {
             val input = active ?: return
             val responder = window?.firstResponder
-            input.scroll.hidden = !visible
-            if (!visible && responder == input.view) window?.makeFirstResponder(this@MacView)
-            if (visible && (responder == null || responder == this@MacView)) window?.makeFirstResponder(input.view)
+            val focused = responder != null && responder == input.view
+            input.container.hidden = !visible
+            if (!visible && focused) window?.makeFirstResponder(this@MacView)
+            if (visible && (responder == null || responder == this@MacView)) window?.makeFirstResponder(input.target)
+            access?.editor = input.element.takeIf { visible }
         }
         override fun endEdit(): String? {
             val input = active ?: return null
             active = null
+            access?.editor = null
             return input.end()
         }
         override fun copy(text: String): Boolean = NSPasteboard.generalPasteboard.run {
@@ -98,9 +111,22 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     internal fun attach(surface: Surface, draw: MacPaint) {
         check(host == null)
         host = surface
+        access = MacAccess(this, surface)
         paint = draw
         needsDisplay = true
     }
+
+    /** While a modal child is up, assistive tools must not interact with controls behind it. */
+    fun accessibilityOverlay(child: NSView?) { access?.overlay = child }
+
+    override fun isAccessibilityElement() = access != null
+    override fun accessibilityRole() = NSAccessibilityGroupRole
+    override fun accessibilityAttributeValue(attribute: String) = MacAccess.viewAttribute(this, attribute)
+    override fun accessibilityChildren() = access?.children().orEmpty()
+    override fun accessibilityVisibleChildren() = access?.children(visible = true).orEmpty()
+    override fun accessibilityChildrenInNavigationOrder() = accessibilityChildren()
+    override fun accessibilityFocusedUIElement() = access?.focused() ?: this
+    override fun accessibilityHitTest(point: CValue<NSPoint>) = access?.hit(point) ?: this
 
     /** Call when showing or activating a system tab. A detached tab can have a new group. */
     fun watchTabGroup() {
@@ -126,7 +152,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     override fun isFlipped() = true
     override fun isOpaque() = backing != null
     // NSWindow can move focus before mouseDown. Keep an active editor until the surface ends the edit.
-    override fun acceptsFirstResponder() = active?.scroll?.hidden != false
+    override fun acceptsFirstResponder() = active?.container?.hidden != false
     override fun viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
     override fun viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true }
 

@@ -62,12 +62,17 @@ class TextField(
     val multiline: Boolean = false,
     val onEnd: () -> Unit = {},
     val onSubmit: () -> Unit = {},
+    val readOnly: Boolean = false,
+    val password: Boolean = false,
     val onChange: (String) -> Unit = {},
 ) {
+    init { require(!password || !multiline) { "Password fields must use a single line" } }
+
     var text: String = normalizeFieldText(initial, multiline)
         private set
 
     internal fun update(value: String): Boolean {
+        if (readOnly) return false
         val next = normalizeFieldText(value, multiline)
         if (text == next) return false
         text = next
@@ -138,7 +143,8 @@ class Window internal constructor(
 
     private fun render(canvas: Canvas, bounds: Rect, layoutOnly: Boolean) {
         val draw = { hits: MutableList<Hit>, hover: String?, pressed: String? ->
-            content.paint(Scene(canvas, options.colors(dark), scale, hits, hover, pressed), bounds)
+            val scene = Scene(canvas, options.colors(dark), scale, hits, hover, pressed)
+            surface.describe(scene, bounds) { content.paint(scene, bounds) }
         }
         if (layoutOnly) surface.layout(draw) else surface.frame(scale, draw)
     }
@@ -155,7 +161,8 @@ class Window internal constructor(
             } else {
                 val line = minOf(24.0, box.h)
                 val rows = if (field.multiline) (box.h / line).toInt().coerceAtLeast(1) else 1
-                field.text.lineSequence().take(rows).forEachIndexed { i, value ->
+                val display = if (field.password) "•".repeat(field.text.length) else field.text
+                display.lineSequence().take(rows).forEachIndexed { i, value ->
                     scene.label(value, Rect(4.0, line * i, box.w - 8, line), 14.0, style.foreground)
                 }
             }

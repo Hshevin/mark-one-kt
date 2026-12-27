@@ -13,5 +13,10 @@ void *kit_gtk_create(void *owner, void (*draw)(void *, void *, double, double, d
                      KitPointer pointer, void (*change)(void *, int, const char *));
 void *kit_gtk_widget(void *view);
 void kit_gtk_focus_canvas(void *view);
-int kit_gtk_composing(void *view);
 void kit_gtk_show_editor(void *view, int visible);
+
+// A custom host may keep its own event handlers and mount just the accessible drawing area.
+void *kit_gtk_area_create(void);
+void kit_gtk_area_bind(void *drawing, void *owner, KitAccessAction callback);
+void kit_gtk_area_update(void *drawing, const KitAccessNode *nodes, int count, long long focus);
+void kit_gtk_area_release(void *drawing);

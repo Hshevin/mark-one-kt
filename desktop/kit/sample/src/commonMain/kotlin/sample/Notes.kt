@@ -4,8 +4,6 @@ import com.rheniumnote.core.geometry.Pt
 import com.rheniumnote.core.geometry.Rect
 import com.rheniumnote.core.model.Rgba
 import com.rheniumnote.kit.*
-import kotlin.math.max
-import kotlin.math.min
 
 private fun gray(value: Int) = Rgba(value, value, value)
 private fun palette(dark: Boolean): Colors {
@@ -22,6 +20,75 @@ private val sample = WindowOptions("org.example.kit.notes", "Kit Notes", 860, 56
 
 private const val ROW = 58.0
 private const val HANDLE = 22.0
+
+private fun Scene.caption(
+    id: String, words: String, at: Rect, size: Double = 13.0, role: Role = Role.TEXT, subject: String? = null,
+) {
+    label(words, at, size, colors.secondary)
+    if (describing) describe(ControlInfo(id, at, words, role, subject = subject))
+}
+
+private class InputExample(private val window: Window, private val back: () -> Unit) : WindowContent {
+    private val list = ListView()
+    private var rail = Rect(0.0, 0.0, 0.0, 0.0)
+    private var selected = 0
+    private var value = readOnly(0)
+    private val password = TextField("password", "安全输入", password = true)
+
+    private fun title(index: Int) = "第 ${index + 1} 行"
+    private fun enabled(index: Int) = index != 1
+    private fun readOnly(index: Int) = TextField("number", "只读内容", title(index), readOnly = true)
+
+    private fun row(index: Int) = ListRow("line-$index", title(index), enabled = enabled(index)) {
+        window.cancelPointer()
+        window.finishText()
+        if (selected != index) {
+            selected = index
+            value = readOnly(index)
+        }
+        window.invalidate()
+    }
+
+    override fun key(event: Key): Boolean {
+        if (event.name == "escape") { back(); return true }
+        return list.key(event, COUNT, HEIGHT, selected, ::row)
+    }
+
+    override fun scroll(at: Pt, by: Pt) {
+        if (rail.contains(at) && list.scroll.scroll(by.y)) window.invalidate()
+    }
+
+    override fun paint(scene: Scene, bounds: Rect) = with(scene) {
+        val side = 218.0
+        val x = side + 28
+        val width = bounds.w - x - 28
+        fill(bounds, colors.paper)
+        label("一万行", Rect(21.0, 12.0, 90.0, 36.0), 20.0, strong = true)
+        button("back", "返回便笺", Rect(side - 98, 14.0, 84.0, 32.0), hint = "返回便笺并清空安全输入 (Esc)", action = back)
+        rail = Rect(9.0, 60.0, side - 18, bounds.h - 70)
+        list.paint(scene, "lines", "一万行", rail, COUNT, HEIGHT, selected, ::row, window::invalidate) { i, at ->
+            if (i == selected || active("line-$i")) rounded(at.copy(h = HEIGHT - 2),
+                if (i == selected) colors.pressed else colors.hover)
+            label(title(i), Rect(12.0, at.y, at.w - 22, HEIGHT), 14.0, if (enabled(i)) colors.text else colors.disabled)
+        }
+        line(side, 0.0, 1.0, bounds.h)
+        label("输入示例", Rect(x, 12.0, width, 36.0), 20.0, strong = true)
+        line(x, 59.0, width)
+        label("只读内容", Rect(x, 82.0, width, 25.0), strong = true)
+        window.field(scene, value, Rect(x, 111.0, width, 34.0))
+        line(x, 147.0, width)
+        caption("copy-number", "选中左侧一行后，可以在这里复制行号。", Rect(x, 154.0, width, 24.0))
+        label("安全输入", Rect(x, 212.0, width, 25.0), strong = true)
+        caption("password-help", "返回便笺时清空。请勿输入真实密码。", Rect(x, 284.0, width, 24.0))
+        window.field(scene, password, Rect(x, 241.0, width, 34.0))
+        line(x, 277.0, width)
+    }
+
+    private companion object {
+        const val COUNT = 10_000
+        const val HEIGHT = 36.0
+    }
+}
 
 private class Note(id: Int, title: String, body: String, private val edit: () -> Unit) {
     val key = "note-$id"
@@ -55,27 +122,75 @@ private class Notes(private val window: Window) : WindowContent {
         note("灵感", "用一周记录每天同一扇窗的光线。"),
         note("待办", ""),
     )
-    private var current = items.first()
+    private var selected = 0
+    private val current get() = items[selected]
+    private val list = ListView()
     private var rail = Rect(0.0, 0.0, 0.0, 0.0)
-    private var offset = 0.0
     private var preview: Pt? = null
-    private val maximum get() = max(0.0, items.size * ROW - rail.h)
+    private var menu: MenuState? = null
+    private var example: InputExample? = null
 
-    private fun select(note: Note) {
+    private fun row(index: Int): ListRow {
+        val note = items[index]
+        return ListRow(note.key, note.title.text.ifBlank { "新便笺" }) { select(index) }
+    }
+
+    private fun select(index: Int) {
         window.cancelPointer()
         window.finishText()
-        current = note
+        selected = index
         preview = null
         status = ""
         window.invalidate()
     }
 
     private fun add() {
-        val entry = note("", "")
-        items.add(0, entry)
-        offset = 0.0
-        select(entry)
+        window.cancelPointer()
+        window.finishText()
+        items.add(0, note("", ""))
+        selected = 0
+        list.scroll.scrollTo(0.0)
         dirty()
+    }
+
+    private fun showMenu() {
+        window.cancelPointer()
+        window.finishText()
+        val note = current
+        fun appearance(id: String, label: String, mode: Appearance) =
+            MenuEntry(id, label, checked = mode == window.appearance) { window.appearance = mode }
+        menu = MenuState(listOf(
+            appearance("system", "跟随系统", Appearance.SYSTEM),
+            appearance("light", "浅色", Appearance.LIGHT),
+            appearance("dark", "深色", Appearance.DARK),
+            MenuEntry("example", "输入与列表", detail = "一万行") {
+                example = InputExample(window) {
+                    window.cancelPointer()
+                    window.finishText()
+                    example = null
+                    window.invalidate()
+                }
+            },
+            MenuEntry("clear", "清除参考路径", enabled = note.file != null, danger = true) {
+                note.file = null
+                dirty()
+            },
+        ))
+        window.invalidate()
+    }
+
+    private fun dismiss() {
+        window.cancelPointer()
+        menu = null
+    }
+
+    override fun blur() {
+        if (menu != null) { dismiss(); window.invalidate() }
+    }
+
+    override fun closed() {
+        menu = null
+        example = null
     }
 
     private fun choose() {
@@ -92,6 +207,9 @@ private class Notes(private val window: Window) : WindowContent {
     }
 
     override fun key(event: Key): Boolean {
+        example?.let { return it.key(event) }
+        menu?.let { return it.key(event, ::dismiss, window::invalidate) }
+        if (event.name == "f1") { showMenu(); return true }
         if (event.command && !event.alt && !event.shift) {
             when (event.name) {
                 "n" -> add()
@@ -101,73 +219,58 @@ private class Notes(private val window: Window) : WindowContent {
             }
             return true
         }
-        return false
+        return list.key(event, items.size, ROW, selected, ::row)
     }
 
     override fun scroll(at: Pt, by: Pt) {
-        if (!rail.contains(at)) return
-        val next = (offset + by.y).coerceIn(0.0, maximum)
-        if (next != offset) { offset = next; window.invalidate() }
+        example?.let { return it.scroll(at, by) }
+        val changed = menu?.scroll(by.y) ?: (rail.contains(at) && list.scroll.scroll(by.y))
+        if (changed) window.invalidate()
     }
 
     override fun mayClose(reason: CloseReason) = !dirty || reason == CloseReason.SESSION_END ||
         window.confirm("关闭后所有便笺都会清空。仍要退出吗？", "退出", "继续编辑")
 
-    override fun paint(scene: Scene, bounds: Rect) = with(scene) {
+    override fun paint(scene: Scene, bounds: Rect): Unit = with(scene) {
+        example?.let { return@with it.paint(scene, bounds) }
         val w = bounds.w
         val h = bounds.h
         val side = (w * .27).coerceIn(190.0, 256.0)
         val c = colors
         fill(bounds, c.paper)
         label("便笺", Rect(21.0, 12.0, side - 108, 36.0), 20.0, strong = true)
-        button("new", "＋ 新建", Rect(side - 86, 14.0, 72.0, 32.0), on = true) { add() }
+        button("new", "＋ 新建", Rect(side - 86, 14.0, 72.0, 32.0), on = true,
+            name = "新建便笺", hint = "新建便笺后按 Tab 输入标题") { add() }
         rail = Rect(9.0, 60.0, side - 18, h - 70)
-        offset = offset.coerceIn(0.0, maximum)
-        inside(rail) {
-            val first = (offset / ROW).toInt()
-            val last = min(items.lastIndex, ((offset + rail.h) / ROW).toInt())
-            for (i in first..last) {
-                val note = items[i]
-                val y = i * ROW - offset
-                val row = Rect(0.0, y, rail.w - 5, ROW - 4)
-                if (note === current || active(note.key)) rounded(row, if (note === current) c.pressed else c.hover)
-                val title = note.title.text.ifBlank { "新便笺" }
-                label(title, Rect(12.0, y + 5, row.w - 22, 23.0), 14.0, strong = true)
-                label(note.body.text.ifBlank { "空白" }, Rect(12.0, y + 28, row.w - 22, 21.0), 12.0, c.secondary)
-                item(note.key, row, title, selected = note === current) { select(note) }
-            }
-            if (maximum > 0) {
-                val thumb = rail.h * rail.h / (items.size * ROW)
-                rounded(Rect(rail.w - 3, offset * (rail.h - thumb) / maximum, 3.0, thumb), c.outline)
-            }
+        list.paint(scene, "notes", "便笺", rail, items.size, ROW, selected, ::row, window::invalidate) { i, at ->
+            val note = items[i]
+            if (note === current || active(note.key)) rounded(at.copy(h = ROW - 4), if (note === current) c.pressed else c.hover)
+            label(note.title.text.ifBlank { "新便笺" }, Rect(12.0, at.y + 5, at.w - 22, 23.0), 14.0, strong = true)
+            label(note.body.text.ifBlank { "空白" }, Rect(12.0, at.y + 28, at.w - 22, 21.0), 12.0, c.secondary)
         }
         line(side, 0.0, 1.0, h)
         val x = side + 24
         val right = w - 24
         val width = right - x
-        button("copy", "复制正文", Rect(x - 6, 14.0, 78.0, 32.0), enabled = current.body.text.isNotEmpty()) { copy() }
-        button("paste", "追加粘贴", Rect(x + 75, 14.0, 78.0, 32.0)) {
+        button("copy", "复制正文", Rect(x - 6, 14.0, 78.0, 32.0), enabled = current.body.text.isNotEmpty(),
+            subject = current.key, hint = "复制整篇便笺的正文") { copy() }
+        button("paste", "追加粘贴", Rect(x + 75, 14.0, 78.0, 32.0), subject = current.key, hint = "粘贴到正文末尾") {
             val value = window.paste()
             if (value.isNullOrEmpty()) { status = "剪贴板中没有文字"; window.invalidate() } else current.append(value)
         }
-        button("open", "选择文件…", Rect(x + 156, 14.0, 89.0, 32.0)) { choose() }
+        button("open", "选择文件…", Rect(x + 156, 14.0, 89.0, 32.0), subject = current.key, hint = "只记录文件路径") { choose() }
         val theme = when (window.appearance) {
             Appearance.SYSTEM -> "跟随系统"
             Appearance.LIGHT -> "浅色"
             Appearance.DARK -> "深色"
         }
-        button("theme", "外观 · $theme", Rect(right - 111, 14.0, 111.0, 32.0)) {
-            window.appearance = when (window.appearance) {
-                Appearance.SYSTEM -> Appearance.DARK
-                Appearance.DARK -> Appearance.LIGHT
-                Appearance.LIGHT -> Appearance.SYSTEM
-            }
-        }
+        val anchor = Rect(right - 111, 14.0, 111.0, 32.0)
+        button("theme", "外观 · $theme", anchor, name = "外观与示例 · $theme", hint = "外观与示例 (F1)", action = ::showMenu)
         line(x, 59.0, width)
         window.field(this, current.title, Rect(x, 74.0, width, 30.0))
         line(x, 113.0, width)
         window.field(this, current.body, Rect(x, 126.0, width, h - 314.0))
-        label(current.file ?: "未关联文件", Rect(x, h - 180, width, 28.0), 12.0, c.secondary)
+        caption("file", current.file ?: "未关联文件", Rect(x, h - 180, width, 28.0), 12.0, subject = current.key)
         val area = Rect(x, h - 145, width, 82.0)
         rounded(area, c.hover)
         label("拖动方块", Rect(area.right - 84, area.bottom - 29, 70.0, 24.0), 12.0, c.secondary, center = true)
@@ -188,12 +291,15 @@ private class Notes(private val window: Window) : WindowContent {
                 (pos.y + (point.y - from.y) / dy).coerceIn(0.0, 1.0))
             window.invalidate()
         }
-        label(status.ifEmpty { "示例仅在内存中保留内容" }, Rect(x, h - 50, width - 202, 36.0), 12.0, c.secondary)
-        button("dirty", if (dirty) "退出前确认 · 开" else "退出前确认 · 关", Rect(right - 193, h - 48, 118.0, 32.0), on = dirty) {
+        caption("status", status.ifEmpty { "示例仅在内存中保留内容" },
+            Rect(x, h - 50, width - 202, 36.0), 12.0, Role.STATUS)
+        button("dirty", if (dirty) "退出前确认 · 开" else "退出前确认 · 关", Rect(right - 193, h - 48, 118.0, 32.0),
+            selected = dirty, role = Role.CHECK_BOX, name = "退出前确认") {
             dirty = !dirty
             window.invalidate()
         }
         button("quit", "退出", Rect(right - 65, h - 48, 65.0, 32.0)) { window.requestClose() }
+        menu?.paint(this, "menu", "外观与示例", anchor, bounds, ::dismiss, window::invalidate)
     }
 }
 

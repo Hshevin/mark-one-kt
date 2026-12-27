@@ -23,7 +23,7 @@ class WinViewTest {
             test(view, window)
         } finally {
             view.surface.close()
-            DestroyWindow(window)
+            if (IsWindow(window) != 0) DestroyWindow(window)
             ref.dispose()
         }
     }
@@ -176,10 +176,176 @@ class WinViewTest {
             assertTrue(view.key(VK_OEM_5, true, false, false))
             assertTrue(view.key(VK_SPACE, false, false, false))
             view.keyUp(VK_SPACE)
-            for (vk in listOf(VK_F3, VK_F9, VK_F11, VK_OEM_PLUS, VK_ADD, VK_SUBTRACT)) view.keyUp(vk)
+            for (vk in listOf(VK_F3, VK_F6, VK_F9, VK_F11, VK_OEM_PLUS, VK_ADD, VK_SUBTRACT)) view.keyUp(vk)
             assertEquals(listOf(listOf(p, 2, true, true), Pt(12.0, 30.0), p,
                 listOf(p, -72.0, 0.0, false), listOf(p, 0.0, -18.0, true), listOf(p, 72.0, 0.0, false),
-                Key("\\", command = true, control = true), Key("space"), "space", "f3", "f9", "f11", "+", "+", "-"), events)
+                Key("\\", command = true, control = true), Key("space"), "space", "f3", "f6", "f9", "f11", "+", "+", "-"), events)
         }
     }
+
+    @Test fun automationUsesLiveBoundsPatternsAndTheCurrentTabOnly() = embedded(object : SurfaceContent {}) { view, window ->
+        val surface = view.surface
+        val area = Rect(20.0, 40.0, 320.0, 210.0)
+        val style = FieldStyle(false, palette.paper, palette.text)
+        val secret = TextField("secret", "Password", "initial", password = true)
+        val locked = TextField("author", "Author", "Original", readOnly = true)
+        var subject = "first"
+        var pressed = 0
+        var scale = 1.0
+        var offset = 0.0
+        fun draw() {
+            view.paint(LayoutCanvas, area, scale, null) {
+                surface.frame(scale) { hits, over, down ->
+                    val scene = Scene(LayoutCanvas, palette, scale, hits, over, down)
+                    surface.describe(scene, Rect(0.0, 0.0, area.w, area.h)) {
+                        scene.inside(Rect(8.0, 10.0, 42.0, 26.0)) {
+                            scene.button("choose", "选择", Rect(-4.0, -2.0, 100.0, 40.0), subject = subject) {
+                                check(MainLoop.isMainThread)
+                                pressed++
+                            }
+                        }
+                        val list = Rect(0.0, 40.0, 220.0, 40.0)
+                        scene.describe(ControlInfo("list", list, "Notes", Role.LIST))
+                        scene.item("row", list, "Note", parent = "list", selected = true, index = 0, count = 1) {}
+                        scene.describe(ControlInfo("bar", Rect(220.0, 40.0, 8.0, 40.0), "Position", Role.SCROLL_BAR,
+                            range = ControlRange(0.0, 10.0, offset, 1.0), acts = setOf(Act.SET_VALUE))) { _, value ->
+                            offset = value!!.toDouble()
+                            true
+                        }
+                        surface.field(scene, secret, Rect(0.0, 90.0, 190.0, 30.0), style)
+                        surface.field(scene, locked, Rect(0.0, 130.0, 190.0, 30.0), style)
+                    }
+                }
+            }
+        }
+        surface.enableSemantics()
+        draw()
+        val base = memScoped {
+            val p = alloc<POINT> { x = 0; y = 0 }
+            assertNotEquals(0, ClientToScreen(window, p.ptr))
+            p.x to p.y
+        }
+        automation(window) {
+            val element = find("选择")
+            assertEquals(50000, type(element))
+            for (dpi in listOf(1.0, 1.5, 2.0)) {
+                onWindow { scale = dpi; draw() }
+                assertEquals(listOf(base.first + (28 * dpi).toInt(), base.second + (50 * dpi).toInt(),
+                    base.first + (70 * dpi).toInt(), base.second + (76 * dpi).toInt()), bounds(element))
+            }
+            val root = fragment(view.access)
+            val button = first(root)
+            val press = pattern(button, 10000)
+            val list = assertNotNull(next(button))
+            assertTrue(selected(pattern(first(list), 10010)))
+            val bar = assertNotNull(next(list))
+            val range = pattern(bar, 10003)
+            assertTrue(setRange(range, 11.0) < 0)
+            assertEquals(0, setRange(range, 4.5))
+            assertEquals(0, invoke(press))
+            onWindow {
+                assertEquals(1, pressed)
+                assertEquals(4.5, offset)
+                draw()
+            }
+            val password = assertNotNull(next(bar))
+            val value = pattern(password, 10002)
+            assertProtected(value)
+            assertTrue(setText(pattern(assertNotNull(next(password)), 10002), "discard") < 0)
+            assertEquals(0, setText(value, "changed"))
+            onWindow {
+                assertEquals("changed", secret.text)
+                assertEquals("Original", locked.text)
+                subject = "replacement"
+                surface.focus(secret)
+                draw()
+            }
+            val unavailable = 0x80040201.toInt()
+            assertEquals(unavailable, invoke(press))
+            assertEquals(unavailable, setText(value, "expired"))
+            assertNull(next(assertNotNull(next(bar)))) // Only the read-only field follows the bar.
+            val replacement = pattern(first(root), 10000)
+            onWindow { view.access.hide() }
+            assertEquals(unavailable, invoke(replacement))
+        }
+        assertEquals(1, pressed)
+    }
+
+    @Test fun nativeReadOnlyAndPasswordStylesSurviveFocusChanges() = embedded(object : SurfaceContent {}) { view, _ ->
+        val locked = TextField("owner", "Owner", "Original", readOnly = true)
+        val secret = TextField("secret", "Password", "Secret", password = true)
+        val box = Rect(0.0, 0.0, 180.0, 32.0)
+        val style = FieldStyle(false, palette.paper, palette.text, selectAll = true)
+        view.surface.focus(locked, box, style)
+        val readOnly = assertNotNull(view.editor)
+        assertNotEquals(0, GetWindowLongW(readOnly, GWL_STYLE) and ES_READONLY)
+        SendMessageW(readOnly, WM_CHAR.toUInt(), 'x'.code.toULong(), 0)
+        assertEquals("Original".length, GetWindowTextLengthW(readOnly))
+        view.surface.focus(secret, box, style)
+        val password = assertNotNull(view.editor)
+        assertNotEquals(0, GetWindowLongW(password, GWL_STYLE) and ES_PASSWORD)
+        assertNotEquals(0L, SendMessageW(password, EM_GETPASSWORDCHAR.toUInt(), 0uL, 0))
+        SetWindowTextW(password, "changed")
+        view.surface.finishText()
+        assertEquals("Original", locked.text)
+        assertEquals("changed", secret.text)
+    }
+
+    @Test fun aHostOwnedMultilineEditHasItsOwnAccessibleName() = embedded(object : SurfaceContent {}) { _, window ->
+        SetWindowPos(window, null, GetSystemMetrics(SM_XVIRTUALSCREEN) - 1000, 0, 400, 200,
+            (SWP_NOZORDER or SWP_SHOWWINDOW).toUInt())
+        SetActiveWindow(window)
+        val input = assertNotNull(CreateWindowExW(0u, "EDIT", "Draft", (WS_CHILD or WS_VISIBLE or ES_MULTILINE).toUInt(),
+            0, 0, 180, 80, window, null, GetModuleHandleW(null), null))
+        try {
+            assertTrue(WinView.observeEditor(input, "评论"))
+            SetFocus(input)
+            assertEquals(input, GetFocus())
+            automation(input) { assertEquals("评论", windowName()) }
+        } finally { DestroyWindow(input) }
+    }
+
+    @Test fun retiringATabDropsQueuedInvokesAndAnInvokeCanDestroyItsOwnWindow() =
+        embedded(object : SurfaceContent {}) { view, window ->
+            val area = Rect(0.0, 0.0, 200.0, 100.0)
+            var calls = 0
+            fun draw() = view.paint(LayoutCanvas, area, 1.0, null) {
+                view.surface.frame(1.0) { hits, over, down ->
+                    val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
+                    view.surface.describe(scene, area) {
+                        scene.button("close", "Close tab", area) {
+                            calls++
+                            view.surface.close()
+                            DestroyWindow(window)
+                        }
+                    }
+                }
+            }
+            view.surface.enableSemantics()
+            draw()
+            val unavailable = 0x80040201.toInt()
+            automation(window) {
+                find("Close tab")
+                val old = pattern(first(fragment(view.access)), 10000)
+                onWindow {
+                    // Queue the wake-up and retire the tab before dispatching the next message.
+                    assertEquals(0, invoke(old))
+                    view.access.hide()
+                    view.surface.blur()
+                    draw()
+                }
+                assertEquals(unavailable, invoke(old))
+                onWindow { assertEquals(0, calls) }
+            }
+            automation(window) {
+                find("Close tab")
+                val current = pattern(first(fragment(view.access)), 10000)
+                assertEquals(0, invoke(current))
+                onWindow {
+                    assertEquals(1, calls)
+                    assertEquals(0, IsWindow(window))
+                }
+                assertEquals(unavailable, invoke(current))
+            }
+        }
 }

@@ -43,9 +43,30 @@ internal fun Surface.nativePointer(kind: Int, at: Pt, dx: Double, dy: Double, fl
 /** Shared editor bridge for both system windows and the hosted GTK view. */
 internal abstract class SystemSurface : SurfacePeer {
     abstract val handle: COpaquePointer
+    private var link: AccessLink? = null
+    override val composing get() = kit_composing(handle) != 0
+
+    fun connect(surface: Surface) {
+        check(link == null)
+        val access = AccessLink(surface)
+        link = access
+        kit_access_bind(handle, access.owner, access.callback)
+    }
+
+    override fun semanticsChanged(old: Semantics, next: Semantics) {
+        if (link != null) next.withNativeNodes { nodes, count, focus -> kit_access_update(handle, nodes, count, focus) }
+    }
+
+    override fun detachSemantics() {
+        val access = link ?: return
+        link = null
+        kit_access_bind(handle, null, null)
+        access.close()
+    }
 
     override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
-        if (kit_edit(handle, token, field.label, field.text, field.multiline.flag(), style.selectAll.flag()) == 0) return false
+        if (kit_edit(handle, token, field.label, field.text, field.multiline.flag(), style.selectAll.flag(),
+                field.readOnly.flag(), field.password.flag()) == 0) return false
         place(box, style)
         return true
     }
@@ -107,6 +128,7 @@ internal fun withSystemWindow(
             checkNotNull(kit_create(events.ptr, options.id, options.title, options.width, options.height,
                 options.minWidth, options.minHeight)) { "Cannot create a desktop window" }
         }
+        peer.connect(window.surface)
         run(window, peer.handle)
     } finally {
         // The factory may already have posted callbacks, even when no native window was created.

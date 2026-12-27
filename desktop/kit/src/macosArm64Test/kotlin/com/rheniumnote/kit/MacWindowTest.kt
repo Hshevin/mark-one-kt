@@ -188,13 +188,14 @@ class MacWindowTest {
         }
     }
 
-    private fun closeEditor(): Pair<WeakReference<MacWindow>, WeakReference<WindowContent>> {
+    private fun closeEditor(): Triple<WeakReference<MacWindow>, WeakReference<WindowContent>, NSAccessibilityElement> {
         val field = TextField("name", "Name")
         lateinit var view: WindowContent
         val host = MacWindow(options) { win ->
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
                     win.field(scene, field, Rect(5.0, 5.0, 140.0, 30.0))
+                    scene.button("finish", "Finish", Rect(160.0, 5.0, 60.0, 30.0)) { win.finishText() }
                 }
             }.also { view = it }
         }
@@ -202,18 +203,21 @@ class MacWindowTest {
         host.native.ignoresMouseEvents = true
         host.native.animationBehavior = NSWindowAnimationBehaviorNone
         host.native.orderFront(null)
+        host.surface.accessibilityChildren()
         host.owner.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 300.0), 1.0, false)
+        val button = host.surface.accessibilityChildren().last() as NSAccessibilityElement
         host.owner.focus(field)
         assertNotNull(host.editor)
         host.owner.surface.after(60_000) { host.owner.invalidate() }
         host.native.close()
         assertNull(host.editor)
-        return WeakReference(host) to WeakReference(view)
+        return Triple(WeakReference(host), WeakReference(view), button)
     }
 
     @Test fun closingWithAnActiveEditorReleasesTheHostAndContent() {
         NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
         val windows = List(3) { autoreleasepool { closeEditor() } }
+        windows.forEach { assertFalse(it.third.accessibilityPerformPress()) }
         val end = NSDate.dateWithTimeIntervalSinceNow(5.0)
         while (end.timeIntervalSinceNow > 0) {
             autoreleasepool {

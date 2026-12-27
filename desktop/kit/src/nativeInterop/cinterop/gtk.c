@@ -14,7 +14,7 @@ int kit_gtk_iteration(void) { return g_main_context_iteration(NULL, FALSE); }
 
 typedef struct {
     KitEvents events;
-    gboolean hosted, select_all;
+    gboolean hosted, select_all, read_only;
     KitGtkClick last;
     GtkWidget *window, *overlay, *canvas, *field, *editor;
     GdkRectangle bounds;
@@ -22,6 +22,8 @@ typedef struct {
     int token, composing, running, placed, ending, deferred;
     int background, foreground;
 } Kit;
+
+#include "gtkAccess.h"
 
 static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     Kit *w = data;
@@ -124,7 +126,7 @@ static gboolean position(GtkOverlay *overlay, GtkWidget *child, GdkRectangle *bo
 
 static void create_view(Kit *w) {
     w->overlay = gtk_overlay_new();
-    w->canvas = gtk_drawing_area_new();
+    w->canvas = kit_drawing_area(w);
     gtk_widget_set_can_focus(w->canvas, TRUE);
     gtk_widget_add_events(w->canvas, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
                           GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
@@ -149,7 +151,7 @@ void *kit_gtk_create(void *owner, void (*draw)(void *, void *, double, double, d
 }
 
 void *kit_gtk_widget(void *view) { return ((Kit *)view)->overlay; }
-int kit_gtk_composing(void *view) { return ((Kit *)view)->composing; }
+int kit_composing(void *view) { return ((Kit *)view)->composing; }
 void kit_gtk_focus_canvas(void *view) { gtk_widget_grab_focus(((Kit *)view)->canvas); }
 
 void *kit_create(const KitEvents *events, const char *id, const char *title, int width, int height, int min_w, int min_h) {
@@ -182,10 +184,14 @@ void kit_run(void *window) {
 
 void kit_destroy(void *window) {
     Kit *w = window;
+    kit_access_bind(w, NULL, NULL);
     if (w->hosted) {
         if (w->editor) g_free(kit_end_edit(w));
         // The parent still owns its reference until the notebook removes the page.
-        g_signal_handlers_disconnect_by_data(w->canvas, w);
+        if (w->canvas) {
+            ((KitDrawing *)w->canvas)->host = NULL;
+            g_signal_handlers_disconnect_by_data(w->canvas, w);
+        }
         g_signal_handlers_disconnect_by_data(w->overlay, w);
         g_object_unref(w->overlay);
     } else if (w->window) gtk_widget_destroy(w->window);
@@ -195,7 +201,7 @@ void kit_destroy(void *window) {
 
 void kit_invalidate(void *window) {
     Kit *w = window;
-    if (w->window || w->hosted) gtk_widget_queue_draw(w->canvas);
+    if (w->canvas) gtk_widget_queue_draw(w->canvas);
 }
 void kit_close(void *window) {
     Kit *w = window;
@@ -247,15 +253,19 @@ static void detached(GtkWidget *editor, gpointer data) {
     w->composing = w->placed = w->deferred = w->ending = 0;
 }
 
-int kit_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all) {
+int kit_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
+             int read_only, int password) {
     Kit *w = window;
+    if (!w->canvas || (password && multiline)) return 0;
     w->select_all = select_all;
+    w->read_only = read_only;
     w->token = token;
     if (multiline) {
         w->field = gtk_scrolled_window_new(NULL, NULL);
         gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(w->field), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
         w->editor = gtk_text_view_new();
         gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(w->editor), GTK_WRAP_WORD_CHAR);
+        gtk_text_view_set_editable(GTK_TEXT_VIEW(w->editor), !read_only);
         gtk_container_add(GTK_CONTAINER(w->field), w->editor);
         GtkTextBuffer *b = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w->editor));
         gtk_text_buffer_set_text(b, value, -1);
@@ -264,6 +274,12 @@ int kit_edit(void *window, int token, const char *label, const char *value, int 
         gtk_text_buffer_place_cursor(b, &last);
     } else {
         w->field = w->editor = gtk_entry_new();
+        gtk_editable_set_editable(GTK_EDITABLE(w->editor), !read_only);
+        if (password) {
+            gtk_entry_set_visibility(GTK_ENTRY(w->editor), FALSE);
+            gtk_entry_set_input_purpose(GTK_ENTRY(w->editor), GTK_INPUT_PURPOSE_PASSWORD);
+            gtk_entry_set_input_hints(GTK_ENTRY(w->editor), GTK_INPUT_HINT_NO_SPELLCHECK | GTK_INPUT_HINT_NO_EMOJI);
+        }
         gtk_entry_set_text(GTK_ENTRY(w->editor), value);
         gtk_entry_set_has_frame(GTK_ENTRY(w->editor), FALSE);
         if (w->hosted) {
@@ -322,6 +338,9 @@ void kit_place(void *view, double x, double y, double width, double height,
 void kit_gtk_show_editor(void *view, int visible) {
     Kit *w = view;
     if (!w->editor || !w->placed) return;
+    // A modal cover hides the widget but an AT-SPI client may still hold its native reference.
+    if (GTK_IS_ENTRY(w->editor)) gtk_editable_set_editable(GTK_EDITABLE(w->editor), visible && !w->read_only);
+    else gtk_text_view_set_editable(GTK_TEXT_VIEW(w->editor), visible && !w->read_only);
     gtk_widget_set_visible(w->field, visible);
     if (!gtk_widget_get_mapped(w->canvas)) return;
     if (visible) focus_editor(w);

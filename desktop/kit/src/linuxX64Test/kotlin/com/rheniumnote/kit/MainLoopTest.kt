@@ -19,6 +19,14 @@ import kotlin.time.TimeSource
 
 /** The GLib default context needs no display or GTK window. */
 class MainLoopTest {
+    @Test fun delayedHintsFollowTheLiveTargetAndNeverTakeInput() {
+        SemanticsTest().delayedHint(::pumpUntil)
+    }
+
+    @Test fun deferredActionsRequireTheSameLiveTargetOnTheNextTurn() {
+        SemanticsTest().deferredActions(::pumpUntil)
+    }
+
     private fun pumpUntil(done: () -> Boolean) {
         val start = TimeSource.Monotonic.markNow()
         while (!done()) {

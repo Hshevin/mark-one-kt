@@ -4,7 +4,7 @@ import com.rheniumnote.core.geometry.Pt
 import com.rheniumnote.core.geometry.Rect
 
 /** One independent pointer capture and hit list per surface. Host callbacks run on the UI thread. */
-class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect) -> Unit)?) {
+class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect) -> Unit)?) : AccessibilitySource {
     constructor(invalidate: () -> Unit) : this(invalidate, null)
 
     internal val targets = mutableListOf<Hit>()
@@ -15,8 +15,101 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     val hovering get() = over != null
     val hits: List<Hit> get() = targets
 
+    private var tree: SemanticTree? = null
+    private var current = false
+    /** A platform panel can request a fresh paint on the first system query. */
+    var requestFrame: (() -> Unit)? = null
+    override val semantics get() = tree?.snapshot ?: Semantics.EMPTY
+    internal val describing get() = tree != null
+    internal val focusedSerial get() = tree?.focus
+
+    override fun enableSemantics() {
+        if (tree != null) return
+        tree = SemanticTree()
+        (requestFrame ?: invalidate)()
+    }
+
+    /** Retain node identities across redraws, but never run the actions of an invalidated panel. */
+    fun invalidateSemantics() { current = false }
+
+    fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
+        val live = tree
+        val entries = if (live != null) mutableListOf<Binding>() else null
+        current = false
+        scene.collect(bounds, entries, draw)
+        if (live == null || entries == null || tree !== live) return
+        live.publish(entries)
+        current = true
+        live.focus?.let { id ->
+            live.snapshot.nodes.firstOrNull { it.serial == id && it.info.focused }?.let {
+                scene.focusRing(it.info.at)
+            }
+        }
+    }
+
+    /** A panel painted over this canvas shares its native root but has its own action lifetime. */
+    internal fun showPanel(panel: Controls?, origin: Pt = Pt.ZERO) {
+        val live = tree ?: return
+        if (panel == null) {
+            current = false
+            live.clear()
+            return
+        }
+        panel.enableSemantics()
+        val entries = panel.semantics.translated(origin).nodes.map { node ->
+            Binding(node.info.copy(subject = node.serial.toString()), action = { act, value ->
+                panel.perform(node.serial, act, value)
+            })
+        }
+        live.publish(entries)
+        current = true
+    }
+
+    internal fun target(serial: Long, act: Act): Binding? =
+        if (current && !pressed) tree?.target(serial, act) else null
+
+    internal fun unfocus() {
+        val live = tree ?: return
+        if (live.focus == null) return
+        live.focus(null)
+        invalidate()
+    }
+
+    override fun perform(serial: Long, act: Act, text: String?): Boolean =
+        dispatch(serial, act, text) { it.run() }
+
+    internal fun dispatch(serial: Long, act: Act, text: String?, activate: (Hit) -> Unit): Boolean {
+        val entry = target(serial, act) ?: return false
+        val custom = entry.action
+        if (custom != null) return custom(act, text)
+        val hit = entry.hit ?: return false
+        if (hit.passive || hit.track != null || hit !in targets) return false
+        when (act) {
+            Act.FOCUS -> {
+                tree?.focus(serial)
+                entry.onFocus?.invoke()
+                invalidate()
+            }
+            Act.PRESS -> {
+                current = false
+                invalidate()
+                activate(hit)
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    internal fun detach() {
+        requestFrame = null
+        tree = null
+        clear()
+    }
+
     /** Discard a removed panel and cancel any gesture that belonged to it. */
     fun clear() {
+        current = false
+        tree?.clear()
         targets.clear()
         cancel()
     }
@@ -31,6 +124,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         if (snapshot) make(mutableListOf(), over, held?.id) else begin(make)
 
     internal inline fun <T> begin(draw: (MutableList<Hit>, String?, String?) -> T): T {
+        current = false
         targets.clear()
         return draw(targets, over, held?.id)
     }
@@ -45,6 +139,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     /** Return true when a control took this press. Other gestures belong to the content. */
     fun press(point: Pt): Boolean {
         if (held != null) cancel()
+        unfocus()
         val target = targets.hitAt(point)
         val capture = target?.takeUnless { it.passive }
         held = capture
@@ -57,13 +152,16 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         return capture != null
     }
 
-    fun move(point: Pt) {
+    fun move(point: Pt) { hover(point) }
+
+    internal fun hover(point: Pt): Hit? {
         held?.track?.invoke(point)
         val next = targets.hitAt(point)
         val previous = over
         over = next?.id
         if (held?.track != null) invalidate()
         else if (previous != over) highlight(previous, next)
+        return next
     }
 
     fun release(point: Pt) = release(point) { it.run() }
@@ -76,13 +174,13 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         invalidate()
         // Keep the drag's initial coordinate system, but use the current button's action.
         if (first.track != null) {
-            if (targets.none { it.id == first.id && it.role == first.role && !it.passive }) {
+            if (targets.none { it.id == first.id && it.role == first.role && it.subject == first.subject && !it.passive }) {
                 first.cancel()
                 return
             }
             first.track.invoke(point)
             first.run()
-        } else if (first.id == last?.id && last.role == first.role && !last.passive) activate(last)
+        } else if (first.id == last?.id && last.role == first.role && last.subject == first.subject && !last.passive) activate(last)
     }
 
     fun cancel() {

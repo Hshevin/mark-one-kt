@@ -195,4 +195,34 @@ class WinWindowTest {
             assertNull(FindWindowW(id, settings.title))
         }
     }
+
+    @Test fun systemAutomationClientInvokesFromAnotherThreadAndLosesTheClosedWindow() {
+        val options = WindowOptions("org.example.automation.${GetCurrentProcessId()}", "Automation", colors = { palette })
+        var presses = 0
+        withSystemWindow(options, {
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    scene.button("add", "Add note", Rect(20.0, 20.0, 120.0, 36.0)) {
+                        check(MainLoop.isMainThread)
+                        presses++
+                    }
+                }
+            }
+        }) { _, _ ->
+            val hwnd = assertNotNull(FindWindowW(options.id, options.title))
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+            UpdateWindow(hwnd)
+            automation(hwnd) {
+                val pattern = invokePattern(find("Add note"))
+                assertEquals(0, invoke(pattern))
+                onWindow {
+                    assertEquals(1, presses)
+                    SendMessageW(hwnd, WM_CLOSE.toUInt(), 0uL, 0L)
+                    assertEquals(0, IsWindow(hwnd))
+                }
+                assertTrue(invoke(pattern) < 0)
+            }
+            assertEquals(1, presses)
+        }
+    }
 }

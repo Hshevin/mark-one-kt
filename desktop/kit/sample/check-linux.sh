@@ -15,7 +15,8 @@ start() {
     xdotool windowfocus --sync "$window"
     sleep .3
 }
-click() { xdotool mousemove --window "$window" "$(($1 * GDK_SCALE))" "$(($2 * GDK_SCALE))" click 1; }
+move() { xdotool mousemove --window "$window" "$(($1 * GDK_SCALE))" "$(($2 * GDK_SCALE))"; }
+click() { move "$1" "$2"; xdotool click 1; }
 expect_first_line() {
     for tick in $(seq 1 40); do
         if [ "$(xclip -selection clipboard -o 2>/dev/null | head -1)" = "$1" ]; then return; fi
@@ -24,7 +25,11 @@ expect_first_line() {
     echo "Unexpected first line on the clipboard, expected $1" >&2
     exit 1
 }
-copy() { click 290 30; expect_first_line "$1"; }
+copy() {
+    printf '等待复制' | xclip -selection clipboard
+    click 290 30
+    expect_first_line "$1"
+}
 compose() {
     # Confirm U+62FC, cancel U+53D6, then type into the same editor.
     xdotool key ctrl+shift+u 6 2 f c Return
@@ -60,6 +65,7 @@ xdotool key ctrl+Return
 copy 'Body拼X'
 test "$(xclip -selection clipboard -o)" = "$(printf 'Body拼X\n中文输入')"
 click 780 30
+xdotool key Home Down Down Return
 xdotool key ctrl+w
 sleep .4
 xdotool key Escape
@@ -70,6 +76,44 @@ click 365 30
 copy 'Body拼X'
 test "$(xclip -selection clipboard -o | tail -1)" = '继续编辑'
 click 710 526
+close
+
+start "$1"
+click 360 145
+xdotool key F1 Tab Escape
+copy '带上相机、胶卷和笔记本。'
+click 360 145
+xdotool key F1
+click 700 234
+xdotool key shift+Tab Return
+xdotool key Down Tab ctrl+a
+xdotool type 'discard'
+xdotool key ctrl+a ctrl+c
+expect_first_line '第 3 行'
+xdotool key Escape End Tab ctrl+a ctrl+c
+expect_first_line '第 10000 行'
+xdotool key Tab
+xdotool type 'demo-only'
+xdotool key ctrl+a ctrl+c ctrl+x
+sleep .15
+test "$(xclip -selection clipboard -o)" = '第 10000 行'
+xdotool key Escape Escape
+copy '带上相机、胶卷和笔记本。'
+close
+
+start "$1"
+move 218 100
+xdotool mousedown 1
+move 218 220
+xdotool key Escape mouseup 1
+click 65 90
+copy '带上相机、胶卷和笔记本。'
+move 218 100
+xdotool mousedown 1
+move 218 220
+xdotool mouseup 1
+click 65 90
+copy '去旧书店，再沿着河堤走一圈。'
 close
 
 # Tab can arrive before the first frame for the newly created note.

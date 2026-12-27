@@ -1,0 +1,121 @@
+package com.rheniumnote.kit
+
+import com.rheniumnote.core.geometry.Pt
+import com.rheniumnote.core.geometry.Rect
+
+/** The order is part of the bridge in window.h. Zero is reserved for the host and first query. */
+enum class Role { BUTTON, ITEM, DRAG_HANDLE, TEXT, FIELD, MENU, MENU_ITEM, LIST, SCROLL_BAR, GROUP, STATUS, CHECK_BOX }
+enum class Act { PRESS, FOCUS, SET_TEXT, INCREMENT, DECREMENT, REVEAL, DISMISS, SET_VALUE }
+
+data class ControlRange(val minimum: Double, val maximum: Double, val current: Double, val step: Double)
+
+private val press = setOf(Act.FOCUS, Act.PRESS)
+private val edit = press + Act.SET_TEXT
+
+private fun actions(role: Role, enabled: Boolean): Set<Act> = if (!enabled) emptySet() else when (role) {
+    Role.BUTTON, Role.ITEM, Role.MENU_ITEM, Role.CHECK_BOX -> press
+    Role.FIELD -> edit
+    else -> emptySet()
+}
+
+/** Local logical coordinates, clipped to the viewport. This value retains no application callbacks. */
+data class ControlInfo(
+    val id: String, val at: Rect, val name: String, val role: Role,
+    val enabled: Boolean = true, val selected: Boolean = false, val focused: Boolean = false,
+    val parent: String? = null, val value: String? = null, val hint: String? = null,
+    val index: Int = -1, val count: Int = 0, val range: ControlRange? = null,
+    val offscreen: Boolean = false, val acts: Set<Act> = actions(role, enabled),
+    /** Stable identity of the object an action affects, even if a toolbar or row id is reused. */
+    val subject: String? = null, val readOnly: Boolean = false, val password: Boolean = false,
+    val multiline: Boolean = false, val nativeEditor: Boolean = false,
+)
+
+data class SemanticNode(val serial: Long, val info: ControlInfo, val parent: Long = 0L)
+
+data class Semantics(val revision: Long, val nodes: List<SemanticNode>, val focus: Long?) {
+    fun translated(by: Pt): Semantics = if (by == Pt.ZERO || nodes.isEmpty()) this else copy(nodes = nodes.map {
+        it.copy(info = it.info.copy(at = it.info.at.translate(by.x, by.y)))
+    })
+
+    companion object { val EMPTY = Semantics(0L, emptyList(), null) }
+}
+
+/** Queries and actions are delivered on the owner thread. A serial is valid only on this source. */
+interface AccessibilitySource {
+    fun enableSemantics()
+    val semantics: Semantics
+    fun perform(serial: Long, act: Act, text: String? = null): Boolean
+}
+
+/** Only the current layout owns actions. Native clients receive the immutable description above. */
+internal class Binding(
+    val info: ControlInfo, val hit: Hit? = null, val field: TextField? = null,
+    val onFocus: (() -> Unit)? = null, val action: ((Act, String?) -> Boolean)? = null,
+)
+
+internal class SemanticTree {
+    // A row may move, but replacing it, its parent or a field instance retires its old serial.
+    private data class Identity(
+        val id: String, val role: Role, val parent: Long, val subject: String?, val field: TextField?,
+    )
+    private var next = 0L
+    private var identities: Map<Identity, Long> = emptyMap()
+    private var bindings: Map<Long, Binding> = emptyMap()
+    var snapshot = Semantics.EMPTY
+        private set
+    var focus: Long? = null
+        private set
+
+    fun clear() {
+        identities = emptyMap()
+        bindings = emptyMap()
+        focus = null
+        if (snapshot.nodes.isNotEmpty()) snapshot = Semantics(snapshot.revision + 1, emptyList(), null)
+    }
+
+    fun publish(entries: List<Binding>) {
+        val ids = mutableMapOf<Identity, Long>()
+        val parents = mutableMapOf<String, Long>()
+        val active = mutableMapOf<Long, Binding>()
+        val nodes = ArrayList<SemanticNode>(entries.size)
+        // Parents are declared before their children. Drop ambiguous ids instead of picking an action.
+        val duplicate = entries.groupingBy { it.info.id }.eachCount().filterValues { it > 1 }.keys
+        for (entry in entries) {
+            val info = entry.info
+            if (info.id in duplicate) continue
+            val parent = if (info.parent == null) 0L else parents[info.parent] ?: continue
+            val key = Identity(info.id, info.role, parent, info.subject, entry.field)
+            val serial = identities[key] ?: ++next
+            ids[key] = serial
+            parents[info.id] = serial
+            active[serial] = entry
+            nodes.add(SemanticNode(serial, info, parent))
+        }
+        identities = ids
+        bindings = active
+        val explicit = nodes.lastOrNull { it.info.focused && it.info.enabled && !it.info.offscreen }?.serial
+        focus = focus?.takeIf { id ->
+            val info = active[id]?.info
+            info != null && info.enabled && !info.offscreen && Act.FOCUS in info.acts
+        }
+        // A reader can move to an action beside the active editor without ending text entry.
+        val focused = if (active[explicit]?.info?.role == Role.FIELD) focus ?: explicit else explicit ?: focus
+        for ((index, node) in nodes.withIndex()) {
+            val here = node.serial == focused
+            if (node.info.focused != here) nodes[index] = node.copy(info = node.info.copy(focused = here))
+        }
+        if (snapshot.focus != focused || snapshot.nodes != nodes) {
+            snapshot = Semantics(snapshot.revision + 1, nodes, focused)
+        }
+    }
+
+    fun target(serial: Long, act: Act): Binding? {
+        val entry = bindings[serial] ?: return null
+        val info = entry.info
+        if (!info.enabled || act !in info.acts || (info.offscreen && act != Act.REVEAL)) return null
+        if (act == Act.SET_TEXT && (info.readOnly || info.nativeEditor)) return null
+        return entry
+    }
+
+    fun focus(serial: Long?) { focus = serial }
+}

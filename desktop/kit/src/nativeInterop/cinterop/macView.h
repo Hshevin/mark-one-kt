@@ -6,3 +6,21 @@
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object
                         change:(NSDictionary *)change context:(void *)context;
 @end
+
+// These accessibility entry points belong to an NSObject category, too.
+@protocol KitAccessView <NSObject>
+- (id _Nullable)accessibilityHitTest:(NSPoint)point;
+- (id _Nullable)accessibilityFocusedUIElement;
+- (id _Nullable)accessibilityAttributeValue:(NSString * _Nonnull)attribute;
+@end
+
+@protocol KitAccessElement <NSObject>
+- (BOOL)accessibilityNotifiesWhenDestroyed;
+- (NSArray<NSString *> * _Nonnull)accessibilityAttributeNames;
+- (id _Nullable)accessibilityAttributeValue:(NSString * _Nonnull)attribute;
+- (BOOL)accessibilityIsAttributeSettable:(NSString * _Nonnull)attribute;
+- (void)accessibilitySetValue:(id _Nullable)value forAttribute:(NSString * _Nonnull)attribute;
+- (NSArray<NSString *> * _Nonnull)accessibilityActionNames;
+- (NSString * _Nullable)accessibilityActionDescription:(NSString * _Nonnull)action;
+- (void)accessibilityPerformAction:(NSString * _Nonnull)action;
+@end

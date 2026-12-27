@@ -14,23 +14,34 @@ import platform.windows.*
  * Close [surface] before destroying the parent HWND.
  */
 class WinView(private var window: HWND, content: SurfaceContent, private val redraw: () -> Unit) {
+    companion object {
+        /** Keep the host's EDIT, its selection and its IME. Windows removes the hook when the EDIT dies. */
+        fun observeEditor(editor: HWND, label: String) = kit_win_observe_editor(editor, label) != 0
+        fun isComposing(editor: HWND?) = kit_win_composing(editor) != 0
+        fun keyName(vk: Int) = kit_win_key(vk)?.toKString()
+    }
+
     private var origin = Pt.ZERO
     private var density = 1.0
     private var cover: Rect? = null
     private var callback: StableRef<Surface>? = null
     var editor: HWND? = null
         private set
-    val composing get() = kit_win_composing(editor) != 0
+    val composing get() = isComposing(editor)
 
     private val peer = object : SurfacePeer {
         override fun redraw() = this@WinView.redraw()
         override fun copy(text: String) = kit_win_copy(window, text) != 0
+        override val composing get() = this@WinView.composing
+        override fun semanticsChanged(old: Semantics, next: Semantics) = access.sync()
+        override fun detachSemantics() = access.hide()
 
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
             val ref = StableRef.create(surface)
             val handle = kit_win_edit(window, ref.asCPointer(), staticCFunction { target, id, value ->
                 target!!.asStableRef<Surface>().get().changed(id, value!!.toKString())
-            }, token, field.label, field.text, if (field.multiline) 1 else 0, if (style.selectAll) 1 else 0)
+            }, token, field.label, field.text, if (field.multiline) 1 else 0, if (style.selectAll) 1 else 0,
+                if (field.readOnly) 1 else 0, if (field.password) 1 else 0)
             if (handle == null) {
                 ref.dispose()
                 return false
@@ -63,20 +74,23 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         }
     }
     val surface: Surface = Surface(peer, content)
+    val access: WinAccess = WinAccess(window, surface)
 
     /** A tab can migrate after its old shell has ended editing and cancelled input. */
     fun attach(parent: HWND) {
         check(!surface.pressed && surface.focused == null)
+        access.attach(parent)
         window = parent
     }
 
     /** Borrow the current frame, including its DPI transform. Never open a second drawing session. */
     fun paint(canvas: Canvas, area: Rect, scale: Double, overlay: Rect?, draw: () -> Unit) {
-        if (surface.closed || area.w <= 0 || area.h <= 0) return
+        if (surface.closed || area.w <= 0 || area.h <= 0) return access.hide()
         val moved = origin.x != area.x || origin.y != area.y
         if (moved) origin = area.topLeft
         density = scale
         cover = overlay?.translate(-origin.x, -origin.y)
+        if (overlay == null) access.place(area, scale) else access.hide()
         surface.cover(cover)
         if (moved) surface.reposition()
         canvas.save()
@@ -87,8 +101,12 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         } finally { canvas.restore() }
     }
 
+    /** The parent forwards WM_GETOBJECT only to its currently visible view. */
+    fun accessibility(w: WPARAM, l: LPARAM): LRESULT? = if (surface.closed) null else access.query(w, l)
+
     /** Only handle messages sent by this view's EDIT. Other controls remain with the shell. */
     fun message(message: Int, w: WPARAM, l: LPARAM): LRESULT? {
+        if (message == WM_GETOBJECT) return accessibility(w, l)
         val handle = editor ?: return null
         if (l != handle.toLong()) return null
         return when (message) {
@@ -96,7 +114,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
                 if ((w shr 16).toInt() == EN_CHANGE) kit_win_changed(handle)
                 0L
             }
-            WM_CTLCOLOREDIT -> kit_win_color(handle, w.toLong().toCPointer<CPointed>()).toLong()
+            WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC -> kit_win_color(handle, w.toLong().toCPointer<CPointed>()).toLong()
             else -> null
         }
     }
@@ -112,7 +130,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     }
 
     private fun event(vk: Int, ctrl: Boolean, shift: Boolean, alt: Boolean) =
-        kit_win_key(vk)?.toKString()?.let { Key(it, ctrl, shift, control = ctrl, alt = alt) }
+        keyName(vk)?.let { Key(it, ctrl, shift, control = ctrl, alt = alt) }
 
     fun key(vk: Int, ctrl: Boolean, shift: Boolean, alt: Boolean): Boolean {
         if (alt || composing) return false
