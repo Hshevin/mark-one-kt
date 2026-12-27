@@ -91,11 +91,29 @@ internal abstract class SystemSurface : SurfacePeer {
     override fun copy(text: String) = marki_copy(handle, text) != 0
 }
 
-private class SystemWindow : SystemSurface(), WindowPeer {
+internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowContent) : SystemSurface(), WindowPeer {
     override lateinit var handle: COpaquePointer
     override val layoutCanvas: Canvas by lazy { SystemLayout(window = handle) }
-    fun destroy() { if (::handle.isInitialized) marki_destroy(handle) }
+    private val host = SystemDesktop(this)
+    override val desktop get() = host.takeIf { ::handle.isInitialized && !disposed }
+    private var disposed = false
+    val window = Window(options, this, create)
+    val ref = StableRef.create(window)
 
+    fun dispose() {
+        if (disposed) return
+        disposed = true
+        try {
+            window.closed()
+        } finally {
+            try {
+                host.dispose()
+                if (::handle.isInitialized) marki_destroy(handle)
+            } finally { ref.dispose() }
+        }
+    }
+
+    override fun showEditor(visible: Boolean) = marki_show_editor(handle, visible.flag())
     override fun redraw() = marki_invalidate(handle)
     override fun paste() = marki_paste(handle).takeString()
     override fun chooseFile(title: String) = marki_choose(handle, title, 0).takeString()
@@ -111,13 +129,17 @@ internal fun withSystemWindow(
     options: WindowOptions, create: (Window) -> WindowContent, run: (Window, COpaquePointer) -> Unit,
 ) {
     marki_prepare_window()
-    val peer = SystemWindow()
-    val window = Window(options, peer, create)
-    val ref = StableRef.create(window)
+    val peer = checkNotNull(createSystemWindow(options, create)) { "Cannot create a desktop window" }
+    try { run(peer.window, peer.handle) } finally { peer.dispose() }
+}
+
+internal fun createSystemWindow(options: WindowOptions, create: (Window) -> WindowContent): SystemWindow? {
+    val peer = SystemWindow(options, create)
+    var ready = false
     try {
         peer.handle = memScoped {
             val events = alloc<KitEvents>()
-            events.owner = ref.asCPointer()
+            events.owner = peer.ref.asCPointer()
             events.paint = staticCFunction { target, ctx, width, height, density, dark ->
                 target.window().paint(SystemCanvas(ctx!!), Rect(0.0, 0.0, width, height), density, dark != 0)
             }
@@ -142,15 +164,14 @@ internal fun withSystemWindow(
                     else -> CloseReason.WINDOW
                 }).flag()
             }
-            checkNotNull(marki_create(events.ptr, options.id, options.title, options.width, options.height,
-                options.minWidth, options.minHeight)) { "Cannot create a desktop window" }
-        }
-        peer.connect(window.surface)
-        run(window, peer.handle)
+            marki_create(events.ptr, options.id, options.title, options.width, options.height,
+                options.minWidth, options.minHeight)
+        } ?: return null
+        peer.connect(peer.window.surface)
+        ready = true
+        return peer
     } finally {
-        // The factory may already have posted callbacks, even when no native window was created.
-        try { window.closed() } finally {
-            try { peer.destroy() } finally { ref.dispose() }
-        }
+        // A factory can post work before the system creates its window.
+        if (!ready) peer.dispose()
     }
 }

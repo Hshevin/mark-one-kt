@@ -77,7 +77,9 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     val surface = MacView(frame)
     val editor get() = surface.editor
     private var running = false
+    internal val desktop = MacDesktop(this)
     private val peer = object : WindowPeer, SurfacePeer by surface.peer {
+        override val desktop get() = this@MacWindow.desktop
         override val layoutCanvas: Canvas get() = MacLayout
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
         override fun chooseFile(title: String) = choose(title, false)
@@ -121,6 +123,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     override fun windowShouldClose(sender: NSWindow) = owner.mayClose(CloseReason.WINDOW)
     override fun windowWillClose(notification: NSNotification) {
         owner.closed()
+        desktop.didClose()
         surface.detach()
         native.delegate = null
         native.initialFirstResponder = null

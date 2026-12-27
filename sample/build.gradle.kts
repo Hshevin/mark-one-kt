@@ -7,6 +7,11 @@ kotlin {
             entryPoint = "sample.main"
             if (target.name == "mingwX64") linkerOpts("-Wl,--subsystem,windows")
         }
+        target.binaries.executable("workspace") {
+            baseName = "MarkIStudio"
+            entryPoint = "sample.workspace.main"
+            if (target.name == "mingwX64") linkerOpts("-Wl,--subsystem,windows")
+        }
     }
     sourceSets {
         commonMain.dependencies { implementation(project(":")) }

@@ -5,7 +5,10 @@ open class Hit(
     val track: ((Pt) -> Unit)? = null, val cancel: () -> Unit = {},
     /** Include in hover and hit testing, but leave the gesture to the content. */
     val passive: Boolean = false, val hint: String? = null, val subject: String? = null,
-)
+) {
+    // A layout handle can move a live native field without ending its editing session.
+    internal var keepsEditor = false
+}
 
 fun List<Hit>.hitAt(point: Pt): Hit? = lastOrNull { it.at.contains(point) }
 
@@ -14,7 +17,12 @@ open class Scene(
     private val targets: MutableList<Hit>, private val hover: String?, private val pressed: String?,
 ) {
     private var origin = Pt.ZERO
+    internal val offset get() = origin
     private var limit: Rect? = null
+    private var occluders = emptyList<Rect>()
+    private var modalGeneration = 0
+    internal var acceptsInput = true
+        private set
     private var descriptions: MutableList<ControlInfo>? = null
 
     private var bindings: MutableList<Binding>? = null
@@ -57,6 +65,7 @@ open class Scene(
 
     /** A modal layer replaces both the underlying hit targets and their descriptions. */
     fun clearControls() {
+        if (!acceptsInput) return
         targets.clear()
         descriptions?.clear()
         bindings?.clear()
@@ -64,13 +73,39 @@ open class Scene(
 
     /** Discard the previous layer, including its Tab order and native fields. */
     fun modal() {
+        modalGeneration++
+        acceptsInput = true
         clearControls()
         onModal?.invoke()
     }
 
+    /** Keep painting every sibling. After one declares a modal, only a later modal may replace
+     * its registrations. The restriction ends at this group, including on a nested paint. */
+    internal fun inputGroup(subject: String, draw: () -> Unit) {
+        val before = acceptsInput
+        try { scope(subject, draw) } finally { acceptsInput = before }
+    }
+
+    internal fun modalLayer(draw: () -> Unit): Boolean {
+        val before = modalGeneration
+        draw()
+        if (modalGeneration == before) return false
+        acceptsInput = false
+        return true
+    }
+
+    private fun addHit(hit: Hit) {
+        if (acceptsInput) targets.add(hit)
+    }
+
     /** A target for pointer routing only, for example the area outside a popup. */
     fun shield(id: String, area: Rect, action: () -> Unit = {}) {
-        targets.add(Hit(id, visible(area) ?: return, id, Role.ITEM, action, subject = scope))
+        addHit(Hit(id, visible(area) ?: return, id, Role.ITEM, action, subject = scope))
+    }
+
+    /** Cover lower hits but retain the Surface's raw gesture. Declare before child controls. */
+    internal fun passiveArea(id: String, area: Rect) {
+        addHit(Hit(id, visible(area) ?: return, id, Role.ITEM, passive = true, subject = scope))
     }
 
     /** Non-pointer elements and custom actions. [ControlInfo.at] is local to this scene. */
@@ -84,6 +119,7 @@ open class Scene(
         info: ControlInfo, hit: Hit? = null, field: TextField? = null, onFocus: (() -> Unit)? = null,
         action: ((Act, String?) -> Boolean)? = null,
     ) {
+        if (!acceptsInput) return
         val acts = when {
             !info.enabled -> emptySet()
             info.offscreen -> info.acts.intersect(setOf(Act.REVEAL))
@@ -108,7 +144,21 @@ open class Scene(
     protected fun register(target: Hit) {
         if (describing) record(ControlInfo(target.id, target.at, target.name, target.role,
             hint = target.hint, subject = scoped(target.subject)), target)
-        targets.add(target)
+        addHit(target)
+    }
+
+    /** Native editors are child views, so they must not be placed over a floating panel. */
+    internal fun behind(panels: List<Rect>, draw: () -> Unit) {
+        if (panels.isEmpty()) return draw()
+        val previous = occluders
+        occluders = previous + panels.map { absolute(it) }
+        try { draw() } finally { occluders = previous }
+    }
+
+    internal fun fieldCovered(box: Rect): Boolean {
+        if (occluders.isEmpty()) return false
+        val at = visible(box) ?: return false
+        return occluders.any { it.intersection(at) != null }
     }
 
     internal fun fieldBounds(field: TextField, box: Rect, focused: Boolean, native: Boolean): Rect? {
@@ -120,7 +170,7 @@ open class Scene(
     }
 
     internal fun fieldHit(field: TextField, at: Rect, action: () -> Unit) {
-        targets.add(Hit(field.id, at, field.label, Role.FIELD, action, subject = scope))
+        addHit(Hit(field.id, at, field.label, Role.FIELD, action, subject = scope))
     }
 
     /** Clip drawing and hit testing to [at]. Within [draw], its top left becomes the origin. */
@@ -156,7 +206,7 @@ open class Scene(
         val at = visible(area) ?: return
         val owner = scoped(subject)
         val hit = if (enabled) Hit(id, at, name, role, action, hint = hint, subject = owner) else null
-        if (hit != null) targets.add(hit)
+        if (hit != null) addHit(hit)
         if (describing) record(ControlInfo(id, at, name, role, enabled, selected, focused, parent,
             hint = hint, index = index, count = count, subject = owner), hit, onFocus = onFocus)
     }
@@ -168,8 +218,16 @@ open class Scene(
         val base = origin
         val hit = Hit(id, visible(area) ?: return, name, Role.DRAG_HANDLE, finish,
             track = { move(it - base) }, cancel = cancel, subject = scope)
-        targets.add(hit)
+        addHit(hit)
         if (accessible && describing) record(ControlInfo(id, hit.at, name, hit.role, subject = scope), hit)
+    }
+
+    internal fun layoutDrag(
+        id: String, area: Rect, name: String, cancel: () -> Unit, finish: () -> Unit, move: (Pt) -> Unit,
+    ) {
+        val before = targets.size
+        drag(id, area, name, cancel, finish, accessible = false, move)
+        if (targets.size > before) targets.last().keepsEditor = true
     }
 
     fun fill(box: Rect, color: Rgba) {

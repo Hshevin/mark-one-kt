@@ -40,6 +40,7 @@ interface WindowContent : SurfaceContent {
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
 internal interface WindowPeer : SurfacePeer {
+    val desktop: DesktopWindow? get() = null
     // A pre-paint input pass has no drawing context but must lay out the same hit targets.
     val layoutCanvas: Canvas get() = LayoutCanvas
     fun paste(): String?
@@ -82,7 +83,7 @@ class TextField(
 }
 
 class Window internal constructor(
-    private val options: WindowOptions, private val peer: WindowPeer, create: (Window) -> WindowContent,
+    internal val options: WindowOptions, private val peer: WindowPeer, create: (Window) -> WindowContent,
 ) {
     private enum class State { STARTING, OPEN, ASKING, ACCEPTED, CLOSED }
     private var state = State.STARTING
@@ -100,6 +101,7 @@ class Window internal constructor(
 
     // Content may schedule its first update from inside the factory.
     internal val surface = Surface(peer)
+    internal val desktop get() = if (surface.closed) null else peer.desktop
     private val content: WindowContent
 
     init {

@@ -53,7 +53,9 @@ void marki_dispose(char *value) { free(value); }
 
 struct Kit {
     KitEvents events;
+    void (*childClosed)(void *);
     HWND window, editor;
+    bool editorHidden, firstPlacement;
     void *accessOwner, *access;
     KitAccessAction accessAction;
     ATOM kind;
@@ -63,6 +65,8 @@ struct Kit {
     UINT releaseMessage;
     WinCanvas drawing;
 };
+
+#include "winDesktop.h"
 
 static bool systemDark() {
     DWORD light = 1, size = sizeof(light);
@@ -425,20 +429,40 @@ char *marki_win_end_edit(void *handle) {
 int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password) {
     Kit *k = (Kit *)window;
+    k->editorHidden = false;
     k->editor = (HWND)marki_win_edit(k->window, k->events.owner, k->events.change, token, label, value,
                                    multiline, select_all, read_only, password);
+    k->firstPlacement = k->editor && !multiline;
     return k->editor != nullptr;
 }
 void marki_place(void *window, double x, double y, double w, double h, int background, int foreground) {
     Kit *k = (Kit *)window;
     if (!k->editor) return;
     marki_win_place(k->editor, x, y, w, h, k->scale, background, foreground);
-    if (!(GetWindowLongW(k->editor, GWL_STYLE) & WS_VISIBLE)) marki_win_show(k->editor, 1);
+    if (k->firstPlacement && k->editor) {
+        // EDIT computed its horizontal scroll at the initial 1x1 size. Reveal the start,
+        // then the original caret at the real width. Later placements must preserve user scroll.
+        k->firstPlacement = false;
+        HWND edit = k->editor;
+        DWORD start = 0, end = 0;
+        SendMessageW(edit, EM_GETSEL, (WPARAM)&start, (LPARAM)&end);
+        SendMessageW(edit, EM_SETSEL, 0, 0);
+        SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+        SendMessageW(edit, EM_SETSEL, start, end);
+        SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+    }
+    if (!k->editorHidden && !(GetWindowLongW(k->editor, GWL_STYLE) & WS_VISIBLE)) marki_win_show(k->editor, 1);
+}
+void marki_show_editor(void *window, int visible) {
+    Kit *k = (Kit *)window;
+    k->editorHidden = !visible;
+    if (k->editor) marki_win_show(k->editor, visible);
 }
 char *marki_end_edit(void *window) {
     Kit *k = (Kit *)window;
     HWND handle = k->editor;
     k->editor = nullptr;
+    k->firstPlacement = false;
     return marki_win_end_edit(handle);
 }
 
@@ -548,7 +572,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_GETMINMAXINFO: {
             auto area = (MINMAXINFO *)lp;
             RECT box = {0, 0, (LONG)ceil(k->minWidth * k->scale), (LONG)ceil(k->minHeight * k->scale)};
-            AdjustWindowRect(&box, WS_OVERLAPPEDWINDOW, FALSE);
+            desktopDecorations(&box, (UINT)round(k->scale * 96.));
             area->ptMinTrackSize = {box.right - box.left, box.bottom - box.top};
             return 0;
         }
@@ -641,6 +665,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_NCDESTROY:
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
             k->window = nullptr;
+            if (k->childClosed) k->childClosed(events.owner);
             break;
     }
     return DefWindowProcW(window, msg, wp, lp);
@@ -671,10 +696,14 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     cls.hIcon = LoadIconW(cls.hInstance, MAKEINTRESOURCEW(1));
     cls.lpfnWndProc = message;
     cls.lpszClassName = name.text;
+    // The root retains the registered class until its last child has been disposed.
     k->kind = RegisterClassW(&cls);
+    WNDCLASSW existing = {};
+    bool shared = !k->kind && GetLastError() == ERROR_CLASS_ALREADY_EXISTS &&
+        GetClassInfoW(cls.hInstance, name.text, &existing) && existing.lpfnWndProc == message;
     RECT frame = {0, 0, (LONG)round(width * k->scale), (LONG)round(height * k->scale)};
     AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
-    if (!k->kind || FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &k->drawing.d2d)) ||
+    if ((!k->kind && !shared) || FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &k->drawing.d2d)) ||
         FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)&k->drawing.write)) ||
         !CreateWindowExW(0, name.text, caption.text, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
             frame.right - frame.left, frame.bottom - frame.top, nullptr, nullptr, cls.hInstance, k)) {
@@ -690,9 +719,14 @@ void marki_run(void *window) {
     UpdateWindow(k->window);
     MSG m;
     while (!k->ended && GetMessageW(&m, nullptr, 0, 0) > 0) {
-        if (m.hwnd == k->window || (k->editor && m.hwnd == k->editor)) {
-            bool up = m.message == WM_KEYUP || m.message == WM_SYSKEYUP;
-            if ((up || m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN) && key(k, m.hwnd, (int)m.wParam, up)) continue;
+        bool up = m.message == WM_KEYUP || m.message == WM_SYSKEYUP;
+        if (m.hwnd && (up || m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN)) {
+            HWND root = GetAncestor(m.hwnd, GA_ROOT);
+            if (root && (WNDPROC)GetClassLongPtrW(root, GCLP_WNDPROC) == message) {
+                Kit *receiver = (Kit *)GetWindowLongPtrW(root, GWLP_USERDATA);
+                if (receiver && (m.hwnd == receiver->window || m.hwnd == receiver->editor) &&
+                    key(receiver, m.hwnd, (int)m.wParam, up)) continue;
+            }
         }
         TranslateMessage(&m);
         DispatchMessageW(&m);
