@@ -10,6 +10,8 @@ from catalog import GALLERY, STARTER, closing, code_only, location, relative
 CHECK_SOURCES = (GALLERY / "Gallery.kt", GALLERY / "Pages.kt", GALLERY / "Recipes.kt", STARTER)
 FIXTURES = ("Broken", "Intentional", "Subpixel")
 ACTIONABLE = {"BUTTON", "FIELD", "ITEM", "MENU_ITEM", "CHECK_BOX", "SCROLL_BAR", "SPLITTER"}
+NAMED = ACTIONABLE | {"LIST", "MENU", "DRAG_HANDLE"}
+INTERACTIVE = {"Button", "IconButton", "MenuButton", "SearchField", "TextField", "List", "Switch"}
 EPS = 0.001
 
 
@@ -29,18 +31,23 @@ def style_issues(path):
             # A compiler error must not silently exempt the rest of the file.
             continue
     pattern = re.compile(
-        r"\b(?:Rgba(?:\.from(?:Hex|Argb|List))?|TextStyle|IconStyle|Shape|Spacing|Sizes)\s*\(\s*(?=[\d.]|0x)"
+        r"\b(?:Rgba(?:\.from(?:Hex|Argb|List))?|TextStyle|IconStyle|Shape|Spacing|Sizes|Motion)"
+        r"\s*\(\s*(?=(?:\w+\s*=\s*)?[+-]?(?:\d|\.\d))"
         r"|\bRgba\.fromHex\s*\("
-        r"|\b(?:fontSize|lineHeight|corner|radius|stroke|border|hoverMs|toggleMs|padding|gap)\s*=\s*[\d.]"
+        r"|\b(?:fontSize|lineHeight|corner|radius|stroke|border|hoverMs|toggleMs|padding|gap|size)\s*=\s*[\d.]"
         r"|\b(?:color|background|foreground|accent|ink)\s*=\s*0x[0-9a-fA-F]+"
         r"|\b(?:label|fixed)\s*\([^()\n]*?,\s*[^,\n]+,\s*(?:size\s*=\s*)?[\d.]"
     )
+    reported = set()
     for match in pattern.finditer(mask):
         if any(a < match.start() < b for a, b in allowed):
             continue
         if "fromHex" in match[0] and not re.match(r'\s*["\x27]', text[match.end():]):
             continue
         line = text.count("\n", 0, match.start()) + 1
+        if line in reported:
+            continue
+        reported.add(line)
         yield {"code": "style.literal", "id": "source", "location": f"{relative(path)}:{line}",
                "message": "将硬编码颜色、排版或尺寸移到主题，声明里使用 theme 的语义值"}
 
@@ -96,6 +103,7 @@ def check_frame(frame, recipe=None):
     seen = set()
     boxes = {}
     siblings = {}
+    overlay = set()
 
     def report(code, key, message):
         if (code, key) not in seen:
@@ -112,6 +120,14 @@ def check_frame(frame, recipe=None):
 
     for node in frame["layout"]:
         key, parent, box = node["id"], node["parent"], node["bounds"]
+        if node["layer"] == "OVERLAY":
+            # Menu identities are scoped by Core and may be reused underneath the modal.
+            if key in overlay:
+                report("id.duplicate", key, "同一弹层的 ID 必须唯一")
+            overlay.add(key)
+            if not within(box, viewport):
+                report("layout.bounds", key, "弹层超出可见区域，检查锚点与可用空间")
+            continue
         if key in boxes:
             report("id.duplicate", key, "同一帧的 ID 必须唯一")
         boxes[key] = node
@@ -120,12 +136,13 @@ def check_frame(frame, recipe=None):
             continue
         if node["component"] == "Spacer":
             continue
-        if node["layer"] not in {"SCROLL", "OVERLAY"}:
+        if node["layer"] != "SCROLL":
             limit = boxes[parent]["bounds"] if parent in boxes else viewport
             if not within(box, limit):
                 report("layout.bounds", key, f"内容越出 {parent or '窗口'}，检查内边距、固定高度和最小宽度")
-        if node["layer"] != "OVERLAY":
-            siblings.setdefault(parent, []).append(node)
+        siblings.setdefault(parent, []).append(node)
+        if node["component"] in INTERACTIVE and min(box[2:]) <= 0:
+            report("layout.empty", key, "控件没有可用区域，检查尺寸约束。隐藏控件时不声明它")
         if any(v + EPS < low for v, low in zip(box[2:], node["minimum"])):
             report("layout.minimum", key, "空间小于组件的最小尺寸，允许换行或增加空间")
 
@@ -152,7 +169,7 @@ def check_frame(frame, recipe=None):
     for node in frame["accessibility"]:
         key = node["id"]
         ids.add(key)
-        if node["role"] in ACTIONABLE and not node["name"].strip():
+        if node["role"] in NAMED and not node["name"].strip():
             report("access.name", key, "缺少无障碍名称，提供可读的 name 或 label")
         if node["offscreen"]:
             continue
@@ -171,7 +188,7 @@ def check_frame(frame, recipe=None):
             report("access.overlap", b["id"], f'与可操作控件 {a["id"]} 重叠，检查命中区域和弹层')
     if not any(n["role"] == "MENU" for n in frame["accessibility"]):
         for key, item in boxes.items():
-            if item["component"] in {"Button", "IconButton", "Switch", "MenuButton", "SearchField", "TextField", "List"}:
+            if item["component"] in INTERACTIVE:
                 if intersects(item["bounds"], viewport) and key not in ids:
                     report("access.missing", key, "可见组件缺少语义节点，检查 ID、父项与裁剪")
     return issues

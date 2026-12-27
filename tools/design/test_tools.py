@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -24,6 +25,14 @@ class CommandTest(unittest.TestCase):
 
 
 class ToolsTest(CommandTest):
+    def test_document_links_point_to_real_sources(self):
+        guide = catalog.ROOT / "docs/design"
+        for path in [catalog.ROOT / "AGENTS.md", *guide.rglob("*.md")]:
+            for link in re.findall(r"\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
+                target = link.split("#", 1)[0]
+                if target and "://" not in target:
+                    self.assertTrue((path.parent / target).exists(), f"{path} -> {link}")
+
     def test_parameters_come_from_the_public_signature(self):
         entries = self.run_command("components")
         self.assertEqual(set(catalog.examples()) - {"Gallery", "ThemeEditor"}, {e["id"] for e in entries})
@@ -60,9 +69,12 @@ val color = Rgba(200, 0, 0)
 val title = TextStyle(17.0, 24.0)
 val brand = Rgba.fromHex("#abcdef")
 val token = theme.palette.text
+val named = Rgba(r = 1, g = 2, b = 3)
+val customType = theme.type.label.copy(size = 11.0, lineHeight = 15.0)
 ''', encoding="utf-8")
             result = self.run_command("check", "--source-only", "--source", str(source), code=1)
-            self.assertEqual(["7", "8", "9"], [e["location"].rsplit(":", 1)[1] for e in result["issues"]])
+            self.assertEqual(["7", "8", "9", "11", "12"],
+                             [e["location"].rsplit(":", 1)[1] for e in result["issues"]])
             source.write_text("val color = theme.palette.text", encoding="utf-8")
             self.assertTrue(self.run_command("check", "--source-only", "--source", str(source))["ok"])
 
@@ -108,6 +120,22 @@ class NativeCliTest(CommandTest):
             normal = image("normal")
             self.assertEqual(normal, image("normal"))
             self.assertNotEqual(normal, image("pressed"))
+
+    def test_guide_snippets_still_compile_with_the_public_artifact(self):
+        def blocks(page):
+            source = (catalog.ROOT / "docs/design" / page).read_text(encoding="utf-8")
+            return re.findall(r"```kotlin\n(.*?)```", source, re.S)
+
+        quick, = blocks("README.md")
+        settings, theme = blocks("recipes.md")
+        with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp:
+            # Supply the window and two state variables described immediately above the fragment.
+            source = Path(tmp) / "Guide.kt"
+            source.write_text("package preview\n" + quick + "\n" + theme +
+                              "\nfun Ui.settings(window: Window) {\nvar sync = true\nvar alerts = false\n" +
+                              settings + "\n}\nfun preview(): Ui.() -> Unit = { title(\"doc\", \"OK\") }\n",
+                              encoding="utf-8")
+            self.assertTrue(native.gallery(source).is_file())
 
     def test_recipe_builds_only_the_named_file_and_points_back_to_it(self):
         with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp:
