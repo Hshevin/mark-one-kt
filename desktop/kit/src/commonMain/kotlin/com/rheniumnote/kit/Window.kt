@@ -45,6 +45,7 @@ expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 internal interface WindowPeer : SurfacePeer {
     fun paste(): String?
     fun chooseFile(title: String): String?
+    fun chooseDirectory(title: String): String? = null
     fun confirm(message: String, accept: String, cancel: String): Boolean
     fun requestClose()
 }
@@ -121,6 +122,7 @@ class Window internal constructor(
     fun copy(text: String) = open && surface.copy(text)
     fun paste(): String? = if (open) peer.paste() else null
     fun chooseFile(title: String): String? = if (open) peer.chooseFile(title) else null
+    fun chooseDirectory(title: String): String? = if (open) peer.chooseDirectory(title) else null
     fun confirm(message: String, accept: String, cancel: String) =
         (open || state == State.ASKING) && peer.confirm(message, accept, cancel)
     fun requestClose() { if (open) peer.requestClose() }

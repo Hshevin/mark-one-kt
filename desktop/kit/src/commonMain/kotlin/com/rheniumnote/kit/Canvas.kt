@@ -12,6 +12,10 @@ interface Canvas {
     fun clip(box: Rect)
     fun fill(box: Rect, color: Rgba)
     fun circle(center: Pt, radius: Double, color: Rgba)
+    /** Cubic Bézier stroke with rounded ends. A non-painting layout pass can ignore it. */
+    fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) {}
+    fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
+        text(words, box, size, color, false, center)
     /** Paint one vertically centred line, truncating the tail to fit [box]. */
     fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean)
 }

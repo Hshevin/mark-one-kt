@@ -85,7 +85,7 @@ void kit_place(void *window, double x, double y, double w, double h, int backgro
 char *kit_end_edit(void *window);
 int kit_copy(void *window, const char *value);
 char *kit_paste(void *window);
-char *kit_choose(void *window, const char *title);
+char *kit_choose(void *window, const char *title, int directory);
 int kit_confirm(void *window, const char *message, const char *accept, const char *cancel);
 void kit_dispose(char *value);
 
@@ -95,8 +95,10 @@ void kit_translate(void *canvas, double x, double y);
 void kit_clip(void *canvas, double x, double y, double w, double h);
 void kit_fill(void *canvas, double x, double y, double w, double h, int argb);
 void kit_circle(void *canvas, double x, double y, double radius, int argb);
+void kit_curve(void *canvas, double x, double y, double cx, double cy, double dx, double dy,
+               double ex, double ey, double width, int argb);
 void kit_text(void *canvas, double x, double y, double w, double h, const char *words,
-              double size, int argb, int strong, int center);
+              double size, int argb, int strong, int center, int fixed);
 
 #ifdef __cplusplus
 }

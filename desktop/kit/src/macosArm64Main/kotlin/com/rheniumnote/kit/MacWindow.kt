@@ -28,8 +28,22 @@ private class MacCanvas(private val context: CGContextRef) : Canvas {
         CGContextSetFillColorWithColor(context, color.native().CGColor)
         CGContextFillEllipseInRect(context, NSMakeRect(center.x - radius, center.y - radius, 2 * radius, 2 * radius))
     }
-    override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) {
-        val font = if (strong) NSFont.boldSystemFontOfSize(size) else NSFont.systemFontOfSize(size)
+    override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) {
+        CGContextBeginPath(context)
+        CGContextMoveToPoint(context, from.x, from.y)
+        CGContextAddCurveToPoint(context, c1.x, c1.y, c2.x, c2.y, to.x, to.y)
+        CGContextSetLineCap(context, CGLineCap.kCGLineCapRound)
+        CGContextSetLineWidth(context, width)
+        CGContextSetStrokeColorWithColor(context, color.native().CGColor)
+        CGContextStrokePath(context)
+    }
+    override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
+        glyphs(words, box, color, center, if (strong) NSFont.boldSystemFontOfSize(size) else NSFont.systemFontOfSize(size))
+
+    override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
+        glyphs(words, box, color, center, NSFont.monospacedSystemFontOfSize(size, NSFontWeightRegular))
+
+    private fun glyphs(words: String, box: Rect, color: Rgba, center: Boolean, font: NSFont) {
         val style = NSMutableParagraphStyle().apply {
             setLineBreakMode(NSLineBreakByTruncatingTail)
             setAlignment(if (center) NSTextAlignmentCenter else NSTextAlignmentLeft)
@@ -51,11 +65,14 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     private var running = false
     private val peer = object : WindowPeer, SurfacePeer by surface.peer {
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
-        override fun chooseFile(title: String): String? {
+        override fun chooseFile(title: String) = choose(title, false)
+        override fun chooseDirectory(title: String) = choose(title, true)
+        private fun choose(title: String, directory: Boolean): String? {
             val panel = NSOpenPanel.openPanel()
             panel.title = title
             panel.allowsMultipleSelection = false
-            panel.canChooseDirectories = false
+            panel.canChooseDirectories = directory
+            panel.canChooseFiles = !directory
             return if (panel.runModal() == NSModalResponseOK) panel.URL?.path else null
         }
         override fun confirm(message: String, accept: String, cancel: String): Boolean {

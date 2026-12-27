@@ -195,6 +195,18 @@ open class Scene(
         if (line.isNotEmpty()) canvas.text(line, box, size, color, strong, center)
     }
 
+    fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, color: Rgba, width: Double = 1.5) {
+        if (width > 0.0) canvas.curve(from, c1, c2, to, width, color)
+    }
+
+    fun segment(from: Pt, to: Pt, color: Rgba, width: Double = 1.5) =
+        curve(from, from, to, to, color, width)
+
+    fun fixed(words: String, box: Rect, size: Double = 12.0, color: Rgba = colors.text, center: Boolean = false) {
+        if (words.isNotEmpty() && box.w > 3 && box.h >= 1)
+            canvas.fixed(words.substringBefore('\n'), box, size, color, center)
+    }
+
     fun button(id: String, title: String, at: Rect, on: Boolean = false, enabled: Boolean = true,
                danger: Boolean = false, name: String = title, selected: Boolean = false,
                hint: String? = null, subject: String? = null, role: Role = Role.BUTTON, action: () -> Unit) {

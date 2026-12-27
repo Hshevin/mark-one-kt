@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <commdlg.h>
+#include <shobjidl.h>
 #include <commctrl.h>
 #include <imm.h>
 #include <oleacc.h>
@@ -131,11 +132,32 @@ void kit_circle(void *canvas, double x, double y, double radius, int color) {
     Kit *k = (Kit *)canvas;
     k->target->FillEllipse(D2D1::Ellipse(D2D1::Point2F((float)x,(float)y), (float)radius, (float)radius), ink(k, color));
 }
+void kit_curve(void *canvas, double x, double y, double cx, double cy, double dx, double dy,
+               double ex, double ey, double width, int color) {
+    Kit *k = (Kit *)canvas;
+    auto a = D2D1::Point2F((float)x, (float)y);
+    auto b = D2D1::Point2F((float)ex, (float)ey);
+    if (cx == x && cy == y && dx == ex && dy == ey) {
+        k->target->DrawLine(a, b, ink(k, color), (float)width);
+        return;
+    }
+    ID2D1PathGeometry *path = nullptr;
+    ID2D1GeometrySink *sink = nullptr;
+    if (SUCCEEDED(k->d2d->CreatePathGeometry(&path)) && SUCCEEDED(path->Open(&sink))) {
+        sink->BeginFigure(a, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F((float)cx,(float)cy),
+                                           D2D1::Point2F((float)dx,(float)dy), b));
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        if (SUCCEEDED(sink->Close())) k->target->DrawGeometry(path, ink(k, color), (float)width);
+    }
+    release(sink);
+    release(path);
+}
 void kit_text(void *canvas, double x, double y, double w, double h, const char *words,
-              double size, int color, int strong, int center) {
+              double size, int color, int strong, int center, int fixed) {
     Kit *k = (Kit *)canvas;
     IDWriteTextFormat *format = nullptr;
-    if (FAILED(k->write->CreateTextFormat(L"Segoe UI", nullptr, strong ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+    if (FAILED(k->write->CreateTextFormat(fixed ? L"Consolas" : L"Segoe UI", nullptr, strong ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, (float)size, k->locale, &format))) return;
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -714,9 +736,33 @@ char *kit_paste(void *window) {
     CloseClipboard();
     return result;
 }
-char *kit_choose(void *window, const char *title) {
+char *kit_choose(void *window, const char *title, int directory) {
     Kit *k = (Kit *)window;
     Wide caption(title);
+    if (directory) {
+        char *result = nullptr;
+        HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        IFileOpenDialog *dialog = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                       IID_IFileOpenDialog, (void **)&dialog))) {
+            DWORD flags = 0;
+            dialog->SetTitle(caption.text);
+            dialog->GetOptions(&flags);
+            IShellItem *item = nullptr;
+            if (SUCCEEDED(dialog->SetOptions(flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR))
+                && SUCCEEDED(dialog->Show(k->window)) && SUCCEEDED(dialog->GetResult(&item))) {
+                PWSTR name = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &name))) {
+                    result = utf8(name);
+                    CoTaskMemFree(name);
+                }
+                item->Release();
+            }
+            dialog->Release();
+        }
+        if (SUCCEEDED(init)) CoUninitialize();
+        return result;
+    }
     wchar_t path[32768] = {};
     OPENFILENAMEW info = {};
     info.lStructSize = sizeof(info);

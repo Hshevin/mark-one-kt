@@ -372,9 +372,10 @@ char *kit_paste(void *window) {
     (void)window;
     return gtk_clipboard_wait_for_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
 }
-char *kit_choose(void *window, const char *title) {
+char *kit_choose(void *window, const char *title, int directory) {
     Kit *w = window;
-    GtkWidget *panel = gtk_file_chooser_dialog_new(title, GTK_WINDOW(w->window), GTK_FILE_CHOOSER_ACTION_OPEN,
+    GtkWidget *panel = gtk_file_chooser_dialog_new(title, GTK_WINDOW(w->window),
+        directory ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
         "_Cancel", GTK_RESPONSE_CANCEL, "_Open", GTK_RESPONSE_ACCEPT, NULL);
     char *path = NULL;
     if (gtk_dialog_run(GTK_DIALOG(panel)) == GTK_RESPONSE_ACCEPT)
@@ -414,10 +415,19 @@ void kit_circle(void *cr, double x, double y, double radius, int argb) {
     cairo_arc(cr, x, y, radius, 0, 2 * G_PI);
     cairo_fill(cr);
 }
-void kit_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int strong, int center) {
+void kit_curve(void *cr, double x, double y, double cx, double cy, double dx, double dy,
+               double ex, double ey, double width, int argb) {
+    color(cr, argb);
+    cairo_set_line_width(cr, width);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_move_to(cr, x, y);
+    cairo_curve_to(cr, cx, cy, dx, dy, ex, ey);
+    cairo_stroke(cr);
+}
+void kit_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int strong, int center, int fixed) {
     PangoLayout *line = pango_cairo_create_layout(cr);
     PangoFontDescription *font = pango_font_description_new();
-    pango_font_description_set_family(font, "Sans");
+    pango_font_description_set_family(font, fixed ? "Monospace" : "Sans");
     pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
     pango_font_description_set_weight(font, strong ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
     pango_layout_set_font_description(line, font);

@@ -22,8 +22,12 @@ private class SystemCanvas(val context: COpaquePointer) : Canvas {
     override fun fill(box: Rect, color: Rgba) = kit_fill(context, box.x, box.y, box.w, box.h, color.toArgb())
     override fun circle(center: Pt, radius: Double, color: Rgba) =
         kit_circle(context, center.x, center.y, radius, color.toArgb())
+    override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) =
+        kit_curve(context, from.x, from.y, c1.x, c1.y, c2.x, c2.y, to.x, to.y, width, color.toArgb())
+    override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
+        kit_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), 0, center.flag(), 1)
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
-        kit_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), strong.flag(), center.flag())
+        kit_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), strong.flag(), center.flag(), 0)
 }
 
 private fun COpaquePointer?.window() = this!!.asStableRef<Window>().get()
@@ -82,7 +86,8 @@ private class SystemWindow : SystemSurface(), WindowPeer {
 
     override fun redraw() = kit_invalidate(handle)
     override fun paste() = kit_paste(handle).takeString()
-    override fun chooseFile(title: String) = kit_choose(handle, title).takeString()
+    override fun chooseFile(title: String) = kit_choose(handle, title, 0).takeString()
+    override fun chooseDirectory(title: String) = kit_choose(handle, title, 1).takeString()
     override fun confirm(message: String, accept: String, cancel: String) = kit_confirm(handle, message, accept, cancel) != 0
     override fun requestClose() = kit_close(handle)
 }
