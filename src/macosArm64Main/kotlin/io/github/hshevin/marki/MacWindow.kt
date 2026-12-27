@@ -120,7 +120,14 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         native.delegate = null
         native.initialFirstResponder = null
         native.contentView = null
-        if (running) NSApplication.sharedApplication.stop(null)
+        if (running) {
+            val app = NSApplication.sharedApplication
+            app.stop(null)
+            // A timer or the system Quit request can close the last window while -run is
+            // blocked in nextEventMatchingMask. Let it observe stop without another click.
+            NSEvent.otherEventWithType(NSEventTypeApplicationDefined, NSMakePoint(0.0, 0.0),
+                0u, 0.0, 0, null, 0, 0, 0)?.let { app.postEvent(it, atStart = false) }
+        }
     }
     override fun applicationShouldTerminate(sender: NSApplication): NSApplicationTerminateReply {
         if (owner.mayClose(CloseReason.QUIT)) native.close()

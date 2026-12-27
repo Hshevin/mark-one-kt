@@ -161,6 +161,7 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     w->events = *events;
     w->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(w->window), title);
+    gtk_window_set_icon_name(GTK_WINDOW(w->window), id);
     gtk_window_set_default_size(GTK_WINDOW(w->window), width, height);
     gtk_widget_set_size_request(w->window, min_w, min_h);
     create_view(w);

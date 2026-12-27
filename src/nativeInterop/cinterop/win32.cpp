@@ -477,6 +477,7 @@ const char *marki_win_key(int vk) {
         case VK_F6: return "f6";
         case VK_F9: return "f9";
         case VK_F11: return "f11";
+        case VK_OEM_2: return "/";
         case VK_OEM_5: return "\\";
         case VK_ADD: case VK_OEM_PLUS: return "+";
         case VK_SUBTRACT: case VK_OEM_MINUS: return "-";
@@ -675,6 +676,7 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     cls.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     cls.hInstance = GetModuleHandleW(nullptr);
     cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    cls.hIcon = LoadIconW(cls.hInstance, MAKEINTRESOURCEW(1));
     cls.lpfnWndProc = message;
     cls.lpszClassName = name.text;
     k->kind = RegisterClassW(&cls);

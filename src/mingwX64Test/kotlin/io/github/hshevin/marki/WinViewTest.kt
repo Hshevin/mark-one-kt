@@ -170,13 +170,15 @@ class WinViewTest {
             view.wheel(at, 1.0, false, true, false)
             view.wheel(at, 0.5, true, false, false)
             view.wheel(at, 1.0, false, false, true)
+            assertTrue(view.key(VK_OEM_2, true, false, false))
             assertTrue(view.key(VK_OEM_5, true, false, false))
             assertTrue(view.key(VK_SPACE, false, false, false))
             view.keyUp(VK_SPACE)
             for (vk in listOf(VK_F3, VK_F6, VK_F9, VK_F11, VK_OEM_PLUS, VK_ADD, VK_SUBTRACT)) view.keyUp(vk)
             assertEquals(listOf(listOf(p, 2, true, true), Pt(12.0, 30.0), p,
                 listOf(p, -72.0, 0.0, false), listOf(p, 0.0, -18.0, true), listOf(p, 72.0, 0.0, false),
-                Key("\\", command = true, control = true), Key("space"), "space", "f3", "f6", "f9", "f11", "+", "+", "-"), events)
+                Key("/", command = true, control = true), Key("\\", command = true, control = true),
+                Key("space"), "space", "f3", "f6", "f9", "f11", "+", "+", "-"), events)
         }
     }
 
