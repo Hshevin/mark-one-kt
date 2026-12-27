@@ -35,6 +35,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         focusTimer = null
         pendingFocus = null
         observed = null
+        input.clearFields()
         dismiss()
         input.blur()
     }
@@ -56,7 +57,10 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val field = observed
         val surface = window?.surface
         val watch = field != null && surface != null && !surface.declares(field)
-        if (scene.modalLayer { workspace.paintPanel(id, context, scene, box) }) {
+        val modal = scene.modalLayer {
+            input.registerFields(scene, id) { workspace.paintPanel(id, context, scene, box) }
+        }
+        if (modal) {
             modalOwner = id
             registeredBy = null
         }
@@ -65,6 +69,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
 
     fun paint(scene: Scene, at: Rect) {
         if (retired) return
+        input.clearFields()
         val previousModal = modalOwner
         modalOwner = null
         observed = pendingFocus?.field ?: window?.surface?.editing

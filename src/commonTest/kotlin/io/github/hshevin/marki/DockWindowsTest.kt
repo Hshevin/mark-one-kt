@@ -228,6 +228,33 @@ class DockWindowsTest {
         main.window.closed()
     }
 
+    @Test fun fieldCommandsAndContextFollowThePanelIntoItsOwnWindow() {
+        val commands = mutableListOf<Key>()
+        val menus = mutableListOf<Pt>()
+        start(inputEvents = object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean {
+                assertSame(input, field)
+                commands += event
+                return true
+            }
+            override fun context(at: Pt, hit: Hit?): Boolean { menus += at; return true }
+        })
+        try {
+            main.window.focus(input)
+            assertTrue(main.window.surface.key(Key("enter")))
+            assertTrue(workspace.detach("tools"))
+            val child = children.single()
+            child.draw()
+            child.window.focus(input, selectAll = true)
+            assertFalse(main.window.surface.key(Key("enter")))
+            assertTrue(child.window.surface.key(Key("enter", shift = true)))
+            assertSame(input, child.window.surface.editing)
+            assertTrue(child.window.surface.context(Pt(30.0, 100.0)))
+            assertEquals(listOf(Key("enter"), Key("enter", shift = true)), commands)
+            assertEquals(listOf(Pt(30.0, 68.0)), menus)
+        } finally { main.window.closed() }
+    }
+
     @Test fun windowFactoryDefaultsToLockedEvenWithACapableDesktopPeer() {
         val original = DockLayout(detached = listOf(DockFrame(1, work, DockTabs(listOf("tools"))))).encode()
         main.window = Window(options, main) { window ->

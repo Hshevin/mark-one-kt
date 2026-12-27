@@ -103,6 +103,7 @@ int marki_edit(void *window, int token, const char *label, const char *value, in
              int read_only, int password);
 void marki_place(void *window, double x, double y, double w, double h, int background, int foreground);
 void marki_show_editor(void *window, int visible);
+void marki_select_all(void *window);
 char *marki_end_edit(void *window);
 int marki_copy(void *window, const char *value);
 char *marki_paste(void *window);

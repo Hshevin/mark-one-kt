@@ -125,6 +125,36 @@ class WindowTest {
         host.closed()
     }
 
+    @Test fun fieldCommandsRefreshTheModalAndNeverSubmitARemovedField() {
+        var modal = false
+        var visible = true
+        val field = TextField("search", "Find", onSubmit = { fail("stale submit") })
+        val calls = mutableListOf<String>()
+        val host = Window(options, peer) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    if (visible) window.field(scene, field, at)
+                    if (modal) scene.modal()
+                }
+                override fun key(event: Key): Boolean { calls += "modal"; return true }
+                override fun fieldKey(field: TextField, event: Key): Boolean { calls += field.id; return true }
+            }
+        }
+        host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 400.0), 1.0, false)
+        host.focus(field)
+        assertTrue(host.surface.key(Key("enter")))
+        modal = true
+        host.invalidate()
+        assertTrue(host.surface.key(Key("escape")))
+        modal = false
+        visible = false
+        host.invalidate()
+        assertTrue(host.surface.key(Key("enter")))
+        assertEquals(listOf("search", "modal"), calls)
+        assertFalse(host.isEditing)
+        host.closed()
+    }
+
     @Test fun nativeFieldsKeepTheirDescriptionsWhileFocusAndColorsChange() {
         var style = FieldStyle(false, Rgba(33, 33, 33), palette.text, selectAll = true)
         var controls = emptyList<ControlInfo>()

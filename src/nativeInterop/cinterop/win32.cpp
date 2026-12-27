@@ -460,6 +460,10 @@ void marki_show_editor(void *window, int visible) {
     k->editorHidden = !visible;
     if (k->editor) marki_win_show(k->editor, visible);
 }
+void marki_select_all(void *window) {
+    Kit *k = (Kit *)window;
+    if (k->editor && !k->editorHidden && !marki_composing(k)) SendMessageW(k->editor, EM_SETSEL, 0, -1);
+}
 char *marki_end_edit(void *window) {
     Kit *k = (Kit *)window;
     HWND handle = k->editor;

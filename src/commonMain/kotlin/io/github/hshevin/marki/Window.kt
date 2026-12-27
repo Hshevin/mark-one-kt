@@ -201,6 +201,7 @@ class Window internal constructor(
     }
 
     fun focus(field: TextField) { if (open) surface.focus(field) }
+    fun focus(field: TextField, selectAll: Boolean) { if (open) surface.focus(field, selectAll) }
     fun finishText() = surface.finishText()
     fun cancelPointer() = surface.cancelPointer()
 

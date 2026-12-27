@@ -23,7 +23,8 @@ internal class MacEditor(
         drawsBackground = true
         font = NSFont.systemFontOfSize(14.0)
     } else null
-    private val plain = if (secure != null) null else inputView(box, field.multiline).apply {
+    private val storage = if (secure == null) NSTextStorage() else null
+    private val plain = storage?.let { inputView(box, field.multiline, it) }?.apply {
         richText = false
         editable = !field.readOnly
         selectable = true
@@ -140,23 +141,42 @@ internal class MacEditor(
             NSSelectorFromString("insertTab:"), NSSelectorFromString("insertBacktab:") -> "tab"
             else -> return false
         }
-        val event = NSApplication.sharedApplication.currentEvent?.takeIf { it.type == NSEventTypeKeyDown }?.key()
+        val event = (plain?.dispatching ?: NSApplication.sharedApplication.currentEvent)
+            ?.takeIf { it.type == NSEventTypeKeyDown }?.key()
             ?: Key(key, shift = doCommandBySelector == NSSelectorFromString("insertBacktab:"))
         return surface.key(event.copy(name = key))
     }
 }
 
-private fun inputView(box: Rect, multiline: Boolean) = NSTextView(NSMakeRect(0.0, 0.0, box.w, box.h)).apply {
-    if (!multiline) {
-        // The scroll view clips the title. The text container has to lay out the entire line.
-        horizontallyResizable = true
-        maxSize = NSMakeSize(Double.MAX_VALUE, box.h)
-        textContainerInset = NSMakeSize(4.0, 0.0)
-        textContainer?.apply {
-            maximumNumberOfLines = 1u
-            lineFragmentPadding = 0.0
-            widthTracksTextView = false
-            containerSize = maxSize
+// A host can send a key directly to its window. NSApp.currentEvent then lacks the modifiers
+// of that key. Let AppKit and the IME interpret it normally before the delegate handles commands.
+private class FieldEditor(frame: CValue<NSRect>, container: NSTextContainer) : NSTextView(frame, container) {
+    var dispatching: NSEvent? = null
+        private set
+
+    override fun keyDown(event: NSEvent) {
+        val previous = dispatching
+        dispatching = event
+        try { super.keyDown(event) } finally { dispatching = previous }
+    }
+}
+
+private fun inputView(box: Rect, multiline: Boolean, storage: NSTextStorage): FieldEditor {
+    val container = NSTextContainer(size = NSMakeSize(box.w, Double.MAX_VALUE))
+    container.widthTracksTextView = true
+    val layout = NSLayoutManager()
+    storage.addLayoutManager(layout)
+    layout.addTextContainer(container)
+    return FieldEditor(NSMakeRect(0.0, 0.0, box.w, box.h), container).apply {
+        if (!multiline) {
+            // The scroll view clips the title. The text container has to lay out the entire line.
+            horizontallyResizable = true
+            maxSize = NSMakeSize(Double.MAX_VALUE, box.h)
+            textContainerInset = NSMakeSize(4.0, 0.0)
+            container.maximumNumberOfLines = 1u
+            container.lineFragmentPadding = 0.0
+            container.widthTracksTextView = false
+            container.containerSize = maxSize
         }
     }
 }

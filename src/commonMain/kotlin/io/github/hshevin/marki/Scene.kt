@@ -28,6 +28,7 @@ open class Scene(
     private var bindings: MutableList<Binding>? = null
     private var scope: String? = null
     internal var onModal: (() -> Unit)? = null
+    internal var onField: ((TextField) -> Unit)? = null
     val describing get() = descriptions != null || bindings != null
 
     internal fun collect(bounds: Rect, entries: MutableList<Binding>?, draw: () -> Unit) {
@@ -163,6 +164,7 @@ open class Scene(
 
     internal fun fieldBounds(field: TextField, box: Rect, focused: Boolean, native: Boolean): Rect? {
         val at = visible(box) ?: return null
+        if (acceptsInput) onField?.invoke(field)
         if (describing) record(ControlInfo(field.id, at, field.label, Role.FIELD, focused = focused,
             subject = scope, value = field.text.takeUnless { field.password }, readOnly = field.readOnly,
             password = field.password, multiline = field.multiline, nativeEditor = native), field = field)

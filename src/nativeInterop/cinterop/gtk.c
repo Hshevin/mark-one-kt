@@ -332,10 +332,15 @@ void marki_place(void *view, double x, double y, double width, double height,
     w->placed = 1;
     gtk_widget_show_all(w->field);
     focus_editor(w);
-    if (GTK_IS_ENTRY(w->editor)) {
-        if (w->select_all) gtk_editable_select_region(GTK_EDITABLE(w->editor), 0, -1);
-        else gtk_editable_set_position(GTK_EDITABLE(w->editor), -1);
-    } else if (w->select_all) {
+    if (w->select_all) marki_select_all(w);
+    else if (GTK_IS_ENTRY(w->editor)) gtk_editable_set_position(GTK_EDITABLE(w->editor), -1);
+}
+
+void marki_select_all(void *view) {
+    Kit *w = view;
+    if (!w->editor || !w->placed || w->composing || !gtk_widget_get_visible(w->field)) return;
+    if (GTK_IS_ENTRY(w->editor)) gtk_editable_select_region(GTK_EDITABLE(w->editor), 0, -1);
+    else {
         GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w->editor));
         GtkTextIter start, end;
         gtk_text_buffer_get_bounds(buffer, &start, &end);

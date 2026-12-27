@@ -12,6 +12,8 @@ interface SurfacePeer {
     fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean
     fun place(box: Rect, style: FieldStyle)
     fun showEditor(visible: Boolean) {}
+    /** Select the live editor's contents without replacing it or changing the model. */
+    fun selectAllText() {}
     /** Complete any composition, detach the editor and return its final value. */
     fun endEdit(): String?
     fun copy(text: String): Boolean
@@ -28,6 +30,8 @@ interface SurfaceContent {
     fun cancel() {}
     fun blur() {}
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {}
+    /** Handle Enter or Escape before the default submit/end behavior. Return true to own the edit. */
+    fun fieldKey(field: TextField, event: Key): Boolean = false
     fun key(event: Key): Boolean = false
     fun keyUp(event: Key) {}
 }
@@ -57,6 +61,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val fields = linkedMapOf<TextField, Placement>()
     private var density = 1.0
     private var placed: Placement? = null
+    private var selectOnAttach = false
     private var cover: Rect? = null
     // Declared but temporarily under a higher layer. Keep its editor, not its hit, Tab stop or actions.
     private var coveredField: TextField? = null
@@ -180,27 +185,37 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Focus a field. Embedded content can request focus before the next frame declares its box. */
     fun focus(field: TextField) = focus(field, null)
 
+    /** Request selection once, including when the field is already being edited. */
+    fun focus(field: TextField, selectAll: Boolean) = focus(field, null, selectAll)
+
     /** Attach immediately using known view-local bounds, before the next frame registers this field. */
     fun focus(field: TextField, box: Rect, style: FieldStyle) {
         val initial = if (box.w > 0 && box.h > 0) Placement(box, style, density) else null
         focus(field, initial)
     }
 
-    private fun focus(field: TextField, initial: Placement?) {
+    private fun canFocus(field: TextField, selectAll: Boolean): Boolean {
+        if (selectAll && peer.composing) return false
+        refresh()
+        return open && (relayout == null || field in fields) && (!selectAll || !access.blocksContent)
+    }
+
+    private fun focus(field: TextField, initial: Placement?, selectAll: Boolean = false) {
         if (!open) return
+        if ((focused !== field || selectAll) && !canFocus(field, selectAll)) return
         if (focused === field) {
             controls.unfocus()
+            if (selectAll && !obscured && field !== coveredField) {
+                if (placed == null) selectOnAttach = true else peer.selectAllText()
+            }
             if (initial != null && placed == null) arrange(initial)
             return
         }
-        refresh()
-        if (relayout != null && field !in fields) return
         finishText()
-        if (!open || focused != null) return
-        refresh()
-        if (relayout != null && field !in fields) return
+        if (!open || focused != null || !canFocus(field, selectAll)) return
         access.leave()
         focused = field
+        selectOnAttach = selectAll
         if (initial != null || field in fields) arrange(initial)
         invalidate()
     }
@@ -214,7 +229,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         placed = next
         if (old == null) {
             val token = ++serial
-            if (!peer.edit(token, owner, next.box, next.style)) {
+            val style = if (selectOnAttach) next.style.copy(selectAll = true) else next.style
+            selectOnAttach = false
+            if (!peer.edit(token, owner, next.box, style)) {
                 if (serial == token && focused === owner) {
                     placed = null
                     finishText()
@@ -263,6 +280,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val attached = placed != null
         // Detaching the native editor may synchronously send text, focus and close notifications.
         focused = null
+        selectOnAttach = false
         coveredField = null
         placed = null
         obscured = false
@@ -274,7 +292,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     // A native menu can run a nested event loop. Never enter it twice or reinterpret a blocked
     // Control-click as a primary press against the old layout.
     private val contextBusy get() = !canAct || pressed || inContext || peer.composing
-    internal val contextBlocked get() = contextBusy || dirty || access.blocksContext
+    internal val contextBlocked get() = contextBusy || dirty || access.blocksContent
 
     /** Request a menu without capturing the pointer, activating a control or ending an edit.
      * A dirty embedded view must paint its next frame before a hit can be trusted. */
@@ -357,9 +375,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             cancelPointer()
             return true
         }
-        if (access.modal) {
+        val fieldCommand = event.name == "enter" || event.name == "escape"
+        if (access.modal || fieldCommand && editing != null) {
+            if (drawing) return false
             refresh()
+            if (!open) return false
             if (access.modal) return content.key(event)
+            if (access.blocksContent || obscured) return false
         }
         if (access.key(event)) return true
         val field = focused
@@ -383,6 +405,16 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             }
         }
         if (field != null && field !== coveredField) {
+            if (fieldCommand && editing === field) {
+                if (relayout != null && field !in fields) {
+                    finishText()
+                    return true
+                }
+                val token = serial
+                if (content.fieldKey(field, event)) return true
+                // The callback may have closed the view or installed a new editor, even for the same field.
+                if (!open || focused !== field || token != serial) return true
+            }
             val submit = event.name == "enter" && (event.command || !field.multiline)
             if (event.name == "escape" || submit) {
                 finishText()

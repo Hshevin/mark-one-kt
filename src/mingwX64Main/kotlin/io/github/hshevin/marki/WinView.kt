@@ -61,6 +61,10 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
             editor?.let { marki_win_show(it, if (visible) 1 else 0) }
         }
 
+        override fun selectAllText() {
+            editor?.let { SendMessageW(it, EM_SETSEL.toUInt(), 0uL, -1L) }
+        }
+
         override fun endEdit(): String? {
             val handle = editor ?: return null
             val ref = callback
@@ -138,7 +142,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     fun key(vk: Int, ctrl: Boolean, shift: Boolean, alt: Boolean): Boolean {
         if (alt || composing) return false
         if (ctrl && vk == 'A'.code && editor != null && GetFocus() == editor) {
-            SendMessageW(editor, EM_SETSEL.toUInt(), 0u, -1)
+            peer.selectAllText()
             return true
         }
         return surface.key(event(vk, ctrl, shift, alt) ?: return false)

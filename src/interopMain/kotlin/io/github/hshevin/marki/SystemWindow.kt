@@ -88,6 +88,7 @@ internal abstract class SystemSurface : SurfacePeer {
     override fun place(box: Rect, style: FieldStyle) = marki_place(handle, box.x, box.y, box.w, box.h,
         style.background.toArgb(), style.foreground.toArgb())
     override fun endEdit() = marki_end_edit(handle).takeString()
+    override fun selectAllText() = marki_select_all(handle)
     override fun copy(text: String) = marki_copy(handle, text) != 0
 }
 

@@ -243,6 +243,7 @@ class Workspace internal constructor(
         main.input.press(at, clicks, shift, middle, hit)
     override fun drag(at: Pt) = main.input.drag(at)
     override fun release(at: Pt) = main.input.release(at)
+    override fun fieldKey(field: TextField, event: Key) = !disposed && main.input.fieldKey(field, event)
     override fun key(event: Key) = !disposed && main.key(event)
     override fun keyUp(event: Key) = main.input.keyUp(event)
     override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = main.wheel(at, dx, dy, zoom)

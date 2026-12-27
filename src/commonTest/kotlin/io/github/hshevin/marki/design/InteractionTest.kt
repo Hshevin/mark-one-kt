@@ -7,6 +7,7 @@ class InteractionTest {
     private val canvas = MeasuredCanvas()
     private var token = 0
     private var starts = 0
+    private var selections = 0
     private var lastStyle: FieldStyle? = null
     private val peer = object : WindowPeer {
         override val layoutCanvas = canvas
@@ -23,6 +24,7 @@ class InteractionTest {
             return true
         }
         override fun place(box: Rect, style: FieldStyle) { lastStyle = style }
+        override fun selectAllText() { selections++ }
         override fun endEdit(): String? = null
     }
     private val design = DesignSystem()
@@ -59,6 +61,37 @@ class InteractionTest {
     }
 
     @AfterTest fun close() = win.closed()
+
+    @Test fun repeatedFindSelectsTheSameSearchEditorAndOrdinaryFocusLeavesItsSelectionAlone() {
+        val find = Window(options, peer) { window ->
+            val state = UiState(window)
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) =
+                    state.paint(scene, bounds, design.theme(false)) { searchField(search) }
+                override fun key(event: Key): Boolean {
+                    if (!event.command || event.name != "f") return state.key(event)
+                    window.focus(search, selectAll = true)
+                    return true
+                }
+                override fun closed() = state.clear()
+            }
+        }
+        try {
+            val bounds = Rect(0.0, 0.0, 400.0, 120.0)
+            find.paint(canvas, bounds, 1.0, false)
+            assertTrue(find.surface.key(Key("f", command = true)))
+            assertTrue(assertNotNull(lastStyle).selectAll)
+            find.surface.changed(token, "文本")
+            find.paint(canvas, bounds, 2.0, true)
+            find.focus(search)
+            assertEquals(0, selections)
+            assertTrue(find.surface.key(Key("f", command = true, control = true)))
+            assertEquals(1, selections)
+            assertEquals(1, starts)
+            assertEquals("文本", search.text)
+            assertSame(search, find.surface.editing)
+        } finally { find.closed() }
+    }
 
     @Test fun focusFeedbackUsesTheLiveSerialAndNeverResurrectsPreviousFocus() {
         var enabled = true

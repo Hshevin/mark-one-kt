@@ -8,6 +8,7 @@ internal class DockInput(private val view: DockView) : SurfaceContent {
     private var held: Contact? = null
     private var active: String? = null
     private val keys = mutableMapOf<String, String>()
+    private val fields = mutableMapOf<TextField, String>()
 
     private fun accepts(id: String) = view.modalOwner == null || view.modalOwner == id
 
@@ -84,6 +85,22 @@ internal class DockInput(private val view: DockView) : SurfaceContent {
     override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
         val target = target(at) ?: return
         target.input.wheel(at - target.origin, dx, dy, zoom)
+    }
+
+    fun clearFields() = fields.clear()
+
+    /** A field can get focus programmatically without a pointer or keyboard owner. */
+    fun registerFields(scene: Scene, id: String, paint: () -> Unit) {
+        if (id !in inputs) return paint()
+        val outer = scene.onField
+        scene.onField = { field -> fields[field] = id; outer?.invoke(field) }
+        try { paint() } finally { scene.onField = outer }
+    }
+
+    override fun fieldKey(field: TextField, event: Key): Boolean {
+        val id = fields[field] ?: return false
+        if (view.hasMenu || view.modalOwner != null || !visible(id)) return false
+        return inputs.getValue(id).fieldKey(field, event)
     }
 
     override fun key(event: Key): Boolean {

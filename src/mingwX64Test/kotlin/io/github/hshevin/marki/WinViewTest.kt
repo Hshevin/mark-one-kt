@@ -65,6 +65,39 @@ class WinViewTest {
         }
     }
 
+    @Test fun findCommandsKeepTheSameEditAndDoNotSelectDuringComposition() {
+        val field = TextField("query", "Find", "文🌊A", onSubmit = { fail("submitted") })
+        val commands = mutableListOf<Key>()
+        embedded(object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean { commands += event; return true }
+        }) { view, _ ->
+            val surface = view.surface
+            surface.focus(field, selectAll = true)
+            view.paint(LayoutCanvas, Rect(18.0, 32.0, 320.0, 150.0), 1.5, null) {
+                surface.frame(1.5) { hits, hover, pressed ->
+                    surface.field(Scene(LayoutCanvas, palette, 1.5, hits, hover, pressed), field,
+                        Rect(8.0, 10.0, 180.0, 32.0), FieldStyle(false, palette.paper, palette.text))
+                }
+            }
+            val input = assertNotNull(view.editor)
+            fun selection() = SendMessageW(input, EM_GETSEL.toUInt(), 0uL, 0)
+            assertEquals(4L shl 16, selection())
+            SendMessageW(input, EM_SETSEL.toUInt(), 1uL, 1)
+            SendMessageW(input, WM_IME_STARTCOMPOSITION.toUInt(), 0uL, 0)
+            surface.focus(field, selectAll = true)
+            assertFalse(view.key(VK_RETURN, false, true, false))
+            SendMessageW(input, WM_IME_ENDCOMPOSITION.toUInt(), 0uL, 0)
+            assertTrue(view.key(VK_RETURN, false, false, false))
+            assertTrue(view.key(VK_RETURN, false, true, false))
+            assertTrue(view.key(VK_ESCAPE, false, false, false))
+            assertEquals(listOf(Key("enter"), Key("enter", shift = true), Key("escape")), commands)
+            assertEquals((1L shl 16) or 1L, selection())
+            surface.focus(field, selectAll = true)
+            assertEquals(input, view.editor)
+            assertEquals(4L shl 16, selection())
+        }
+    }
+
     @Test fun editorFollowsTheRegionAndDpiWithoutLosingSelectionOrForwardingComposition() =
         embedded(object : SurfaceContent {}) { view, window ->
             val surface = view.surface

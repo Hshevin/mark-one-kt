@@ -22,6 +22,7 @@ class SurfaceTest {
             return true
         }
         override fun place(box: Rect, style: FieldStyle) { events += "move ${box.x} ${style.dark}" }
+        override fun selectAllText() { events += "select" }
         override fun showEditor(visible: Boolean) { events += if (visible) "show" else "hide" }
         override fun endEdit(): String {
             events += "detach"
@@ -90,6 +91,82 @@ class SurfaceTest {
         assertTrue(surface.key(Key("escape")))
         assertNull(surface.editing)
         assertEquals(listOf("focus title true", "detach", "unfinished"), events)
+    }
+
+    @Test fun fieldCommandsRetainTheEditorAndRespectCompositionCaptureAndModalInput() {
+        val commands = mutableListOf<Key>()
+        val query = TextField("q", "Search", "abc", onEnd = { events += "end" }, onSubmit = { events += "submit" })
+        var handle = true
+        val view = Surface(peer, object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean {
+                assertSame(query, field)
+                commands += event
+                return handle
+            }
+        })
+        val enter = Key("enter")
+        val previous = enter.copy(shift = true)
+        val escape = Key("escape")
+        view.focus(query, selectAll = true)
+        view.frame(1.0) { hits, hover, pressed ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, pressed)
+            view.field(scene, query, area, style.copy(selectAll = false))
+            scene.button("action", "Action", button) { fail("activated") }
+        }
+        val original = token
+        view.press(button.center)
+        assertTrue(view.key(escape))
+        assertFalse(view.pressed)
+        peer.composing = true
+        view.focus(query, selectAll = true)
+        assertFalse(view.key(enter))
+        peer.composing = false
+        assertFalse(view.key(escape, composing = true))
+        view.overlay(Controls {})
+        assertFalse(view.key(enter))
+        view.overlay(null)
+        view.cover(area)
+        assertFalse(view.key(escape))
+        view.focus(query, selectAll = true)
+        view.cover(null)
+        assertFalse(view.key(Key("a", command = true)))
+        assertTrue(commands.isEmpty())
+        view.focus(query)
+        view.focus(query, selectAll = true)
+        view.changed(original, "next")
+        assertTrue(view.key(enter))
+        assertTrue(view.key(previous))
+        assertTrue(view.key(escape))
+        assertEquals(listOf(enter, previous, escape), commands)
+        assertEquals(listOf("focus q true", "hide", "show", "select"), events)
+        assertEquals(original, token)
+        assertSame(query, view.editing)
+        handle = false
+        assertTrue(view.key(enter))
+        assertNull(view.editing)
+        assertEquals(listOf("detach", "end", "submit"), events.takeLast(3))
+        view.close()
+    }
+
+    @Test fun aFieldCallbackCanEndOrReplaceEvenTheSameEditorWithoutASecondSubmit() {
+        val field = TextField("query", "Find", onSubmit = { fail("stale submit") })
+        lateinit var view: Surface
+        view = Surface(peer, object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean {
+                view.finishText()
+                if (event.name == "enter") view.focus(field, area, style)
+                return false
+            }
+        })
+        view.focus(field, area, style)
+        val original = token
+        assertTrue(view.key(Key("enter")))
+        assertSame(field, view.editing)
+        assertNotEquals(original, token)
+        assertTrue(view.key(Key("escape")))
+        assertNull(view.editing)
+        assertEquals(listOf("focus query true", "detach", "focus query true", "detach"), events)
+        view.close()
     }
 
     @Test fun pendingFocusAndEditorEndAreBothReentrantAndTokenChecked() {

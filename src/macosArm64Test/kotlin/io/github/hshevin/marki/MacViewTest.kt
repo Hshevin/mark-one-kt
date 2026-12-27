@@ -242,6 +242,49 @@ class MacViewTest {
         }
     }
 
+    @Test fun findCommandsPreserveTheNativeEditorAndReselectUnicodeTextWithoutRestartingUndo() {
+        val field = TextField("query", "Find", "文🌊A", onSubmit = { fail("submitted") })
+        val commands = mutableListOf<Key>()
+        val content = object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean { commands += event; return true }
+        }
+        embedded(content) { window, view, surface ->
+            if (!window.keyWindow) window.becomeKeyWindow()
+            val box = Rect(12.0, 8.0, 200.0, 28.0)
+            surface.focus(field, selectAll = true)
+            surface.frame(1.0) { hits, hover, pressed ->
+                surface.field(Scene(TestCanvas(), palette, 1.0, hits, hover, pressed), field, box,
+                    FieldStyle(false, palette.paper, palette.text))
+            }
+            val editor = assertNotNull(view.editor)
+            assertEquals(4uL, editor.selectedRange.useContents { length })
+            editor.insertText("abc", NSMakeRange(NSNotFound.toULong(), 0u))
+            editor.didChangeText()
+            editor.breakUndoCoalescing()
+            val undo = assertNotNull(editor.undoManager())
+            editor.setSelectedRange(NSMakeRange(1u, 0u))
+            assertEquals(editor, window.firstResponder)
+            fun send(code: UShort, text: String, shift: Boolean = false) {
+                val event = checkNotNull(NSEvent.keyEventWithType(NSEventTypeKeyDown, NSMakePoint(0.0, 0.0),
+                    if (shift) NSEventModifierFlagShift else 0uL, NSProcessInfo.processInfo.systemUptime,
+                    window.windowNumber, null, text, text, false, code))
+                window.sendEvent(event)
+            }
+            send(36u, "\r")
+            send(36u, "\r", shift = true)
+            send(53u, "\u001b")
+            assertEquals(listOf(Key("enter"), Key("enter", shift = true), Key("escape")), commands)
+            assertEquals(1uL, editor.selectedRange.useContents { location })
+            surface.focus(field, selectAll = true)
+            assertEquals(3uL, editor.selectedRange.useContents { length })
+            assertEquals(editor, window.firstResponder)
+            assertEquals(editor, view.editor)
+            assertEquals(undo, editor.undoManager())
+            assertTrue(undo.canUndo)
+            assertEquals("abc", field.text)
+        }
+    }
+
     @Test fun geometryAndAppearanceChangesKeepTheEditorSelectionAndHistory() {
         val field = TextField("title", "Title", "原文")
         val box = Rect(15.0, 10.0, 210.0, 30.0)

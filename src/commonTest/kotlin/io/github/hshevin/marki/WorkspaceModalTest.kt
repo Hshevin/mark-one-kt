@@ -51,6 +51,10 @@ class WorkspaceModalTest {
         }
 
         private inner class Input(val id: String) : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean {
+                events += "field $id ${field.id} ${event.name}"
+                return true
+            }
             override fun key(event: Key): Boolean {
                 events += "key $id ${event.name}"
                 if (id == "tools") menu?.let { return it.key(event, { menu = null }, window::invalidate) }
@@ -84,6 +88,25 @@ class WorkspaceModalTest {
             click(node("actions").info.at.center)
             draw()
             assertTrue(surface.semantics.nodes.any { it.info.role == Role.MENU })
+        }
+    }
+
+    @Test fun aProgrammaticallyFocusedFieldUsesItsOwnPanelAndNeverHandlesAnOpenMenuKey() {
+        for (customizable in listOf(false, true)) {
+            val desk = Desk(Dock.right(260.0), customizable)
+            try {
+                with(desk) {
+                    draw()
+                    window.focus(field)
+                    assertTrue(surface.key(Key("enter", shift = true)))
+                    assertEquals(listOf("field center outside-field enter"), events)
+                    assertSame(field, surface.editing)
+                    show()
+                    assertTrue(surface.key(Key("escape")))
+                    assertNull(menu)
+                    assertEquals(1, events.count { it.startsWith("field ") })
+                }
+            } finally { desk.window.closed() }
         }
     }
 

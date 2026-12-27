@@ -11,6 +11,37 @@
 - 流式文本按空白或中日韩文字边界换行。过长的不可分割词仍交给系统省略，同时会被检查报告。全文必须可见时扩大容器或改用可滚动文档。列表行、搜索内容和默认标题允许尾部省略，读屏描述保留全名。
 - 页面放不下会自动显示垂直滚动条。滚轮优先交给指针下的列表，抵达边缘后滚动页面。键盘可用 Page Up、Page Down 配合 F6 抵达下方控件。
 
+## 查找与重复全选
+
+在内容对象中持有 `val query = TextField("find", "查找")`。在 `UiState.paint` 的界面声明里使用 `searchField(query)`。让同一个 `WindowContent` 接收快捷键和字段按键。下面的 `find`、`cancelFind` 分别由应用实现结果切换和取消查找。
+
+```kotlin
+override fun key(event: Key): Boolean {
+    if (event.command && event.name == "f") {
+        window.focus(query, selectAll = true)
+        return true
+    }
+    return ui.key(event)
+}
+
+override fun fieldKey(field: TextField, event: Key): Boolean {
+    if (field !== query) return false
+    when (event.name) {
+        "enter" -> find(query.text, backwards = event.shift)
+        "escape" -> {
+            window.finishText()
+            cancelFind()
+        }
+        else -> return false
+    }
+    return true
+}
+```
+
+首次按 ⌘F 或 Ctrl+F 时全选现有文字，再次按下会在同一个编辑器里重新全选。只调用 `focus(query)` 会保留已有选区。如果快捷键还要展开查找栏，先更新可见状态并调用 `window.invalidate()`。嵌入宿主可改用 `surface.focus` 和 `surface.finishText`，在下一帧登记待显示的字段。
+
+组字时输入法先处理按键。按住控件时 Esc 先取消指针操作。模态菜单打开时，底层字段不会收到菜单的回车或 Esc。处理后的按键不会再触发默认的 `onSubmit`，应用显式结束编辑时仍会调用一次 `onEnd`。
+
 ## 设置页
 
 在窗口工厂中保存 `var sync = true` 和 `var alerts = false`。应用的数据持久化和确认逻辑仍在事件回调里。

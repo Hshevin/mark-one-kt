@@ -98,6 +98,27 @@ static void check_editor(Kit *host) {
     g_assert_cmpstr(text, ==, "private-value");
     g_free(text);
 
+    g_assert_true(marki_edit(host, 4, "Find", "文🌊A", 0, 1, 0, 0));
+    marki_place(host, 20, 100, 210, 32, 0xffffff, 0);
+    GtkEditable *input = GTK_EDITABLE(host->editor);
+    int first, last;
+    g_assert_true(gtk_editable_get_selection_bounds(input, &first, &last));
+    g_assert_cmpint(first, ==, 0);
+    g_assert_cmpint(last, ==, 3);
+    gtk_editable_set_position(input, 1);
+    g_signal_emit_by_name(input, "preedit-changed", "pin");
+    marki_select_all(host);
+    g_assert_false(gtk_editable_get_selection_bounds(input, &first, &last));
+    g_signal_emit_by_name(input, "preedit-changed", "");
+    marki_select_all(host);
+    g_assert_true(input == GTK_EDITABLE(host->editor));
+    g_assert_true(gtk_editable_get_selection_bounds(input, &first, &last));
+    g_assert_cmpint(first, ==, 0);
+    g_assert_cmpint(last, ==, 3);
+    text = marki_end_edit(host);
+    g_assert_cmpstr(text, ==, "文🌊A");
+    g_free(text);
+
     for (int multiple = 0; multiple < 2; ++multiple) {
         g_assert_true(marki_edit(host, 3, "Fixed", "original", multiple, 0, 1, 0));
         marki_place(host, 20, 100, 210, 32, 0xffffff, 0);

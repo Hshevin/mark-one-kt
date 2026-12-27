@@ -155,7 +155,36 @@ class WinWindowTest {
             draw()
             colors(0x0d2a65u, 0x563412u)
             assertEquals((3L shl 16) or 1, SendMessageW(input, EM_GETSEL.toUInt(), 0uL, 0))
+            win.focus(field, selectAll = true)
+            assertEquals(input, FindWindowExW(hwnd, null, "EDIT", null))
+            assertEquals(5L shl 16, SendMessageW(input, EM_GETSEL.toUInt(), 0uL, 0))
         }
+    }
+
+    @Test fun nativeEditForwardsHandledCommandsWithoutRecreatingTheChildWindow() {
+        val settings = WindowOptions("org.example.find.${GetCurrentProcessId()}", "Find", colors = { palette })
+        val query = TextField("query", "Find", "mark", onSubmit = { fail("submitted") })
+        val calls = mutableListOf<String>()
+        withSystemWindow(settings, { win ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) = win.field(scene, query, Rect(22.0, 12.0, 180.0, 28.0))
+                override fun fieldKey(field: TextField, event: Key): Boolean {
+                    calls += "${field.id} ${event.name}"
+                    return true
+                }
+            }
+        }) { window, handle ->
+            val hwnd = assertNotNull(FindWindowW(settings.id, settings.title))
+            MainLoop.post {
+                window.focus(query, selectAll = true)
+                val edit = assertNotNull(FindWindowExW(hwnd, null, "EDIT", null))
+                for (key in listOf(VK_RETURN, VK_ESCAPE, VK_RETURN))
+                    PostMessageW(edit, WM_KEYDOWN.toUInt(), key.toULong(), 0)
+                window.requestClose()
+            }
+            marki_run(handle)
+        }
+        assertEquals(listOf("query enter", "query escape", "query enter"), calls)
     }
 
     @Test fun windowDeliversReleasesAndFocusLossThroughTheNativeLoop() {

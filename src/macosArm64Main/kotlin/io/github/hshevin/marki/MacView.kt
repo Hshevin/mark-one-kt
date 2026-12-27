@@ -78,6 +78,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
             return true
         }
         override fun place(box: Rect, style: FieldStyle) { active?.place(box, style) }
+        override fun selectAllText() { active?.focus(true) }
         override fun showEditor(visible: Boolean) {
             val input = active ?: return
             val responder = window?.firstResponder
