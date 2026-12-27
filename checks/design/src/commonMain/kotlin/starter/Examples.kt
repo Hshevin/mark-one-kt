@@ -1,0 +1,134 @@
+package starter
+
+import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
+
+// The component reference includes these complete, public-API-only functions verbatim.
+
+// 不要用选中状态表达主要操作。删除等操作应设置 subject 并在回调中再次核对目标。
+fun Ui.exampleButton(save: () -> Unit) {
+    button("save", "保存", ButtonStyle.PRIMARY, action = save)
+}
+
+// 不要让读屏只读出图标或资源 ID。name 描述点击后会发生什么。
+fun Ui.exampleIconButton(back: () -> Unit) {
+    iconButton("back", Icon.BACK, "返回文件列表", action = back)
+}
+
+// 不要在声明块中修改业务值。用 onChange 接收下一值。
+fun Ui.exampleSwitch(enabled: Boolean, update: (Boolean) -> Unit) {
+    switch("auto", "自动保存", enabled, onChange = update)
+}
+
+// 每次打开都根据当前数据构建菜单，避免保留已关闭的 MenuState。
+fun Ui.exampleMenuButton(rename: () -> Unit) {
+    menuButton("actions", "操作") {
+        listOf(MenuEntry("rename", "重命名", choose = rename))
+    }
+}
+
+// 在窗口工厂中创建 TextField("query", "搜索文件")，重复绘制时不能重新创建字段。
+fun Ui.exampleSearchField(query: TextField) {
+    searchField(query)
+}
+
+// 不要把保密字段内容放进日志、标题、提示或自定义语义中。
+fun Ui.exampleTextField(name: TextField) {
+    textField(name, size = Size(maxWidth = theme.sizes.field))
+}
+
+// 行标识跟随对象。不要使用排序后可能指向其他对象的下标。
+fun Ui.exampleList(files: List<Pair<String, String>>, selected: Int, open: (String) -> Unit) {
+    list("files", "文件", files.size, selected) { index ->
+        val (key, name) = files[index]
+        ListRow("file.$key", name) { open(key) }
+    }
+}
+
+// 长标题的完整值会保留在语义中。必须显示全文时用 WRAP。
+fun Ui.exampleTitle(name: String) {
+    title("page", name, overflow = Overflow.WRAP)
+}
+
+// 默认按空白和中日韩文字断行。长路径等不可拆分的摘要应显式声明省略。
+fun Ui.exampleText(path: String) {
+    text("path", path, theme.type.caption, Tone.MUTED, Overflow.ELLIPSIS)
+}
+
+// gap 管相邻间距，align 管交叉轴。非必要不要关闭窄窗换行。
+fun Ui.exampleRow(close: () -> Unit) {
+    row("actions", align = Align.CENTER) {
+        title("name", "文档", theme.type.heading)
+        spacer()
+        button("close", "关闭", action = close)
+    }
+}
+
+// 让列根据内容计算高度。避免给会换行的正文固定高度。
+fun Ui.exampleColumn() {
+    column("about", gap = Space.SM, padding = Space.MD) {
+        title("name", "关于")
+        text("version", "开发版", tone = Tone.MUTED)
+    }
+}
+
+// 面板提供背景和边框，普通垂直分组请用 column。
+fun Ui.examplePanel() {
+    panel("profile") {
+        title("profile.name", "个人资料", theme.type.heading)
+        text("profile.status", "已同步")
+    }
+}
+
+// 弹性空白需要父容器有剩余空间。固定留白选 gap 和 padding。
+fun Ui.exampleSpacer(sync: () -> Unit) {
+    row("sync.row") {
+        text("sync.state", "在线")
+        spacer()
+        button("sync", "同步", action = sync)
+    }
+}
+
+// 改变深浅色时也给局部内容提供匹配的背景。不能通过替换旧 Scene 的 Colors 来换色。
+fun Ui.exampleThemed() {
+    themed(Theme(dark = true).withDensity(Density.COMPACT)) {
+        panel("example") { text("label", "深色预览") }
+    }
+}
+
+// 标题和搜索框可以收缩。工具栏中的 ID 必须在同一宿主内唯一。
+fun Ui.exampleToolbar(query: TextField, back: () -> Unit, refresh: () -> Unit) {
+    toolbar {
+        iconButton("back", Icon.BACK, "返回", action = back)
+        title("page", "文件")
+        spacer()
+        searchField(query)
+        button("refresh", "刷新", ButtonStyle.PRIMARY, action = refresh)
+    }
+}
+
+// 设置页会生成 id.title 标题。跨页面替换操作对象时应先结束编辑并取消按压。
+fun Ui.exampleSettingsPanel(autoSave: Boolean, update: (Boolean) -> Unit) {
+    settingsPanel("general", "通用") {
+        switch("save", "自动保存", autoSave, onChange = update)
+    }
+}
+
+// 主从模板只管内容排布。切换对象时让操作的 subject 与当前项目一同变化。
+fun Ui.exampleMasterDetail(id: String, name: String, open: (String) -> Unit) {
+    masterDetail("documents", master = {
+        text("category", "最近打开")
+    }) {
+        title("doc.name", name)
+        button("open", "打开", subject = id) { open(id) }
+    }
+}
+
+// 只在绘制回调里使用 Scene。自绘交互仍需名称、角色、稳定 ID 和键盘可执行的动作。
+fun Ui.exampleCustom(open: () -> Unit) {
+    val ink = theme.palette.accent
+    custom("graph", Size(height = theme.sizes.row * 3)) { box ->
+        segment(box.topLeft, box.center, ink)
+        item("edge", box, "打开连线", role = Role.BUTTON, action = open)
+    }
+}

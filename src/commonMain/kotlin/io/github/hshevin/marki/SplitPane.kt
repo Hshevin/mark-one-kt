@@ -25,8 +25,8 @@ class SplitPane(
 ) {
     private val area = bounds.copy(w = bounds.w.lengthOrZero(), h = bounds.h.lengthOrZero())
     private val length = axis.length(area)
-    private val minimum: Double
-    private val maximum: Double
+    internal val minimum: Double
+    internal val maximum: Double
     val position: Double
     val first: Rect
     val second: Rect

@@ -1,0 +1,171 @@
+package io.github.hshevin.marki.design
+
+import io.github.hshevin.marki.*
+
+/** Shorthand for one standalone window. Use UiState directly to share a window with existing content. */
+fun DesignSystem.content(window: Window, body: Ui.() -> Unit): WindowContent {
+    val ui = UiState(window)
+    return object : WindowContent {
+        override fun paint(scene: Scene, bounds: Rect) = ui.paint(scene, bounds, theme(window.dark), body = body)
+        override fun key(event: Key) = ui.key(event)
+        override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = ui.wheel(at, dx, dy, zoom)
+        override fun blur() = ui.blur()
+        override fun closed() = ui.clear()
+    }
+}
+
+internal class ListBinding(
+    val view: ListView, val bounds: Rect, val count: Int, val height: Double, val selected: Int,
+    val row: (Int) -> ListRow,
+)
+
+internal class Popup(val id: String, val name: String, val menu: MenuState) {
+    var anchor: Rect? = null
+}
+
+/** Retain one per content region. [regionId] names the root and its optional scroll bar.
+ * Set [animate] to false for snapshots, including nested themes, without changing theme values.
+ * With no Surface, paint is a read-only preview for native fields. */
+class UiState(
+    internal val host: Surface? = null, private val regionId: String = "ui", animate: Boolean = true,
+) : SurfaceContent {
+    constructor(window: Window, regionId: String = "ui", animate: Boolean = true) :
+        this(window.surface, regionId, animate)
+
+    init { require(regionId.isNotBlank()) }
+
+    val scroll = ScrollState()
+    internal val transitions = if (host != null && animate) Transitions(host::after, host::redraw) else null
+    private val lists = mutableMapOf<String, ListBinding>()
+    private val visible = mutableSetOf<String>()
+    private var activeList: String? = null
+    private var region: Rect? = null
+    internal var popup: Popup? = null
+        private set
+
+    internal fun invalidate() { host?.invalidate() }
+
+    /** All callbacks are rebuilt from the current application state, including input-only passes. */
+    fun paint(
+        scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver? = null, body: Ui.() -> Unit,
+    ) {
+        region = bounds
+        if (bounds.w <= 0 || bounds.h <= 0) return clear()
+        val root = Node(regionId, "Root", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
+        val barId = "$regionId.scroll"
+        Ui(root, theme, mutableSetOf(root.id, barId)).body()
+        root.measureTree(scene)
+        root.reflow(scene, bounds.w)
+        val bar = if (root.minHeight > bounds.h) minOf(10.0, bounds.w / 4) else 0.0
+        val width = bounds.w - bar
+        if (bar > 0) root.reflow(scene, width)
+        val height = maxOf(bounds.h, root.minHeight)
+        scroll.layout(height, bounds.h)
+        root.arrange(Rect(0.0, -scroll.offset, width, height))
+        visible.clear()
+        popup?.anchor = null
+        transitions?.begin()
+        scene.inside(bounds) {
+            val frame = Frame(scene, this, bounds, observer)
+            scene.fill(frame.viewport, theme.palette.background)
+            frame.paint(root, null, theme.palette.background)
+            if (bar > 0) scroll.bar(scene, barId, "页面滚动条", Rect(width, 0.0, bar, bounds.h), ::invalidate)
+            popup?.let { popup ->
+                val anchor = popup.anchor
+                if (anchor == null || anchor.intersection(frame.viewport) == null) dismiss()
+                else popup.menu.paint(scene, "${popup.id}.menu", popup.name, anchor, frame.viewport, ::dismiss, ::invalidate)
+            }
+        }
+        transitions?.end()
+        lists.keys.retainAll(visible)
+        if (activeList !in visible) activeList = null
+    }
+
+    internal fun bindList(
+        id: String, at: Rect, count: Int, height: Double, selected: Int, row: (Int) -> ListRow,
+    ): ListView {
+        visible.add(id)
+        val view = lists[id]?.view ?: ListView()
+        lists[id] = ListBinding(view, at, count, height, selected, row)
+        return view
+    }
+
+    internal fun choose(id: String, action: () -> Unit) {
+        activeList = id
+        action()
+        invalidate()
+    }
+
+    internal fun open(id: String, name: String, entries: List<MenuEntry>) {
+        host?.cancelPointer()
+        host?.finishText()
+        popup = Popup(id, name, MenuState(entries))
+        invalidate()
+    }
+
+    private fun dismiss() { popup = null }
+
+    override fun key(event: Key): Boolean {
+        // Consecutive keys can arrive before a paint. Use the current selection and live row provider.
+        if (host?.relayout != null) host.refreshActions()
+        popup?.let { return it.menu.key(event, ::dismiss, ::invalidate) }
+        if (event.command || event.alt || event.control || event.shift) return false
+        val focus = host?.semantics?.let { tree -> tree.nodes.firstOrNull { it.serial == tree.focus }?.info }
+        val target = focus?.parent?.takeIf { it in lists } ?: activeList ?: lists.keys.singleOrNull()
+        val list = lists[target]
+        val page = event.name == "pageUp" || event.name == "pageDown"
+        if (list != null && !(page && scroll.maximum > 0 && target != focus?.parent)) {
+            if (list.view.key(event, list.count, list.height, list.selected, list.row)) {
+                if (scroll.maximum > 0) {
+                    val start = list.bounds.y - (region?.y ?: 0.0) + scroll.offset
+                    scroll.reveal(start, start + list.bounds.h)
+                }
+                invalidate()
+                return true
+            }
+        }
+        if (scroll.maximum <= 0) return false
+        val moved = when (event.name) {
+            "pageUp" -> scroll.scroll(-scroll.viewport * 0.85)
+            "pageDown" -> scroll.scroll(scroll.viewport * 0.85)
+            "home" -> scroll.scrollTo(0.0)
+            "end" -> scroll.scrollTo(scroll.maximum)
+            "up" -> scroll.scroll(-36.0)
+            "down" -> scroll.scroll(36.0)
+            else -> return false
+        }
+        if (moved) invalidate()
+        return true
+    }
+
+    override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
+        if (zoom || region?.contains(at) != true) return
+        popup?.let {
+            if (it.menu.scroll(dy)) invalidate()
+            return
+        }
+        val list = lists.entries.lastOrNull { it.value.bounds.contains(at) }
+        if (list != null && list.value.view.scroll.scroll(dy)) {
+            activeList = list.key
+            invalidate()
+        } else if (scroll.scroll(dy)) invalidate()
+    }
+
+    override fun blur() {
+        if (popup != null) {
+            dismiss()
+            invalidate()
+        }
+    }
+
+    /** Release captured row providers and menu callbacks when replacing this region. */
+    fun clear() {
+        dismiss()
+        transitions?.clear()
+        lists.clear()
+        visible.clear()
+        activeList = null
+        region = null
+        scroll.layout(0.0, 0.0)
+    }
+}

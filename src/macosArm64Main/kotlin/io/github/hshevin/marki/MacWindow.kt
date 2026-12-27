@@ -24,6 +24,11 @@ private object MacLayout : Canvas by LayoutCanvas {
             .size().useContents { width }
 }
 
+/** Borrow this frame's top-left logical context. AppKit text also uses the current NSGraphicsContext.
+ * The caller owns both contexts and must keep them current for the duration of the draw. */
+@ExperimentalForeignApi
+fun macCanvas(context: CGContextRef): Canvas = MacCanvas(context)
+
 private class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout {
     override fun save() = CGContextSaveGState(context)
     override fun restore() = CGContextRestoreGState(context)
@@ -72,7 +77,9 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     val surface = MacView(frame)
     val editor get() = surface.editor
     private var running = false
+    internal val desktop = MacDesktop(this)
     private val peer = object : WindowPeer, SurfacePeer by surface.peer {
+        override val desktop get() = this@MacWindow.desktop
         override val layoutCanvas: Canvas get() = MacLayout
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
         override fun chooseFile(title: String) = choose(title, false)
@@ -116,6 +123,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     override fun windowShouldClose(sender: NSWindow) = owner.mayClose(CloseReason.WINDOW)
     override fun windowWillClose(notification: NSNotification) {
         owner.closed()
+        desktop.didClose()
         surface.detach()
         native.delegate = null
         native.initialFirstResponder = null

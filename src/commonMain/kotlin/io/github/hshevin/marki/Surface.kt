@@ -56,6 +56,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private var density = 1.0
     private var placed: Placement? = null
     private var cover: Rect? = null
+    // Declared but temporarily under a higher layer. Keep its editor, not its hit, Tab stop or actions.
+    private var coveredField: TextField? = null
     private var obscured = false
     private var serial = 0
     private enum class Button { PRIMARY, MIDDLE }
@@ -68,6 +70,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     var focused: TextField? = null
         private set
     val editing get() = if (placed != null) focused else null
+    /** Last placement in this surface's logical coordinates, including any Scene offsets and clip. */
+    internal val editingBounds: Rect? get() = placed?.box
     var closed = false
         private set
 
@@ -81,6 +85,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal fun redraw() { if (open) peer.redraw() }
 
     override val semantics get() = access.snapshot
+    /** Live keyboard/reader focus for visual feedback during paint, before publishing this frame. */
+    internal val focusedNode: SemanticNode?
+        get() {
+            val serial = controls.focusedSerial ?: return null
+            return semantics.nodes.firstOrNull { it.serial == serial }
+        }
+    internal val focusedControlId: String? get() = focusedNode?.info?.id
     override fun enableSemantics() = access.enable()
     override fun perform(serial: Long, act: Act, text: String?) = access.perform(serial, act, text)
 
@@ -92,7 +103,14 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** A modal panel drawn in the same native view supplies its own local coordinates. */
     fun overlay(panel: Controls?, origin: Pt = Pt.ZERO) = access.overlay(panel, origin)
-    internal fun clearFields() = fields.clear()
+    /** Registered in the current layout, or the focused field temporarily covered by another
+     * layer. Does not imply visibility, accessibility or editability. A modal clears both. */
+    internal fun declares(field: TextField) = field in fields || coveredField === field
+
+    internal fun clearFields() {
+        fields.clear()
+        coveredField = null
+    }
     internal fun activate(hit: Hit) {
         if (open) {
             content.activate(hit)
@@ -136,7 +154,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     internal fun layout(draw: (MutableList<Hit>, String?, String?) -> Unit) {
         dirty = false
-        fields.clear()
+        clearFields()
         drawing = true
         access.beginFrame()
         try { controls.begin(draw) } finally { drawing = false }
@@ -147,8 +165,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** Register a field for this frame, in Tab order. Returns the visible part of its box. */
     fun field(scene: Scene, field: TextField, box: Rect, style: FieldStyle): Rect? {
-        val visible = scene.fieldBounds(field, box, focused === field, focused === field && !obscured) ?: return null
-        fields[field] = Placement(visible, style, density)
+        if (scene.fieldCovered(box)) {
+            if (scene.acceptsInput && focused === field) coveredField = field
+            return null
+        }
+        val visible = scene.fieldBounds(field, box, focused === field, focused === field && cover == null) ?: return null
+        if (scene.acceptsInput) fields[field] = Placement(visible, style, density)
         return visible
     }
 
@@ -182,9 +204,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     private fun arrange(initial: Placement? = null) {
         val owner = focused ?: return
+        if (owner === coveredField) return updateVisibility()
         val next = initial ?: fields[owner] ?: return finishText()
         val old = placed
-        if (next == old) return
+        if (next == old) return updateVisibility()
         placed = next
         if (old == null) {
             val token = ++serial
@@ -214,7 +237,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     private fun updateVisibility() {
         val box = placed?.box ?: return
-        val hidden = cover?.intersects(box) == true
+        val hidden = coveredField === focused || cover?.intersects(box) == true
         if (hidden == obscured) return
         obscured = hidden
         peer.showEditor(!hidden)
@@ -237,6 +260,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val attached = placed != null
         // Detaching the native editor may synchronously send text, focus and close notifications.
         focused = null
+        coveredField = null
         placed = null
         obscured = false
         if (attached) peer.endEdit()?.let(field::update)
@@ -253,7 +277,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val hit = if (middle) null else targets.hitAt(at)
         val gesture = hit == null || hit.passive
         // A button can disappear or move when an editor ends. Resolve it on release first.
-        if (gesture || hit?.track != null) finishText()
+        if (gesture || hit?.track != null && !hit.keepsEditor) finishText()
         if (!open) return
         down = if (middle) Button.MIDDLE else Button.PRIMARY
         if (gesture) content.press(at, clicks, shift, middle, hit) else controls.press(at)
@@ -319,7 +343,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val field = focused
         if (event.name == "tab" && !event.command && !event.alt && (field != null || relayout != null)) {
             // An embedded editor may already have focus before its first frame replaces the old Tab order.
-            if (field != null && relayout == null && field !in fields) return placed == null || !field.multiline
+            if (field != null && field !== coveredField && relayout == null && field !in fields)
+                return placed == null || !field.multiline
             refresh()
             if (fields.size == 1 && field != null && field in fields) return !field.multiline
             if (fields.isEmpty() && field != null && relayout != null) {
@@ -335,7 +360,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
                 return true
             }
         }
-        if (field != null) {
+        if (field != null && field !== coveredField) {
             val submit = event.name == "enter" && (event.command || !field.multiline)
             if (event.name == "escape" || submit) {
                 finishText()
@@ -359,7 +384,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             finishText()
         } finally {
             relayout = null
-            fields.clear()
+            clearFields()
             access.close()
         }
     }

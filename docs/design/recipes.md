@@ -1,0 +1,67 @@
+# 界面配方
+
+先看[最小窗口](README.md#在自己的窗口中使用)。下列声明可以放进 `design.content(window) { … }`、`ui.paint(…) { … }` 或单文件预览返回的 `Ui` 块。参数与默认值以[生成的组件索引](components/README.md)为准。
+
+## 工具栏与窄窗
+
+复用[五项工具栏](components/Toolbar.md)。`title` 和 `searchField` 根据系统测量和主题下限缩短。放不下时优先在 `spacer()` 处分行，尽量保留搜索框与刷新按钮的组合。工具栏不需要宿主指定坐标、字号或状态色。
+
+- `row` 沿水平方向分配宽度，`column` 从上到下安排高度。`align` 控制交叉轴，`gap` 是相邻间距，`padding` 是容器内边距。用 `Space.SM`、`Space.MD` 等语义值。
+- 优先保持自然尺寸。`Size.Grow` 或 `Size(weight = 2.0)` 分配剩余空间，达到上限后其他项目继续增长。不可缩小的自绘区显式给 `minHeight`。不要为正文写死高度。
+- 流式文本按空白或中日韩文字边界换行。过长的不可分割词仍交给系统省略，同时会被检查报告。全文必须可见时扩大容器或改用可滚动文档。列表行、搜索内容和默认标题允许尾部省略，读屏描述保留全名。
+- 页面放不下会自动显示垂直滚动条。滚轮优先交给指针下的列表，抵达边缘后滚动页面。键盘可用 Page Up、Page Down 配合 F6 抵达下方控件。
+
+## 设置页
+
+在窗口工厂中保存 `var sync = true` 和 `var alerts = false`。应用的数据持久化和确认逻辑仍在事件回调里。
+
+```kotlin
+column("page", padding = Space.LG) {
+    settingsPanel("general", "通用") {
+        switch("sync", "自动同步", sync) { sync = it }
+        switch("alerts", "完成时通知", alerts, enabled = sync) { alerts = it }
+    }
+    row("buttons") {
+        spacer()
+        button("reset", "恢复默认") { sync = true; alerts = false }
+        button("done", "完成", ButtonStyle.PRIMARY) { window.requestClose() }
+    }
+}
+```
+
+`switch` 发布 `CHECK_BOX` 和真实选中状态，禁用项没有动作。按钮的主要样式与 `selected` 是两个独立的属性。危险操作用 `ButtonStyle.DANGER`。操作对象可能在按下后改变时传 `subject = currentId`，提交时再次核对对象。
+
+## 主从浏览和虚拟列表
+
+参考[可交互主从示例](../../gallery/src/commonMain/kotlin/gallery/Recipes.kt)和[列表用例](components/List.md)。`masterDetail` 只在自己的区域内排版。宽度低于 `stackBelow` 时先显示主列表，再显示详情，恢复宽度后回到两列。默认布局由应用固定，列表选择、键盘和响应式重排一直可用。用户自定义停靠、重排或浮动必须由应用另行显式开启。设计系统不负责这些能力。
+
+列表行用内容的稳定键，不能把当前下标作为可重排对象的身份。列表只查询可见行，读屏时多查询相邻行用于滚入视区。每次选中新对象后，窗口原有的输入布局机制会刷新目标。异步替换整页前，调用 `window.finishText()` 和 `window.cancelPointer()`，更新状态后 `window.invalidate()`。
+
+## 应用品牌和局部覆盖
+
+```kotlin
+var compact = false
+var reduceMotion = false
+val brand = Rgba(32, 108, 94)
+val design = DesignSystem { dark ->
+    val density = if (compact) Density.COMPACT else Density.COMFORTABLE
+    val base = Theme(dark).withDensity(density).branded(brand)
+    base.copy(motion = base.motion.copy(reduced = reduceMotion))
+}
+```
+
+将同一个 `design` 用于窗口选项和内容。跟随系统是 `Appearance.SYSTEM`，需要强制配色时设 `window.appearance = Appearance.DARK` 或 `LIGHT`。应用在外部回调更新密度或动效后请求重绘。每个应用或窗口都可有独立的解析函数。
+
+- `theme.palette` 提供语义色，`branded` 同时计算按钮前景、选区与焦点色。自定义色板时重新检查对比度。使用 `themed(local) { panel(...) { … } }` 可局部切换背景、文字和状态色。
+- `theme.type` 中的每种样式包括字号、字重和行高。按当前 `Canvas` 的实际字宽布局。宿主提供普通与粗体系统字体。原生编辑期间使用 MarkI 编辑器已有的平台字号。自定义画布若没有 `labelWidth`，布局使用保守估计，检查会报告缺失的真实测量。
+- `theme.space`、`sizes`、`shape` 和 `icons` 管理留白、控件尺寸、圆角与描边、图标尺寸与线宽。密度和显示器像素倍率彼此独立。图标由矢量路径绘制，无需附带图标字体。
+- `theme.motion` 控制悬停和开关过渡。每个区域最多保留一个计时器。减少动态效果时直接展示最终状态。键盘焦点与禁用立即更新。
+- `theme.palette.colors()` 为使用旧 API 的新窗口提供 `Colors`。既有宿主可保留它原来的 `Scene`、`Colors` 对象和子类，只在绘制设计区域时另传 `Theme(dark)`。已有菜单、滚动条和框架焦点框仍沿用宿主的 `scene.colors`。局部主题不会修改该对象。
+
+## 嵌入、自绘和键盘
+
+普通独立窗口使用 `design.content` 会自动连接事件。已有 `WindowContent` 可跨帧保留 `val ui = UiState(window)`，在 `paint` 调用 `ui.paint(scene, bounds, design.theme(window.dark)) { … }`。已有 `Surface` 的宿主改用 `UiState(surface)`，继续通过 `surface.frame` 和 `surface.describe` 传入本帧场景。将区域对应的 `key`、`wheel` 和 `blur` 转给同一个 `ui`，替换区域时调用 `ui.clear()`。坐标按传给 paint 的区域所在坐标系转交。同一窗口中为各区域指定独立根标识，如 `UiState(window, regionId = "left")`，并确保所有控件 ID 全局唯一。根标识与其 `.scroll` 后缀由区域保留。需要弹出菜单时由最上层统一处理模态内容。
+
+F6 让独立窗口进入控件导航，Tab 和 Shift+Tab 前后移动，Enter 或空格执行，Esc 或 F6 退出。普通 Tab 切换原生字段。列表使用方向键、Home、End 和翻页键。嵌入模式沿用宿主快捷键约定。文字输入法组字时优先交给系统编辑器处理。
+
+[自绘示例](components/Custom.md)在局部裁剪区域里直接使用 `Scene`。PDF、提交图或图形画布的坐标变换和业务模型继续由应用维护。用 `scene.item`、`scene.describe` 和 `scene.drag` 声明操作，拖动要处理取消。不要让回调捕获本帧的 `Scene`、原生绘制上下文或临时坐标指针。

@@ -13,6 +13,7 @@ int marki_gtk_iteration(void) { return g_main_context_iteration(NULL, FALSE); }
 
 typedef struct {
     KitEvents events;
+    void (*child_closed)(void *);
     gboolean hosted, select_all, read_only;
     KitGtkClick last;
     GtkWidget *window, *overlay, *canvas, *field, *editor;
@@ -23,6 +24,7 @@ typedef struct {
 } Kit;
 
 #include "gtkAccess.h"
+#include "gtkDesktop.h"
 
 static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     Kit *w = data;
@@ -113,6 +115,7 @@ static void destroyed(GtkWidget *widget, gpointer data) {
     Kit *w = data;
     w->window = NULL;
     if (w->running) gtk_main_quit();
+    if (w->child_closed) w->child_closed(w->events.owner);
 }
 
 static gboolean position(GtkOverlay *overlay, GtkWidget *child, GdkRectangle *bounds, gpointer data) {
@@ -345,6 +348,10 @@ void marki_gtk_show_editor(void *view, int visible) {
     if (!gtk_widget_get_mapped(w->canvas)) return;
     if (visible) focus_editor(w);
     else gtk_widget_grab_focus(w->canvas);
+}
+
+void marki_show_editor(void *window, int visible) {
+    marki_gtk_show_editor(window, visible);
 }
 
 char *marki_end_edit(void *window) {
