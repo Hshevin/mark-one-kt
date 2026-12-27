@@ -24,6 +24,11 @@ private object MacLayout : Canvas by LayoutCanvas {
             .size().useContents { width }
 }
 
+/** Borrow this frame's top-left logical context. AppKit text also uses the current NSGraphicsContext.
+ * The caller owns both contexts and must keep them current for the duration of the draw. */
+@ExperimentalForeignApi
+fun macCanvas(context: CGContextRef): Canvas = MacCanvas(context)
+
 private class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout {
     override fun save() = CGContextSaveGState(context)
     override fun restore() = CGContextRestoreGState(context)

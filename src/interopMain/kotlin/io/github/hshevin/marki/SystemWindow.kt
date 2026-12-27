@@ -20,6 +20,11 @@ private open class SystemLayout(
         marki_measure(window, drawing, words, size, 0, 1).takeIf { it >= 0.0 }
 }
 
+/** Borrow the canvas passed to a MarkI paint callback for this frame only.
+ * On Linux this is a cairo_t*. Windows requires MarkI's private drawing context, never a raw render target. */
+@ExperimentalForeignApi
+fun systemCanvas(context: COpaquePointer): Canvas = SystemCanvas(context)
+
 private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing = context) {
     override fun save() = marki_save(context)
     override fun restore() = marki_restore(context)
