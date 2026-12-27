@@ -43,6 +43,12 @@ private class MacCanvas(private val context: CGContextRef) : Canvas {
     override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
         glyphs(words, box, color, center, NSFont.monospacedSystemFontOfSize(size, NSFontWeightRegular))
 
+    override fun labelWidth(words: String, size: Double, strong: Boolean): Double {
+        val font = if (strong) NSFont.boldSystemFontOfSize(size) else NSFont.systemFontOfSize(size)
+        return NSAttributedString.create(string = words, attributes = mapOf<Any?, Any?>(NSFontAttributeName to font))
+            .size().useContents { width }
+    }
+
     private fun glyphs(words: String, box: Rect, color: Rgba, center: Boolean, font: NSFont) {
         val style = NSMutableParagraphStyle().apply {
             setLineBreakMode(NSLineBreakByTruncatingTail)

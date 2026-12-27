@@ -202,6 +202,9 @@ open class Scene(
     fun segment(from: Pt, to: Pt, color: Rgba, width: Double = 1.5) =
         curve(from, from, to, to, color, width)
 
+    fun labelWidth(words: String, size: Double, strong: Boolean = false): Double? =
+        canvas.labelWidth(words.substringBefore('\n'), size, strong)
+
     fun fixed(words: String, box: Rect, size: Double = 12.0, color: Rgba = colors.text, center: Boolean = false) {
         if (words.isNotEmpty() && box.w > 3 && box.h >= 1)
             canvas.fixed(words.substringBefore('\n'), box, size, color, center)

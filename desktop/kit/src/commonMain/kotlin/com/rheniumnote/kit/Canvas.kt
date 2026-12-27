@@ -16,6 +16,8 @@ interface Canvas {
     fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) {}
     fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
         text(words, box, size, color, false, center)
+    /** Advance for a short, single-line label. Layout-only peers can return null. */
+    fun labelWidth(words: String, size: Double, strong: Boolean): Double? = null
     /** Paint one vertically centred line, truncating the tail to fit [box]. */
     fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean)
 }

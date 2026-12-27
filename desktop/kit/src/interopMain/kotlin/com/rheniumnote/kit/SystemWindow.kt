@@ -24,6 +24,8 @@ private class SystemCanvas(val context: COpaquePointer) : Canvas {
         kit_circle(context, center.x, center.y, radius, color.toArgb())
     override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) =
         kit_curve(context, from.x, from.y, c1.x, c1.y, c2.x, c2.y, to.x, to.y, width, color.toArgb())
+    override fun labelWidth(words: String, size: Double, strong: Boolean) =
+        kit_label_width(context, words, size, strong.flag())
     override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
         kit_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), 0, center.flag(), 1)
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =

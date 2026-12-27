@@ -153,6 +153,21 @@ void kit_curve(void *canvas, double x, double y, double cx, double cy, double dx
     release(sink);
     release(path);
 }
+double kit_label_width(void *canvas, const char *words, double size, int strong) {
+    Kit *k = (Kit *)canvas;
+    IDWriteTextFormat *format = nullptr;
+    IDWriteTextLayout *layout = nullptr;
+    Wide text(words);
+    DWRITE_TEXT_METRICS metrics = {};
+    if (SUCCEEDED(k->write->CreateTextFormat(L"Segoe UI", nullptr,
+            strong ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL, (float)size, k->locale, &format)) &&
+        SUCCEEDED(k->write->CreateTextLayout(text.text, (UINT32)wcslen(text.text), format, 65536, 1024, &layout)))
+        layout->GetMetrics(&metrics);
+    release(layout);
+    release(format);
+    return metrics.widthIncludingTrailingWhitespace;
+}
 void kit_text(void *canvas, double x, double y, double w, double h, const char *words,
               double size, int color, int strong, int center, int fixed) {
     Kit *k = (Kit *)canvas;

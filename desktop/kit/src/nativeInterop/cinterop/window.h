@@ -97,6 +97,7 @@ void kit_fill(void *canvas, double x, double y, double w, double h, int argb);
 void kit_circle(void *canvas, double x, double y, double radius, int argb);
 void kit_curve(void *canvas, double x, double y, double cx, double cy, double dx, double dy,
                double ex, double ey, double width, int argb);
+double kit_label_width(void *canvas, const char *text, double size, int strong);
 void kit_text(void *canvas, double x, double y, double w, double h, const char *words,
               double size, int argb, int strong, int center, int fixed);
 
