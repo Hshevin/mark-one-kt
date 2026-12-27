@@ -15,6 +15,10 @@ class DockInputTest {
     }
 
     private inner class Events(val id: String) : SurfaceContent {
+        override fun context(at: Pt, hit: Hit?): Boolean {
+            calls.add(listOf(id, at, hit?.id))
+            return true
+        }
         override fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean, hit: Hit?) {
             calls.add(listOf(id, at, clicks, shift, middle, hit))
         }
@@ -76,6 +80,25 @@ class DockInputTest {
             listOf("a", Pt(135.0, 58.0), -36.0, 18.0, true),
             "key a f2", "up a f2", "activate a", "action"), calls)
         surface.close()
+    }
+
+    @Test fun contextUsesPanelCoordinatesAndNeverLeaksChromeOrPiercesAnUpperPanel() {
+        for (editable in listOf(false, true)) {
+            val (workspace, surface) = host(editable)
+            calls.clear()
+            assertTrue(surface.context(origin + Pt(34.0, 52.0)))
+            assertTrue(surface.context(origin + Pt(365.0, 212.0)))
+            assertFalse(surface.context(origin + Pt(450.0, 250.0)))
+            assertFalse(surface.context(origin + Pt(360.0, 135.0)))
+            if (editable) {
+                workspace.showPanels()
+                draw(workspace, surface)
+                assertFalse(surface.context(origin + Pt(34.0, 52.0)))
+            }
+            assertEquals(listOf<Any>(listOf("a", Pt(34.0, 20.0), "app"),
+                listOf("float", Pt(45.0, 60.0), null)), calls)
+            surface.close()
+        }
     }
 
     @Test fun middleAndWheelDoNotPierceAForegroundWithoutInputOrTheModalMenu() {

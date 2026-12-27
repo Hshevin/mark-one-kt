@@ -15,6 +15,7 @@ internal class SurfaceAccess(
     private var posted = false
     var modal = false
         private set
+    val blocksContext get() = modal || covered || panel != null
     val snapshot get() = if (covered && panel == null) Semantics.EMPTY else controls.semantics
 
     fun enable() {

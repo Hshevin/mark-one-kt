@@ -167,6 +167,9 @@ internal fun createSystemWindow(options: WindowOptions, create: (Window) -> Wind
             marki_create(events.ptr, options.id, options.title, options.width, options.height,
                 options.minWidth, options.minHeight)
         } ?: return null
+        marki_context_bind(peer.handle, staticCFunction { owner, x, y ->
+            owner.window().surface.context(Pt(x, y)).flag()
+        })
         peer.connect(peer.window.surface)
         ready = true
         return peer

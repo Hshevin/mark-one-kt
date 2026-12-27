@@ -47,6 +47,8 @@ typealias MacPaint = (context: CGContextRef, bounds: Rect, density: Double) -> U
 
 /** A native content view for an existing AppKit window. It never starts or stops the application. */
 class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : NSView(frame), KitAccessViewProtocol {
+    /** Let the activating click also reach this view. Off by default, as in NSView. */
+    var acceptsFirstClick = false
     internal var host: Surface? = null
         private set
     private var paint: MacPaint? = null
@@ -149,6 +151,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
 
     override fun isFlipped() = true
     override fun isOpaque() = backing != null
+    override fun acceptsFirstMouse(event: NSEvent?) = acceptsFirstClick || super.acceptsFirstMouse(event)
     // NSWindow can move focus before mouseDown. Keep an active editor until the surface ends the edit.
     override fun acceptsFirstResponder() = active?.container?.hidden != false
     override fun viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
@@ -173,10 +176,18 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     }
 
     private fun point(event: NSEvent) = convertPoint(event.locationInWindow, fromView = null).useContents { Pt(x, y) }
+    override fun rightMouseDown(event: NSEvent) {
+        if (access?.overlay != null) return
+        if (host?.context(point(event)) != true) super.rightMouseDown(event)
+    }
     override fun mouseDown(event: NSEvent) {
         val target = host ?: return
+        val at = point(event)
+        if (event.modifierFlags and NSEventModifierFlagControl != 0uL) {
+            if (access?.overlay != null || target.context(at) || target.contextBlocked || host !== target) return
+        }
         if (editor == null) window?.makeFirstResponder(this)
-        target.press(point(event), event.clickCount.toInt(), event.modifierFlags and NSEventModifierFlagShift != 0uL)
+        target.press(at, event.clickCount.toInt(), event.modifierFlags and NSEventModifierFlagShift != 0uL)
     }
     override fun mouseDragged(event: NSEvent) { if (host?.pressed == true) host?.move(point(event)) }
     override fun mouseMoved(event: NSEvent) { host?.move(point(event)) }

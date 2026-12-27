@@ -13,6 +13,7 @@ int marki_gtk_iteration(void) { return g_main_context_iteration(NULL, FALSE); }
 
 typedef struct {
     KitEvents events;
+    KitContext context;
     void (*child_closed)(void *);
     gboolean hosted, select_all, read_only;
     KitGtkClick last;
@@ -36,6 +37,8 @@ static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     return TRUE;
 }
 
+void marki_context_bind(void *window, KitContext callback) { ((Kit *)window)->context = callback; }
+
 static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
     Kit *w = data;
     double x = 0, y = 0, dx = 0, dy = 0;
@@ -48,6 +51,8 @@ static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
         case GDK_BUTTON_PRESS:
         case GDK_BUTTON_RELEASE: {
             guint button = event->button.button;
+            if (button == GDK_BUTTON_SECONDARY && event->type == GDK_BUTTON_PRESS)
+                return w->context && w->context(w->events.owner, x, y);
             if (button != 1 && button != 2) return FALSE;
             if (button == 2) flags |= MARKI_MIDDLE;
             kind = event->type == GDK_BUTTON_PRESS ? MARKI_PRESS : MARKI_RELEASE;

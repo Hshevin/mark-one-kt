@@ -238,6 +238,7 @@ class Workspace internal constructor(
         main.paint(scene, bounds)
     }
     override fun activate(hit: Hit) { if (!disposed) main.input.activate(hit) }
+    override fun context(at: Pt, hit: Hit?) = !disposed && main.input.context(at, hit)
     override fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean, hit: Hit?) =
         main.input.press(at, clicks, shift, middle, hit)
     override fun drag(at: Pt) = main.input.drag(at)

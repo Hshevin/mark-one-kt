@@ -46,6 +46,12 @@ class GtkView(
     }
     val surface = Surface(peer, content).also(peer::connect)
 
+    init {
+        marki_context_bind(handle, staticCFunction { owner, x, y ->
+            if (owner.view().surface.context(Pt(x, y))) 1 else 0
+        })
+    }
+
     private fun pointer(kind: Int, at: Pt, dx: Double, dy: Double, flags: Int) {
         val action = when (kind) {
             MARKI_PRESS -> Pointer.PRESS

@@ -25,6 +25,46 @@ class WinViewTest {
         }
     }
 
+    @Test fun contextUsesTheCurrentHostOriginOnceAndRespectsTheEditorAndOverlay() {
+        val menus = mutableListOf<Pair<Pt, String?>>()
+        embedded(object : SurfaceContent {
+            override fun context(at: Pt, hit: Hit?): Boolean { menus += at to hit?.id; return true }
+        }) { view, _ ->
+            val area = Rect(14.0, 24.0, 300.0, 160.0)
+            val item = Rect(6.0, 10.0, 70.0, 25.0)
+            val field = TextField("title", "Title", "text")
+            fun draw(box: Rect, cover: Rect? = null) {
+                view.paint(LayoutCanvas, box, 2.0, cover) {
+                    view.surface.frame(2.0) { hits, hover, pressed ->
+                        val scene = Scene(LayoutCanvas, palette, 2.0, hits, hover, pressed)
+                        scene.button("item", "Item", item) { fail("activated") }
+                        view.surface.field(scene, field, item.translate(0.0, 45.0),
+                            FieldStyle(false, palette.paper, palette.text))
+                    }
+                }
+            }
+            view.surface.focus(field)
+            draw(area)
+            val editor = assertNotNull(view.editor)
+            val point = area.topLeft + item.center
+            assertTrue(view.context(point))
+            assertFalse(view.context(Pt.ZERO))
+            assertFalse(view.context(point + Pt(0.0, 45.0)))
+            SendMessageW(editor, WM_IME_STARTCOMPOSITION.toUInt(), 0uL, 0L)
+            assertFalse(view.context(point))
+            SendMessageW(editor, WM_IME_ENDCOMPOSITION.toUInt(), 0uL, 0L)
+            draw(area, area)
+            assertFalse(view.context(point))
+            val moved = area.translate(120.0, 36.0)
+            draw(moved)
+            assertFalse(view.context(point))
+            assertTrue(view.context(moved.topLeft + item.center))
+            assertFalse(view.surface.pressed)
+            assertEquals(editor, view.editor)
+            assertEquals(listOf<Pair<Pt, String?>>(item.center to "item", item.center to "item"), menus)
+        }
+    }
+
     @Test fun editorFollowsTheRegionAndDpiWithoutLosingSelectionOrForwardingComposition() =
         embedded(object : SurfaceContent {}) { view, window ->
             val surface = view.surface

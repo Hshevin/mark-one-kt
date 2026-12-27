@@ -53,6 +53,7 @@ void marki_dispose(char *value) { free(value); }
 
 struct Kit {
     KitEvents events;
+    KitContext context;
     void (*childClosed)(void *);
     HWND window, editor;
     bool editorHidden, firstPlacement;
@@ -256,6 +257,7 @@ int marki_win_composing(void *handle) {
     return edit && edit->composing;
 }
 int marki_composing(void *window) { return marki_win_composing(((Kit *)window)->editor); }
+void marki_context_bind(void *window, KitContext callback) { ((Kit *)window)->context = callback; }
 void marki_win_changed(void *handle) {
     Edit *edit = editor(handle);
     if (!edit || !edit->change || edit->composing || edit->readOnly) return;
@@ -595,6 +597,16 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC:
             if ((HWND)lp == k->editor) return (LRESULT)marki_win_color(k->editor, (HDC)wp);
             break;
+        case WM_CONTEXTMENU: {
+            // Leave keyboard requests, the nonclient area and child EDIT menus with Windows.
+            if ((HWND)wp != window || !k->context) break;
+            POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            RECT client;
+            if ((p.x == -1 && p.y == -1) || !ScreenToClient(window, &p) ||
+                !GetClientRect(window, &client) || !PtInRect(&client, p)) break;
+            if (k->context(events.owner, p.x / k->scale, p.y / k->scale)) return 0;
+            break;
+        }
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: {
             bool middle = msg == WM_MBUTTONDOWN || msg == WM_MBUTTONDBLCLK;
             SetCapture(window);

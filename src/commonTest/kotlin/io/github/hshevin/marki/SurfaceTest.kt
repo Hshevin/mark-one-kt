@@ -13,6 +13,7 @@ class SurfaceTest {
     private var redraws = 0
     private var duringEnd: () -> Unit = {}
     private val peer = object : SurfacePeer {
+        override var composing = false
         override fun redraw() { redraws++ }
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
             this@SurfaceTest.token = token
@@ -200,6 +201,75 @@ class SurfaceTest {
         surface.wheel(area.center, 0.125, -72.0, true)
         assertEquals(listOf("down selection 2 true false", "drag", "up", "down null 1 false true",
             "cancel", "down null 1 false false", "cancel", "blur", "up space", "0.125 -72.0 true"), events)
+    }
+
+    @Test fun contextUsesTheTopHitWithoutActivatingItOrEnteringANestedMenu() {
+        assertFalse(surface.context(area.center)) // default implementation
+        val calls = mutableListOf<Pair<Pt, Hit?>>()
+        lateinit var view: Surface
+        view = Surface(peer, object : SurfaceContent {
+            override fun context(at: Pt, hit: Hit?): Boolean {
+                calls += at to hit
+                assertFalse(view.context(at))
+                return hit != null
+            }
+        })
+        val action = Hit("action", area, "Action", Role.BUTTON, { fail("activated") })
+        val text = Hit("text", area.copy(w = 42.0), "Text", Role.TEXT, passive = true)
+        view.frame(2.0) { hits, _, _ ->
+            hits += action
+            hits += text
+            assertFalse(view.context(area.center))
+        }
+        assertTrue(view.context(text.at.center))
+        assertTrue(view.context(area.center))
+        assertFalse(view.context(button.center))
+        assertFalse(view.pressed)
+        view.release(area.center)
+        view.invalidate()
+        assertFalse(view.context(area.center))
+        view.frame(1.0) { _, _, _ -> }
+        assertFalse(view.context(area.center))
+        view.close()
+        assertFalse(view.context(area.center))
+        assertEquals(listOf(text.at.center to text, area.center to action, button.center to null, area.center to null), calls)
+    }
+
+    @Test fun menusRespectCompositionCoversAndExistingCaptureWithoutEndingTheEditor() {
+        val field = TextField("field", "Field", "value")
+        val view = Surface(peer, object : SurfaceContent {
+            override fun context(at: Pt, hit: Hit?): Boolean { events += "menu"; return true }
+            override fun cancel() { events += "cancel" }
+        })
+        view.focus(field)
+        view.frame(1.0) { hits, hover, pressed ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, pressed)
+            view.field(scene, field, area, style)
+            scene.button("action", "Action", button) { fail("activated") }
+        }
+        peer.composing = true
+        assertFalse(view.context(button.center))
+        peer.composing = false
+        view.cover(area)
+        assertFalse(view.context(button.center))
+        view.cover(null)
+        view.overlay(Controls {})
+        assertFalse(view.context(button.center))
+        view.overlay(null)
+        view.press(button.center)
+        assertFalse(view.context(button.center))
+        assertEquals("action", view.pressedId)
+        view.cancelPointer()
+        assertTrue(view.context(button.center))
+        assertSame(field, view.editing)
+        assertEquals(listOf("focus field true", "hide", "show", "menu"), events)
+        view.press(button.center, middle = true)
+        assertFalse(view.context(button.center))
+        assertTrue(view.pressed)
+        view.cancelPointer()
+        view.release(button.center, middle = true)
+        assertEquals(listOf("detach", "cancel"), events.takeLast(2))
+        view.close()
     }
 
     @Test fun invalidationAndHoverNeverRunTheDocumentPainter() {

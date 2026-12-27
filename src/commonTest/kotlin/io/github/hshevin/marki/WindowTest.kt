@@ -97,6 +97,34 @@ class WindowTest {
     private fun key(name: String, composing: Boolean = false, cmd: Boolean = false) =
         win.surface.key(Key(name, cmd, false, cmd, false), composing)
 
+    @Test fun menuRequestsRefreshStandaloneHitsAndNeverReachBehindAModal() {
+        val seen = mutableListOf<String?>()
+        var id = "original"
+        var modal = false
+        val host = Window(options, peer) {
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    if (modal) scene.modal()
+                    scene.button(id, id, at) { fail("activated") }
+                }
+                override fun context(at: Pt, hit: Hit?): Boolean { seen += hit?.id; return true }
+            }
+        }
+        host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 400.0), 1.5, false)
+        id = "replacement"
+        host.invalidate()
+        assertTrue(host.surface.context(at.center))
+        modal = true
+        host.invalidate()
+        assertFalse(host.surface.context(at.center))
+        assertFalse(host.surface.context(Pt.ZERO))
+        modal = false
+        host.invalidate()
+        assertTrue(host.surface.context(Pt.ZERO))
+        assertEquals(listOf("replacement", null), seen)
+        host.closed()
+    }
+
     @Test fun nativeFieldsKeepTheirDescriptionsWhileFocusAndColorsChange() {
         var style = FieldStyle(false, Rgba(33, 33, 33), palette.text, selectAll = true)
         var controls = emptyList<ControlInfo>()

@@ -20,6 +20,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     }
 
     private var origin = Pt.ZERO
+    private var region: Rect? = null
     private var density = 1.0
     private var cover: Rect? = null
     private var callback: StableRef<Surface>? = null
@@ -79,11 +80,13 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         check(!surface.pressed && surface.focused == null)
         access.attach(parent)
         window = parent
+        region = null
     }
 
     /** Borrow the current frame, including its DPI transform. Never open a second drawing session. */
     fun paint(canvas: Canvas, area: Rect, scale: Double, overlay: Rect?, draw: () -> Unit) {
-        if (surface.closed || area.w <= 0 || area.h <= 0) return access.hide()
+        region = area.takeIf { !surface.closed && it.w > 0 && it.h > 0 }
+        if (region == null) return access.hide()
         val moved = origin.x != area.x || origin.y != area.y
         if (moved) origin = area.topLeft
         density = scale
@@ -117,6 +120,8 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         }
     }
 
+    /** Forward a pointer menu request in host logical coordinates, excluding the native EDIT. */
+    fun context(at: Pt): Boolean = region?.contains(at) == true && surface.context(at - origin)
     fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean) =
         surface.press(at - origin, clicks, shift, middle)
     fun move(at: Pt) = surface.move(at - origin)

@@ -69,6 +69,50 @@ class MacViewTest {
         } finally { CGColorSpaceRelease(space) }
     }
 
+    @Test fun firstClickIsOptInAndBothMenuGesturesLeavePrimaryInputAlone() {
+        val menus = mutableListOf<Pair<Pt, String?>>()
+        var handle = true
+        var primary = 0
+        val content = object : SurfaceContent {
+            override fun context(at: Pt, hit: Hit?): Boolean {
+                menus += at to hit?.id
+                return handle
+            }
+        }
+        embedded(content) { window, view, surface ->
+            val point = Pt(44.0, 22.0)
+            surface.frame(2.0) { hits, _, _ ->
+                hits += Hit("item", Rect(30.0, 10.0, 50.0, 20.0), "Item", Role.BUTTON, { primary++ })
+            }
+            fun mouse(kind: NSEventType, flags: NSEventModifierFlags = 0uL) = checkNotNull(
+                NSEvent.mouseEventWithType(kind, view.convertPoint(NSMakePoint(point.x, point.y), toView = null),
+                    flags, NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, 0, 1, 1f))
+            val down = mouse(NSEventTypeLeftMouseDown, NSEventModifierFlagControl)
+            val up = mouse(NSEventTypeLeftMouseUp, NSEventModifierFlagControl)
+            assertFalse(view.acceptsFirstMouse(down))
+            view.acceptsFirstClick = true
+            assertTrue(view.acceptsFirstMouse(down))
+            view.acceptsFirstClick = false
+            assertFalse(view.acceptsFirstMouse(null))
+            view.rightMouseDown(mouse(NSEventTypeRightMouseDown))
+            view.mouseDown(down)
+            assertFalse(surface.pressed)
+            view.mouseUp(up)
+            view.accessibilityOverlay(NSView(NSMakeRect(0.0, 0.0, 100.0, 100.0)))
+            view.rightMouseDown(mouse(NSEventTypeRightMouseDown))
+            view.mouseDown(down)
+            view.mouseUp(up)
+            view.accessibilityOverlay(null)
+            assertEquals(listOf<Pair<Pt, String?>>(point to "item", point to "item"), menus)
+            assertEquals(0, primary)
+            handle = false
+            view.mouseDown(down)
+            assertTrue(surface.pressed)
+            view.mouseUp(up)
+            assertEquals(1, primary)
+        }
+    }
+
     @Test fun nativeDragAndKeyboardUseTheCurrentSurfaceOnly() {
         val events = mutableListOf<String>()
         val points = mutableListOf<Pt>()

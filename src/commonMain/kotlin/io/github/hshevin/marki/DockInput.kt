@@ -46,6 +46,14 @@ internal class DockInput(private val view: DockView) : SurfaceContent {
         target.input.activate(hit)
     }
 
+    override fun context(at: Pt, hit: Hit?): Boolean {
+        if (view.modalOwner != null) return false
+        val target = target(at) ?: return false
+        val chrome = hit != null && hit.id.startsWith(view.prefix)
+        if (chrome && !hit.passive) return false
+        return target.input.context(at - target.origin, if (chrome) null else hit)
+    }
+
     override fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean, hit: Hit?) {
         val target = target(at) ?: return
         held = target

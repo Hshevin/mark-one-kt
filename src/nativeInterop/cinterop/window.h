@@ -66,6 +66,10 @@ void marki_access_update(void *window, const KitAccessNode *nodes, int count, lo
 // Local position, scroll delta (logical units or MARKI_STEPS), and modifiers.
 typedef void (*KitPointer)(void *owner, int kind, double x, double y, double dx, double dy, int flags);
 
+// Optional, synchronous and independent of capture. Uses the existing event owner.
+typedef int (*KitContext)(void *owner, double x, double y);
+void marki_context_bind(void *window, KitContext callback);
+
 typedef struct {
     void *owner;
     void (*paint)(void *, void *, double, double, double, int);

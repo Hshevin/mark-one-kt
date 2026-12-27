@@ -86,6 +86,44 @@ class WinWindowTest {
         }
     }
 
+    @Test fun nativeContextMenuConvertsTheScreenPointAndExcludesOtherSources() {
+        val menus = mutableListOf<Pair<Pt, String?>>()
+        var scale = 0.0
+        val settings = WindowOptions("org.example.context.${GetCurrentProcessId()}", "Context", colors = { palette })
+        withSystemWindow(settings, {
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    scale = scene.density
+                    scene.button("action", "Action", Rect(0.0, 0.0, 160.0, 110.0)) { fail("activated") }
+                }
+                override fun context(at: Pt, hit: Hit?): Boolean { menus += at to hit?.id; return true }
+            }
+        }) { window, _ ->
+            val hwnd = assertNotNull(FindWindowW(settings.id, settings.title))
+            SendMessageW(hwnd, WM_PAINT.toUInt(), 0uL, 0)
+            assertTrue(scale > 0)
+            fun screen(x: Int, y: Int) = memScoped {
+                val p = alloc<POINT> { this.x = x; this.y = y }
+                assertNotEquals(0, ClientToScreen(hwnd, p.ptr))
+                (p.y.toLong() shl 16) or (p.x.toLong() and 0xffff)
+            }
+            fun request(point: Long, source: ULong = hwnd.toLong().toULong()) =
+                SendMessageW(hwnd, WM_CONTEXTMENU.toUInt(), source, point)
+            request(-1L)
+            request(screen(-5, 12))
+            request(screen(48, 72), 0uL)
+            assertTrue(menus.isEmpty())
+            request(screen(48, 72))
+            val client = (72L shl 16) or 48L
+            SendMessageW(hwnd, WM_RBUTTONDOWN.toUInt(), MK_RBUTTON.toULong(), client)
+            SendMessageW(hwnd, WM_RBUTTONUP.toUInt(), 0uL, client)
+            val expected = Pt(48.0 / scale, 72.0 / scale) to "action"
+            assertEquals(listOf<Pair<Pt, String?>>(expected, expected), menus)
+            assertFalse(window.surface.pressed)
+            assertNotEquals(hwnd, GetCapture())
+        }
+    }
+
     @Test fun openingSelectsOnceAndUsesFieldColorsOnEachPlacement() {
         val settings = WindowOptions("org.example.colors.${GetCurrentProcessId()}", "Colors", colors = { palette })
         val field = TextField("title", "Title", "Alpha")

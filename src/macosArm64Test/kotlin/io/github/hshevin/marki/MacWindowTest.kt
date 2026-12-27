@@ -51,6 +51,54 @@ class MacWindowTest {
         didChangeText()
     }
 
+    @Test fun secondaryClickAndControlClickPreserveSelectionAndLeaveMarkedTextToAppKit() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val field = TextField("title", "Title", "AB")
+        val point = Pt(280.0, 24.0)
+        val menus = mutableListOf<Pt>()
+        val host = MacWindow(options) { win ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    win.field(scene, field, Rect(5.0, 5.0, 220.0, 30.0))
+                }
+                override fun context(at: Pt, hit: Hit?): Boolean { menus += at; return true }
+            }
+        }
+        val window = host.native
+        window.alphaValue = 0.0
+        window.ignoresMouseEvents = true
+        window.animationBehavior = NSWindowAnimationBehaviorNone
+        try {
+            window.orderFront(null)
+            host.drawFields()
+            if (!window.keyWindow) window.becomeKeyWindow()
+            host.owner.focus(field)
+            val editor = assertNotNull(host.editor)
+            editor.setSelectedRange(NSMakeRange(1u, 0u))
+            fun send(type: NSEventType, flags: NSEventModifierFlags = 0uL) {
+                val at = host.surface.convertPoint(NSMakePoint(point.x, point.y), toView = null)
+                window.sendEvent(checkNotNull(NSEvent.mouseEventWithType(type, at, flags,
+                    NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, 0, 1, 1f)))
+            }
+            fun request() {
+                send(NSEventTypeRightMouseDown)
+                send(NSEventTypeRightMouseUp)
+                send(NSEventTypeLeftMouseDown, NSEventModifierFlagControl)
+                send(NSEventTypeLeftMouseUp, NSEventModifierFlagControl)
+            }
+            request()
+            assertEquals(listOf(point, point), menus)
+            assertEquals(editor, window.firstResponder)
+            assertEquals(1uL, editor.selectedRange.useContents { location })
+            editor.setMarkedText("pin", NSMakeRange(3u, 0u), NSMakeRange(NSNotFound.toULong(), 0u))
+            request()
+            assertTrue(editor.hasMarkedText())
+            assertEquals(listOf(point, point), menus)
+            assertFalse(host.owner.surface.pressed)
+            assertEquals(editor, window.firstResponder)
+        } finally { window.close() }
+    }
+
     @Test fun draggingOffAButtonLeavesTheOriginalEditorFocused() {
         val title = TextField("title", "Title", "AB")
         val button = Rect(240.0, 5.0, 100.0, 30.0)

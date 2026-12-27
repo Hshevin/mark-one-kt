@@ -20,6 +20,8 @@ interface SurfacePeer {
 /** The content handles gestures outside controls, including passive hits such as selectable text. */
 interface SurfaceContent {
     fun activate(hit: Hit) = hit.run()
+    /** Request a context menu at a local point. Return true if handled. A blank area has no [hit]. */
+    fun context(at: Pt, hit: Hit?): Boolean = false
     fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean, hit: Hit?) {}
     fun drag(at: Pt) {}
     fun release(at: Pt) {}
@@ -62,6 +64,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private var serial = 0
     private enum class Button { PRIMARY, MIDDLE }
     private var down: Button? = null
+    private var inContext = false
     val pressed get() = down != null
     /** Captured control, or null for a document gesture or an idle pointer. */
     val pressedId get() = controls.pressedId
@@ -266,6 +269,25 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (attached) peer.endEdit()?.let(field::update)
         field.onEnd()
         invalidate()
+    }
+
+    // A native menu can run a nested event loop. Never enter it twice or reinterpret a blocked
+    // Control-click as a primary press against the old layout.
+    private val contextBusy get() = !canAct || pressed || inContext || peer.composing
+    internal val contextBlocked get() = contextBusy || dirty || access.blocksContext
+
+    /** Request a menu without capturing the pointer, activating a control or ending an edit.
+     * A dirty embedded view must paint its next frame before a hit can be trusted. */
+    fun context(at: Pt): Boolean {
+        if (contextBusy || !at.x.isFinite() || !at.y.isFinite()) return false
+        refresh()
+        if (contextBlocked || !obscured && editingBounds?.contains(at) == true) return false
+        inContext = true
+        try {
+            access.cancelPending()
+            hint.hide()
+            return content.context(at, targets.hitAt(at))
+        } finally { inContext = false }
     }
 
     fun press(at: Pt, clicks: Int = 1, shift: Boolean = false, middle: Boolean = false) {

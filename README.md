@@ -174,6 +174,14 @@ override fun paint(scene: Scene, bounds: Rect) {
 3. 已知输入框位置时，在打开编辑的事件中调用 `surface.focus(field, box, style)`，把视图内的逻辑坐标直接交给系统编辑器。下一帧仍用同一个 `field` 登记实际位置。尚无布局时可用 `surface.focus(field)` 等待首帧，此时系统还不能接收文字。新字段首次登记前，Tab 和 Shift+Tab 不会跳回上一帧的旧字段。普通按钮在同一控件上松开时才结束输入并执行动作，拖出取消不打断编辑。点击画布或开始拖动前先结束输入。编辑器回传时携带本次编辑的编号。
 4. 输入法组字期间把按下事件交给系统，松键仍要传给 `surface.keyUp()`，以便结束之前按住的操作。捕获丢失时调用 `cancelPointer()`，窗口失焦时调用 `blur()`。标签被隐藏、移走或关闭前由应用结束编辑并取消手势。需要询问能否关闭时，保留实例直到用户确认。销毁系统控件前调用 `surface.close()`，Mac 和 GTK 还须通过各自宿主的 `detach()` 或 `close()` 解除原生引用。
 
+### 右键菜单与窗口首击
+
+在 `WindowContent` 或 `SurfaceContent` 中覆盖 `context(at: Pt, hit: Hit?): Boolean`。应用用 `at` 定位菜单，用 `hit?.id` 或 `hit?.subject` 判断操作对象。命中取最上层控件或被动区域，空白处为 `null`。已处理时返回 `true`，默认返回 `false`。菜单动作执行前重新核实对象，不要保存整帧的 `Hit`。
+
+- 独立窗口自动接收系统右键。嵌入的 `MacView` 也接收 Control+单击，未处理时保留主键行为。要让失焦窗口的首次点击同时操作视图，显式设置 `view.acceptsFirstClick = true`，默认关闭。`GtkView` 自动接收辅助键按下。
+- 自管宿主调用 `surface.context(at)`，传入视图内的逻辑坐标。`WinView.context(at)` 和 `press` 一样接收宿主客户区逻辑坐标。处理 `WM_CONTEXTMENU` 时先排除原生编辑器、其他子窗口和键盘位置 `(-1, -1)`，用 `ScreenToClient` 转换屏幕点，再除以当前缩放。收到 `true` 后结束分发，避免再按鼠标消息打开一次菜单。
+- 请求不会触发主键动作、接管拖动或结束编辑。组字、指针捕获、活动编辑框内部、`scene.modal()`、`surface.cover` 和 `surface.overlay` 会阻止向下层发送请求。自绘浮层应登记遮挡。独立窗口会先更新失效的布局，嵌入视图在 `invalidate()` 后需完成下一次 `frame` 才会再次接收请求。
+
 ### 自管 GTK 3 事件的 C 宿主
 
 从应用锁定的 MarkI 源码取 `include` 目录，给 C 编译器加 `-I"$MARKI/include"`，其中 `MARKI` 是检出根目录。两个入口均为头文件实现，独立于 Kotlin 产物。使用 Gradle 自定义编译任务时，把所用头文件登记为任务输入。

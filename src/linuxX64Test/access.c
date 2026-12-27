@@ -4,6 +4,7 @@
 
 typedef struct {
     int requested, action, removed;
+    int menus, handled;
     long long serial;
     char *value;
 } Probe;
@@ -32,6 +33,39 @@ static void ignore_mouse(void *data, int kind, double x, double y, double dx, do
 }
 static void ignore_text(void *data, int token, const char *text) { (void)data; (void)token; (void)text; }
 static void ignore_blur(void *data) { (void)data; }
+
+static int request_menu(void *data, double x, double y) {
+    Probe *probe = data;
+    g_assert_cmpfloat(x, ==, 42.5);
+    g_assert_cmpfloat(y, ==, 19.25);
+    ++probe->menus;
+    return probe->handled;
+}
+
+static gboolean secondary(Kit *host, GdkEventType type) {
+    GdkEvent *event = gdk_event_new(type);
+    event->button.window = g_object_ref(gtk_widget_get_window(host->canvas));
+    event->button.button = GDK_BUTTON_SECONDARY;
+    event->button.x = 42.5;
+    event->button.y = 19.25;
+    gboolean handled = FALSE;
+    g_signal_emit_by_name(host->canvas, "event", event, &handled);
+    gdk_event_free(event);
+    return handled;
+}
+
+static void check_context(Kit *host, Probe *probe) {
+    g_assert_false(secondary(host, GDK_BUTTON_PRESS));
+    marki_context_bind(host, request_menu);
+    g_assert_false(secondary(host, GDK_BUTTON_PRESS));
+    probe->handled = 1;
+    g_assert_true(secondary(host, GDK_BUTTON_PRESS));
+    g_assert_false(secondary(host, GDK_2BUTTON_PRESS));
+    g_assert_false(secondary(host, GDK_BUTTON_RELEASE));
+    marki_context_bind(host, NULL);
+    g_assert_false(secondary(host, GDK_BUTTON_PRESS));
+    g_assert_cmpint(probe->menus, ==, 2);
+}
 
 static void pump(void) {
     for (int i = 0; i < 10; ++i) {
@@ -80,8 +114,8 @@ static void check_editor(Kit *host) {
 
 static void test_area(gboolean hosted) {
     Probe probe = {0};
-    KitEvents events = { .paint = draw, .pointer = ignore_mouse, .change = ignore_text, .blur = ignore_blur };
-    Kit *host = hosted ? marki_gtk_create(NULL, draw, ignore_mouse, ignore_text) :
+    KitEvents events = { .owner = &probe, .paint = draw, .pointer = ignore_mouse, .change = ignore_text, .blur = ignore_blur };
+    Kit *host = hosted ? marki_gtk_create(&probe, draw, ignore_mouse, ignore_text) :
         marki_create(&events, "kit-test", "Kit access", 450, 220, 100, 100);
     GtkWidget *window = host->window;
     GtkNotebook *pages = NULL;
@@ -100,6 +134,7 @@ static void test_area(gboolean hosted) {
     gdk_window_focus(gtk_widget_get_window(window), GDK_CURRENT_TIME);
     pump();
     g_assert_true(gtk_window_is_active(GTK_WINDOW(window)));
+    check_context(host, &probe);
     cairo_surface_t *image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 160, 80);
     cairo_t *context = cairo_create(image);
     for (int mode = 0; mode < 3; ++mode) {
