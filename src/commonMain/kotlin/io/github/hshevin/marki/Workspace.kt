@@ -42,19 +42,19 @@ class WorkspaceBuilder internal constructor() {
 /** Declare once, usually in runWindow's factory. Can serve as the entire WindowContent. */
 fun Window.workspace(
     id: String, style: WorkspaceStyle = WorkspaceStyle(), store: WorkspaceStore = MemoryWorkspaceStore(),
-    build: WorkspaceBuilder.() -> Unit,
-) = Workspace(id, this, ::invalidate, style, store, build)
+    nativeWindows: Boolean = true, build: WorkspaceBuilder.() -> Unit,
+) = Workspace(id, this, ::invalidate, style, store, nativeWindows, build)
 
 /** All changes happen on the UI thread. Only [save] / [savePreset] serialize layout, never application data. */
 class Workspace internal constructor(
     val id: String, owner: Window?, private val redraw: () -> Unit, internal val style: WorkspaceStyle,
-    private val store: WorkspaceStore, build: WorkspaceBuilder.() -> Unit,
+    private val store: WorkspaceStore, nativeWindows: Boolean, build: WorkspaceBuilder.() -> Unit,
 ) : WindowContent {
     /** Single-window variant for a host that owns the Surface or Controls. */
     constructor(
         id: String, invalidate: () -> Unit, style: WorkspaceStyle = WorkspaceStyle(),
         store: WorkspaceStore = MemoryWorkspaceStore(), build: WorkspaceBuilder.() -> Unit,
-    ) : this(id, null, invalidate, style, store, build)
+    ) : this(id, null, invalidate, style, store, false, build)
 
     init { require(id.isNotBlank()) }
 
@@ -65,6 +65,7 @@ class Workspace internal constructor(
     internal var layout = defaults
         private set
     private val main = DockView(this, 0, owner)
+    private val windows = DockWindows(this, main, nativeWindows)
     private var disposed = false
     internal var drag: DockDrag? = null
         private set
@@ -78,10 +79,25 @@ class Workspace internal constructor(
     fun isSelected(id: String) = layout.tabs(id)?.active == id
     fun isFloating(id: String) = layout.floating.any { it.root.tabs(id) != null }
 
+    val canDetach get() = !disposed && windows.available
+    fun isDetached(id: String) = layout.detached.any { it.root.tabs(id) != null }
+
+    /** Open a real platform window. Returns false without changing layout if unavailable. */
+    fun detach(id: String): Boolean {
+        if (disposed || !isOpen(id)) return false
+        if (isDetached(id)) {
+            windows.activate(id)
+            return false
+        }
+        return windows.detach(id)
+    }
+
     /** Activate a tab or reopen a closed panel at its declared home. */
     fun show(id: String): Boolean {
         val panel = panels[id] ?: return false
-        return update(layout.open(panel))
+        val changed = update(layout.open(panel))
+        if (isDetached(id)) windows.activate(id)
+        return changed
     }
     fun close(id: String): Boolean {
         if (!isOpen(id)) return false
@@ -102,16 +118,15 @@ class Workspace internal constructor(
     }
 
     fun reset() { update(defaults) }
-    fun save() = layout.encode()
+    fun save() = windows.current(layout).encode()
 
     /** Invalid input leaves the live layout untouched. Previously unknown panels use their defaults. */
     fun restore(value: String): Boolean {
         if (disposed) return false
         val known = decodeLayout(value)?.reconcile(panels) ?: return false
-        val next = if (known.detached.isEmpty()) known else known.copy(
-            floating = known.floating + known.detached, detached = emptyList())
-        update(next)
-        return true
+        val next = windows.adapt(known)
+        update(next, restoring = true)
+        return layout == next
     }
 
     fun savePreset(name: String) {
@@ -128,7 +143,10 @@ class Workspace internal constructor(
     fun showPanels() = main.showPanels()
 
     internal fun invalidate() {
-        if (!disposed) redraw()
+        if (!disposed) {
+            redraw()
+            windows.invalidate()
+        }
     }
 
     internal fun paintPanel(id: String, context: PanelContext, scene: Scene, box: Rect) {
@@ -138,29 +156,36 @@ class Workspace internal constructor(
         }
     }
 
-    internal fun update(next: DockLayout): Boolean {
+    internal fun update(next: DockLayout, restoring: Boolean = false): Boolean {
         if (disposed) return false
-        val changed = layout != next
+        val previous = layout
+        val edit = windows.endMovingEdit(previous, next)
+        if (disposed || layout !== previous) return false
         drag = null
         resize = null
         main.dismiss()
         layout = next
+        val ok = windows.sync(previous, next, restoring)
+        if (!ok) layout = previous
+        windows.transfer(edit, layout)
         invalidate()
-        return changed
+        return ok && previous != next
     }
 
     internal fun track(session: DockDrag, view: DockView, point: Pt, initial: Boolean) {
         if (disposed || layout !== session.base) return
         if (initial) drag = session
         if (session !== drag || !session.moved(point)) return
-        session.preview = if (point.x.isFinite() && point.y.isFinite()) session.over(view, point) else null
+        session.preview = if (point.x.isFinite() && point.y.isFinite()) windows.preview(session, view, point) else null
         invalidate()
     }
 
     internal fun release(session: DockDrag) {
         if (session !== drag) return
         drag = null
-        if (!session.started) show(session.group.active) else update(session.preview?.layout ?: layout)
+        if (!session.started) show(session.group.active)
+        else if (update(session.preview?.layout ?: layout) && (session.window != 0 || isDetached(session.group.active)))
+            windows.activate(session.group.active)
     }
 
     internal fun beginResize(session: DockResize) {
@@ -179,12 +204,18 @@ class Workspace internal constructor(
         invalidate()
     }
 
-    override fun paint(scene: Scene, bounds: Rect) { if (!disposed) main.paint(scene, bounds) }
+    override fun paint(scene: Scene, bounds: Rect) {
+        if (disposed) return
+        windows.appearance()
+        main.paint(scene, bounds)
+    }
     override fun key(event: Key) = !disposed && main.key(event)
     override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = main.scroll(dy)
     override fun blur() = main.blur()
     override fun closed() {
+        if (disposed) return
         disposed = true
+        windows.close()
         main.dismiss()
         cancel()
     }

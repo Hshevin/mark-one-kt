@@ -5,6 +5,11 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     private val style get() = workspace.style
     private val prefix = "${workspace.id}/dock/"
     private val context = PanelContext(window, workspace::invalidate)
+    var retired = false
+    private class Transfer(val id: String, val field: TextField, val layout: DockLayout)
+    private var pendingFocus: Transfer? = null
+    private var observed: TextField? = null
+    private var registeredBy: String? = null
     private var menu: MenuState? = null
     private var anchor = Rect(0.0, 0.0, 0.0, 0.0)
     var bounds = anchor
@@ -12,7 +17,35 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     var origin = Pt.ZERO
         private set
 
+    fun focusAfterPaint(id: String, field: TextField, layout: DockLayout) {
+        pendingFocus = Transfer(id, field, layout)
+    }
+
+    fun editingPanel(field: TextField, layout: DockLayout): String? {
+        val surface = window?.surface ?: return null
+        if (surface.editing !== field || !surface.declares(field)) return null
+        if (observed === field) return registeredBy
+        // Programmatic focus can precede its first focused frame. Use a clipped placement only
+        // when a single leaf contains it. An overlap requires a witnessed registration.
+        val point = (surface.editingBounds?.center ?: return null) - origin
+        val leaf = workspace.geometry.areas(layout, bounds, key).flatMap { it.leaves }
+            .singleOrNull { it.bounds.contains(point) } ?: return null
+        if (point.y < leaf.bounds.y + style.header) return null
+        return leaf.tabs?.active
+    }
+
+    private fun content(scene: Scene, id: String, box: Rect) {
+        val field = observed
+        val surface = window?.surface
+        val watch = field != null && surface != null && !surface.declares(field)
+        workspace.paintPanel(id, context, scene, box)
+        if (watch && surface.declares(field)) registeredBy = id
+    }
+
     fun paint(scene: Scene, at: Rect) {
+        if (retired) return
+        observed = pendingFocus?.field ?: window?.surface?.editing
+        registeredBy = null
         bounds = Rect(0.0, 0.0, at.w, at.h)
         origin = scene.offset + at.topLeft
         val layout = workspace.resize?.preview ?: workspace.layout
@@ -44,11 +77,19 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
                 menu?.paint(scene, "${prefix}menu", "工作区面板", anchor, bounds, ::dismiss, workspace::invalidate)
             }
         }
+        val transfer = pendingFocus ?: return
+        pendingFocus = null
+        val host = window ?: return
+        if (registeredBy == transfer.id) host.post {
+            if (!retired && workspace.layout === transfer.layout && workspace.isSelected(transfer.id) &&
+                host.surface.declares(transfer.field) && host.surface.focused == null && !host.surface.pressed)
+                host.focus(transfer.field)
+        }
     }
 
     private fun pane(scene: Scene, leaf: DockLeaf) {
         val box = leaf.bounds
-        val tabs = leaf.tabs ?: return workspace.paintPanel("", context, scene, box)
+        val tabs = leaf.tabs ?: return content(scene, "", box)
         if (box.w <= 0 || box.h <= 0) return
         val active = tabs.active
         val title = workspace.panels.getValue(active).title
@@ -94,7 +135,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         scene.button("${prefix}close/$active", "×", strip.close, danger = true,
             name = "关闭$title", hint = "关闭$title · F2 重新打开") { workspace.close(active) }
         scene.line(box.x, bar.bottom - 1, box.w)
-        if (!tabs.collapsed) workspace.paintPanel(active, context, scene, Rect(box.x, bar.bottom, box.w, box.h - bar.h))
+        if (!tabs.collapsed) content(scene, active, Rect(box.x, bar.bottom, box.w, box.h - bar.h))
     }
 
     private fun handle(scene: Scene, id: String, at: Rect, name: String, group: DockTabs, box: Rect) {
@@ -226,6 +267,9 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         action("float", "在主窗口内浮动") {
             workspace.dock(id, Dock.Floating(Rect(40.0, 40.0, 260.0, 300.0)))
         }
+        if (workspace.canDetach && key == 0) {
+            action("detach", "移至独立窗口") { workspace.detach(id) }
+        }
         for (target in workspace.panels.values) {
             if (target.id !in tabs.ids && workspace.isSelected(target.id)) {
                 action("tab/${target.id}", "与「${target.title}」合并") { workspace.dock(id, Dock.Tab(target.id)) }
@@ -237,6 +281,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
 
     fun dismiss() { menu = null }
     fun key(event: Key): Boolean {
+        if (retired) return false
         menu?.let { return it.key(event, ::dismiss, workspace::invalidate) }
         if (event.name == "f2" && !event.command && !event.alt && !event.control) {
             showPanels()
@@ -252,6 +297,6 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     fun scroll(dy: Double) { if (menu?.scroll(dy) == true) workspace.invalidate() }
     fun blur() {
         dismiss()
-        workspace.cancel()
+        if (!retired && (workspace.drag == null || workspace.drag?.window == key)) workspace.cancel()
     }
 }

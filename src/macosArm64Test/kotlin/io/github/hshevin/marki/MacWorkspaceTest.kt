@@ -104,4 +104,84 @@ class MacWorkspaceTest {
         host.draw()
         assertNull(host.editor)
     }
+
+    private fun pump(until: () -> Boolean) {
+        val deadline = NSDate.dateWithTimeIntervalSinceNow(2.0)
+        while (!until() && deadline.timeIntervalSinceNow > 0)
+            NSRunLoop.mainRunLoop.runMode(NSDefaultRunLoopMode, NSDate.dateWithTimeIntervalSinceNow(.01))
+        assertTrue(until(), "Timed out waiting for the next native frame or close")
+    }
+
+    private fun paletteWindow() = app.windows.filterIsInstance<NSWindow>()
+        .filter { it.title.startsWith("${options.title} · 面板") }
+        .mapNotNull { it.delegate as? MacWindow }.single()
+
+    @Test fun tearOffCreatesARealWindowAndTheSameFieldFollowsTheTabBack() = host { main ->
+        main.owner.focus(field)
+        assertNotNull(main.editor)
+        val start = main.handle("tools")
+        val outside = Pt(940.0, 140.0)
+        main.send(NSEventTypeLeftMouseDown, start)
+        main.send(NSEventTypeLeftMouseDragged, outside)
+        main.draw()
+        assertFalse(workspace.isDetached("tools"))
+        assertEquals("独立窗口", workspace.drag?.preview?.label)
+        main.send(NSEventTypeLeftMouseUp, outside)
+        assertTrue(workspace.isDetached("tools"))
+        val child = paletteWindow()
+        assertNotEquals(main.native.windowNumber, child.native.windowNumber)
+        assertTrue(child.native.visible)
+        child.draw()
+        main.draw()
+        pump { child.editor != null }
+        assertNull(main.editor)
+        assertSame(field, child.owner.surface.editing)
+
+        val back = child.desktop.frame.toLocal(main.desktop.frame.toDesktop(Pt(4.0, 270.0)))
+        val grip = child.handle("tools")
+        // The transparent accessory test app does not activate the desktop on orderFront.
+        if (!child.native.keyWindow) child.native.becomeKeyWindow()
+        child.send(NSEventTypeLeftMouseDown, grip)
+        assertTrue(child.owner.surface.pressed, "AppKit missed child press at $grip. Key window=${child.native.keyWindow}")
+        assertNotNull(workspace.drag, "Wrong child hit ${child.owner.surface.pressedId}")
+        child.send(NSEventTypeLeftMouseDragged, back)
+        assertTrue(workspace.dragging, "No drag to $back")
+        assertNotNull(workspace.drag?.preview, "No preview for $back, from ${child.desktop.frame} to ${main.desktop.frame}")
+        main.draw()
+        child.draw()
+        assertEquals(0, workspace.drag?.preview?.window)
+        assertEquals("停靠到左侧", workspace.drag?.preview?.label)
+        child.send(NSEventTypeLeftMouseUp, back)
+        main.draw()
+        pump { child.owner.surface.closed && main.editor != null }
+        assertFalse(workspace.isDetached("tools"))
+        assertFalse(child.native.visible)
+        assertSame(field, main.owner.surface.editing)
+        assertEquals("A long title", field.text)
+    }
+
+    @Test fun windowCloseAndPresetRestoreRecreateOnlyTheHost() = host { main ->
+        assertTrue(workspace.detach("layers"))
+        val child = paletteWindow()
+        child.draw()
+        val frame = child.desktop.frame.bounds
+        val moved = frame.translate(22.0, 12.0)
+        child.desktop.place(moved)
+        val expected = child.desktop.frame.bounds
+        workspace.savePreset("editing")
+        child.native.performClose(null)
+        assertFalse(workspace.isOpen("layers"))
+        assertTrue(workspace.isOpen("props"))
+        assertTrue(workspace.restorePreset("editing"))
+        val next = paletteWindow()
+        next.draw()
+        assertNotSame(next.owner, child.owner)
+        assertEquals(expected, next.desktop.frame.bounds)
+        assertTrue(workspace.isDetached("layers"))
+        workspace.reset()
+        pump { next.owner.surface.closed }
+        main.draw()
+        assertFalse(workspace.isDetached("layers"))
+        assertTrue(workspace.isSelected("layers"))
+    }
 }

@@ -44,7 +44,11 @@ internal class DockDrag(
         val old = base.frameOf(group.active)
         val whole = (old?.root as? DockTabs)?.ids == group.ids
         val width = if (whole) source.w else source.w.coerceIn(200.0, 340.0)
-        val height = if (whole) checkNotNull(old).bounds.h else source.h.coerceIn(160.0, 380.0)
+        val height = when {
+            !whole -> source.h.coerceIn(160.0, 380.0)
+            window != 0 -> source.h
+            else -> checkNotNull(old).bounds.h
+        }
         return Rect(point.x - (start.x - source.x).coerceIn(0.0, maxOf(0.0, width - 20)),
             point.y - (start.y - source.y).coerceIn(0.0, style.header), width, height)
     }

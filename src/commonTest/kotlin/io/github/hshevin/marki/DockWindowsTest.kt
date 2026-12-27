@@ -1,0 +1,217 @@
+package io.github.hshevin.marki
+
+import kotlin.test.*
+
+/** Different native desktop grids, multiple surfaces and unavailable positioning without a display. */
+class DockWindowsTest {
+    private val children = mutableListOf<Peer>()
+    private val main = Peer(DesktopFrame(Rect(-1800.0, -300.0, 780.0, 600.0), 2.0, order = 3))
+    private var failCreation = false
+    private var endings = 0
+    private var onEnd: () -> Unit = {}
+    private val input = TextField("value", "Name", "initial", onEnd = { endings++; onEnd() })
+    private lateinit var workspace: Workspace
+    private val work = Rect(30.0, 46.0, 720.0, 536.0)
+
+    private inner class Peer(var location: DesktopFrame?) : WindowPeer, DesktopWindow {
+        override val desktop get() = this
+        override val frame get() = location
+        lateinit var window: Window
+        var activations = 0
+        var closes = 0
+        var painted = 0
+        override fun screen(point: Pt) = when {
+            location == null -> null
+            point.x < 0 -> DesktopScreen(Rect(-2400.0, -600.0, 2400.0, 1600.0), 2.0)
+            else -> DesktopScreen(Rect(0.0, -180.0, 1600.0, 1100.0), 1.25)
+        }
+        override fun place(at: Rect): Boolean {
+            val screen = screen(at.topLeft) ?: return false
+            location = DesktopFrame(screen.fit(at), screen.unitsPerPoint)
+            return true
+        }
+        override fun openChild(options: WindowOptions, at: Rect, create: (Window) -> WindowContent): Window? {
+            if (failCreation) return null
+            val child = Peer(location)
+            child.place(at)
+            child.window = Window(options, child, create)
+            children += child
+            return child.window
+        }
+        override fun activate() { activations++ }
+        override fun redraw() {}
+        override fun copy(text: String) = false
+        override fun paste() = null
+        override fun chooseFile(title: String) = null
+        override fun confirm(message: String, accept: String, cancel: String) = false
+        override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = true
+        override fun place(box: Rect, style: FieldStyle) {}
+        override fun endEdit() = "confirmed"
+        override fun requestClose() {
+            if (window.mayClose(CloseReason.WINDOW)) { closes++; window.closed() }
+        }
+        fun draw() {
+            val box = location?.bounds ?: Rect(0.0, 0.0, 780.0, 600.0)
+            window.paint(TestCanvas(), box.copy(x = 0.0, y = 0.0), location?.unitsPerPoint ?: 1.0, false)
+            painted++
+        }
+        fun drag(id: String, to: Pt, finish: Boolean) {
+            val at = window.surface.targets.single { it.id.endsWith("/drag/$id") }.at.center
+            window.surface.press(at)
+            window.surface.move(to)
+            draw()
+            if (finish) window.surface.release(to)
+        }
+    }
+
+    private fun start(native: Boolean = true, restore: String? = null) {
+        main.window = Window(options, main) { window ->
+            workspace = window.workspace("desk", nativeWindows = native) {
+                center { _, _ -> }
+                panel("tools", "Tools", Dock.left(170.0)) { scene, _ ->
+                    this.window!!.field(scene, input, Rect(5.0, 4.0, 115.0, 25.0))
+                }
+                panel("layers", "Layers", Dock.right()) { _, _ -> }
+                panel("props", "Properties", Dock.Tab("layers")) { _, _ -> }
+            }
+            if (restore != null) assertTrue(workspace.restore(restore))
+            object : WindowContent by workspace {
+                override fun paint(scene: Scene, bounds: Rect) = workspace.paint(scene, work)
+            }
+        }
+        main.draw()
+    }
+
+    @Test fun capturedDragCrossesOriginAndDpiWithoutMovingAnythingUntilRelease() {
+        start()
+        val point = Pt(1130.0, 270.0)
+        val before = workspace.save()
+        main.drag("props", point, false)
+        assertEquals(before, workspace.save())
+        assertEquals("独立窗口", workspace.drag?.preview?.label)
+        assertTrue(children.isEmpty())
+        main.window.surface.blur()
+        assertEquals(before, workspace.save())
+        main.drag("props", point, true)
+        assertTrue(workspace.isDetached("props"))
+        val child = children.single()
+        child.draw()
+        val global = main.location!!.toDesktop(point)
+        assertEquals(1.25, child.location!!.unitsPerPoint)
+        val local = child.location!!.toLocal(global)
+        assertEquals(16.0, local.y)
+        assertTrue(local.x in 0.0..child.location!!.bounds.w)
+        val saved = workspace.save()
+        val returnPoint = child.location!!.toLocal(main.location!!.toDesktop(Pt(work.x + 2, work.centerY)))
+        child.drag("props", returnPoint, false)
+        assertEquals("停靠到左侧", workspace.drag?.preview?.label)
+        assertEquals(0, workspace.drag?.preview?.window)
+        assertEquals(saved, workspace.save())
+        assertTrue(child.window.surface.key(Key("escape")))
+        assertEquals(saved, workspace.save())
+        child.drag("props", returnPoint, true)
+        assertFalse(workspace.isDetached("props"))
+        assertTrue(main.activations > 0)
+        assertEquals(listOf("props"), (workspace.layout.root as DockSplit).pane.panels())
+        child.window.requestClose()
+        assertTrue(workspace.isOpen("props"), "late close of a retired host must not remove the redocked panel")
+        main.window.closed()
+    }
+
+    @Test fun movingBackAndForthCanMergeTabsIntoASecondNativeWindow() {
+        start()
+        assertTrue(workspace.detach("layers"))
+        val a = children.single()
+        a.place(Rect(100.0, 10.0, 360.0, 300.0))
+        a.draw()
+        assertTrue(workspace.detach("props"))
+        val b = children.last()
+        b.place(Rect(800.0, 50.0, 300.0, 240.0))
+        b.draw()
+        val to = b.location!!.toLocal(a.location!!.toDesktop(Pt(150.0, 120.0)))
+        b.drag("props", to, true)
+        assertEquals(1, workspace.layout.detached.size)
+        assertEquals(listOf("layers", "props"), workspace.layout.tabs("layers")?.ids)
+        a.draw()
+        assertEquals(1, a.window.surface.targets.count { it.id.endsWith("drag/props") })
+        val current = workspace.save()
+        assertEquals(a.location!!.bounds, decodeLayout(current)!!.detached.single().bounds)
+        a.window.requestClose()
+        assertFalse(workspace.isOpen("props"))
+        assertFalse(workspace.isOpen("layers"))
+        assertTrue(workspace.restore(current))
+        assertEquals(3, children.size)
+        b.window.requestClose()
+        assertTrue(workspace.isDetached("layers"))
+        assertTrue(workspace.isDetached("props"))
+        main.window.closed()
+    }
+
+    @Test fun unsupportedPositionsAndNativeCreationFailureHaveExplicitFallbacks() {
+        main.location = null
+        start()
+        val before = workspace.save()
+        failCreation = true
+        assertFalse(workspace.detach("tools"))
+        assertEquals(before, workspace.save())
+        failCreation = false
+        main.drag("props", Pt(900.0, 200.0), true)
+        assertTrue(workspace.isDetached("props"))
+        val saved = workspace.save()
+        assertTrue(workspace.dock("props", Dock.Tab("tools")))
+        assertFalse(workspace.isDetached("props"))
+        val embedded = Workspace("embedded", {}) {
+            panel("props", "Properties") { _, _ -> }
+        }
+        assertTrue(embedded.restore(saved))
+        assertTrue(embedded.isOpen("props"))
+        assertFalse(embedded.canDetach)
+        assertFalse(embedded.isDetached("props"))
+        assertFalse(embedded.isFloating("props"))
+        assertFalse(embedded.detach("props"))
+        main.window.closed()
+    }
+
+    @Test fun explicitSingleWindowModeNeverCreatesNativeHosts() {
+        start(native = false)
+        main.drag("layers", Pt(1100.0, 250.0), true)
+        assertFalse(workspace.canDetach)
+        assertFalse(workspace.isDetached("layers"))
+        assertTrue(workspace.isFloating("layers"))
+        assertTrue(children.isEmpty())
+        main.window.closed()
+    }
+
+    @Test fun draggingAnOverlappingPanelOrAnInactiveTabNeverTransfersTheWrongEdit() {
+        start()
+        main.window.focus(input)
+        main.draw()
+        assertTrue(workspace.dock("layers", Dock.Floating(Rect(0.0, 0.0, 280.0, 220.0))))
+        main.draw()
+        assertSame(input, main.window.surface.editing)
+        assertTrue(workspace.detach("layers"))
+        main.draw()
+        assertEquals(0, endings)
+        assertSame(input, main.window.surface.editing)
+        workspace.dock("props", Dock.Tab("tools"))
+        workspace.show("tools")
+        main.draw()
+        assertTrue(workspace.detach("props"))
+        assertEquals(0, endings)
+        assertSame(input, main.window.surface.editing)
+        main.window.closed()
+    }
+
+    @Test fun aFieldEndCallbackCanInvalidateTheMoveBeforeTheNewHostIsCreated() {
+        start()
+        main.window.focus(input)
+        assertSame(input, main.window.surface.editing)
+        onEnd = { workspace.close("tools") }
+        assertFalse(workspace.detach("tools"))
+        assertEquals("confirmed", input.text)
+        assertEquals(1, endings)
+        assertFalse(workspace.isOpen("tools"))
+        assertTrue(children.isEmpty())
+        main.window.closed()
+    }
+}
