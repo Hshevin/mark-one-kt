@@ -1,0 +1,120 @@
+package io.github.hshevin.marki
+
+import kotlin.test.*
+
+class LayoutInputTest {
+    private val style = FieldStyle(false, palette.paper, palette.text)
+    private val field = TextField("name", "Name")
+    private val other = TextField("notes", "Notes")
+    private val calls = mutableListOf<String>()
+    private val peer = object : SurfacePeer {
+        override fun redraw() {}
+        override fun copy(text: String) = false
+        override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
+            calls += "edit ${field.id}"
+            return true
+        }
+        override fun endEdit(): String { calls += "end"; return "typed" }
+        override fun place(box: Rect, style: FieldStyle) { calls += "move" }
+        override fun showEditor(visible: Boolean) { calls += if (visible) "show" else "hide" }
+    }
+    private val surface = Surface(peer, object : SurfaceContent {})
+    private val grip = Pt(26.0, 43.0)
+    private var origin = Pt(20.0, 30.0)
+
+    private fun frame(covered: Boolean = false, removed: Boolean = false, subject: String = "one") {
+        val outer = Rect(0.0, 0.0, 800.0, 600.0)
+        surface.frame(2.0) { hits, over, down ->
+            val scene = Scene(TestCanvas(), palette, 2.0, hits, over, down)
+            surface.describe(scene, outer) {
+                scene.inside(Rect(origin.x, origin.y, 300.0, 200.0)) {
+                    assertEquals(origin, scene.offset)
+                    scene.scope(subject) {
+                        scene.layoutDrag("grip", Rect(0.0, 0.0, 100.0, 24.0), "Move",
+                            { calls += "cancel" }, { calls += "finish" }) { calls += it.x.toString() }
+                    }
+                    scene.drag("plain", Rect(120.0, 0.0, 100.0, 24.0)) {}
+                    scene.behind(if (covered) listOf(Rect(90.0, 38.0, 50.0, 60.0)) else emptyList()) {
+                        scene.inside(Rect(10.0, 30.0, 200.0, 80.0)) {
+                            if (!removed) {
+                                val at = surface.field(scene, field, Rect(5.0, 10.0, 90.0, 25.0), style)
+                                if (at != null) scene.fieldHit(field, at) { surface.focus(field) }
+                            }
+                        }
+                    }
+                    surface.field(scene, other, Rect(15.0, 122.0, 140.0, 24.0), style)
+                }
+            }
+        }
+    }
+
+    @Test fun layoutDragKeepsOriginalCoordinatesAndEditorThroughCancelBlurAndRelease() {
+        frame()
+        surface.focus(field)
+        surface.press(grip)
+        origin = Pt(130.0, 20.0)
+        frame()
+        surface.move(Pt(80.0, 60.0))
+        assertTrue(surface.key(Key("escape")))
+        surface.release(grip)
+        assertSame(field, surface.editing)
+        assertEquals(listOf("edit name", "6.0", "move", "60.0", "cancel"), calls)
+        calls.clear()
+        val next = origin + Pt(4.0, 10.0)
+        surface.press(next)
+        surface.blur()
+        surface.press(next)
+        frame(subject = "replacement")
+        surface.release(next)
+        surface.press(next)
+        surface.release(next)
+        assertEquals(listOf("4.0", "cancel", "4.0", "cancel", "4.0", "4.0", "finish"), calls)
+        assertSame(field, surface.editing)
+        surface.press(origin + Pt(150.0, 10.0))
+        assertNull(surface.editing)
+        assertEquals("end", calls.last())
+        surface.close()
+    }
+
+    @Test fun overlayMasksEditorAndRetiresActionsWithoutDetachingUntilRealRemoval() {
+        surface.enableSemantics()
+        frame()
+        surface.focus(field)
+        frame()
+        val old = surface.semantics.nodes.single { it.info.id == "name" }
+        assertTrue(old.info.nativeEditor)
+        assertEquals(Rect(35.0, 70.0, 90.0, 25.0), old.info.at)
+        frame(covered = true)
+        frame(covered = true)
+        assertSame(field, surface.editing)
+        assertFalse(surface.perform(old.serial, Act.FOCUS))
+        assertTrue(surface.targets.none { it.id == "name" })
+        assertEquals(listOf("plain", "notes"), surface.semantics.nodes.map { it.info.id })
+        frame()
+        val restored = surface.semantics.nodes.single { it.info.id == "name" }
+        assertNotEquals(old.serial, restored.serial)
+        assertTrue(restored.info.nativeEditor)
+        assertEquals(listOf("edit name", "hide", "show"), calls)
+        frame(covered = true)
+        frame(covered = true, removed = true)
+        assertNull(surface.focused)
+        assertEquals("typed", field.text)
+        assertEquals(listOf("edit name", "hide", "show", "hide", "end"), calls)
+        surface.close()
+    }
+
+    @Test fun tabSkipsTheMaskedFieldEvenWhenItWasFocused() {
+        frame()
+        surface.focus(field)
+        frame(covered = true)
+        assertTrue(surface.key(Key("tab")))
+        assertSame(other, surface.editing)
+        frame(covered = true)
+        assertTrue(surface.key(Key("tab", shift = true)))
+        assertSame(other, surface.editing)
+        frame()
+        assertTrue(surface.key(Key("tab", shift = true)))
+        assertSame(field, surface.editing)
+        surface.close()
+    }
+}

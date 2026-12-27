@@ -5,7 +5,10 @@ open class Hit(
     val track: ((Pt) -> Unit)? = null, val cancel: () -> Unit = {},
     /** Include in hover and hit testing, but leave the gesture to the content. */
     val passive: Boolean = false, val hint: String? = null, val subject: String? = null,
-)
+) {
+    // A layout handle can move a live native field without ending its editing session.
+    internal var keepsEditor = false
+}
 
 fun List<Hit>.hitAt(point: Pt): Hit? = lastOrNull { it.at.contains(point) }
 
@@ -14,7 +17,9 @@ open class Scene(
     private val targets: MutableList<Hit>, private val hover: String?, private val pressed: String?,
 ) {
     private var origin = Pt.ZERO
+    internal val offset get() = origin
     private var limit: Rect? = null
+    private var occluders = emptyList<Rect>()
     private var descriptions: MutableList<ControlInfo>? = null
 
     private var bindings: MutableList<Binding>? = null
@@ -110,6 +115,20 @@ open class Scene(
         targets.add(target)
     }
 
+    /** Native editors are child views, so they must not be placed over a floating panel. */
+    internal fun behind(panels: List<Rect>, draw: () -> Unit) {
+        if (panels.isEmpty()) return draw()
+        val previous = occluders
+        occluders = previous + panels.map { absolute(it) }
+        try { draw() } finally { occluders = previous }
+    }
+
+    internal fun fieldCovered(box: Rect): Boolean {
+        if (occluders.isEmpty()) return false
+        val at = visible(box) ?: return false
+        return occluders.any { it.intersection(at) != null }
+    }
+
     internal fun fieldBounds(field: TextField, box: Rect, focused: Boolean, native: Boolean): Rect? {
         val at = visible(box) ?: return null
         if (describing) record(ControlInfo(field.id, at, field.label, Role.FIELD, focused = focused,
@@ -169,6 +188,14 @@ open class Scene(
             track = { move(it - base) }, cancel = cancel, subject = scope)
         targets.add(hit)
         if (accessible && describing) record(ControlInfo(id, hit.at, name, hit.role, subject = scope), hit)
+    }
+
+    internal fun layoutDrag(
+        id: String, area: Rect, name: String, cancel: () -> Unit, finish: () -> Unit, move: (Pt) -> Unit,
+    ) {
+        val before = targets.size
+        drag(id, area, name, cancel, finish, accessible = false, move)
+        if (targets.size > before) targets.last().keepsEditor = true
     }
 
     fun fill(box: Rect, color: Rgba) {
