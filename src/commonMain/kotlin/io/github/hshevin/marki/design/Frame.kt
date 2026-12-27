@@ -7,7 +7,7 @@ internal class Frame(
     val scene: Scene, val state: UiState, val area: Rect, val observer: LayoutObserver?,
 ) {
     val viewport = Rect(0.0, 0.0, area.w, area.h)
-    private val focus = if (state.popup == null) state.host?.focusedControlId else null
+    private val focus = if (state.popup == null) state.host?.focusedNode else null
 
     fun absolute(box: Rect) = box.translate(area.x, area.y)
 
@@ -43,9 +43,23 @@ internal class Frame(
         }
     }
 
-    fun control(id: String, enabled: Boolean, selected: Boolean): ControlState {
+    fun control(
+        id: String, enabled: Boolean, selected: Boolean, role: Role, subject: String?, listId: String? = null,
+    ): ControlState {
         val over = enabled && scene.active(id)
-        return ControlState(enabled, over, over && state.host?.pressedId == id, selected, enabled && focus == id)
+        val focused = enabled && matchesFocus(id, role, subject, listId)
+        return ControlState(enabled, over, over && state.host?.pressedId == id, selected, focused)
+    }
+
+    // The serial is live, but its node still describes the last published frame. Match the
+    // identity being painted now, including the list owning a row. Labels and indices may move.
+    private fun matchesFocus(id: String, role: Role, subject: String?, listId: String?): Boolean {
+        val node = focus ?: return false
+        val old = node.info
+        if (old.id != id || old.role != role || old.parent != listId || old.subject != scene.scoped(subject)) return false
+        if (listId == null) return node.parent == 0L
+        val list = state.host?.semantics?.nodes?.firstOrNull { it.serial == node.parent } ?: return false
+        return list.parent == 0L && list.info.role == Role.LIST && list.info.subject == scene.scoped(null)
     }
 }
 

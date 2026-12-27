@@ -40,7 +40,7 @@ private fun Ui.actionButton(
         val owner = state
         val open = menu != null && owner.popup?.id == id
         if (open && enabled) owner.popup?.anchor = at
-        val control = control(id, enabled, selected || open)
+        val control = control(id, enabled, selected || open, Role.BUTTON, subject)
         val paint = animatedPaint(id, theme, style, control, background)
         val fill = paint.fill ?: background
         if (paint.fill != null || paint.border != null || paint.focus != null) {
@@ -88,7 +88,7 @@ fun Ui.switch(
         Extent(scene.measure(label, face) + reserve, maxOf(sizes.row, face.lineHeight), reserve + face.size * 3)
     }, draw = { _, at, background ->
         val owner = state
-        val control = control(id, enabled, checked)
+        val control = control(id, enabled, checked, Role.CHECK_BOX, subject)
         val colors = theme.palette
         val paint = animatedPaint(id, theme, ButtonStyle.QUIET, control.copy(selected = false), background)
         val fill = paint.fill ?: background
