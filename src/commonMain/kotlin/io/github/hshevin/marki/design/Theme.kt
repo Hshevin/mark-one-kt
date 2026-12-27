@@ -73,9 +73,11 @@ data class Scheme(
     val divider: Rgba, val outline: Rgba, val hover: Rgba, val pressed: Rgba, val selected: Rgba,
     val accent: Rgba, val onAccent: Rgba, val danger: Rgba, val onDanger: Rgba, val focus: Rgba,
 ) {
-    /** Bridge to the existing menu, scroll bars and low-level Scene API. */
-    fun colors() = Colors(surface, text, muted, disabled, divider, outline, hover, pressed,
+    private val legacy = Colors(surface, text, muted, disabled, divider, outline, hover, pressed,
         accent, onAccent, danger)
+
+    /** Stable bridge to the existing menu, scroll bars and low-level Scene API. */
+    fun colors() = legacy
 
     fun branded(color: Rgba, foreground: Rgba = readableInk(color)): Scheme {
         require(color.a == 255) { "Use an opaque accent" }
@@ -119,10 +121,15 @@ data class Theme(
 }
 
 /** One resolver per application or window. Window.appearance selects system, light or dark. */
-class DesignSystem(val theme: (dark: Boolean) -> Theme = { Theme(it) }) {
+class DesignSystem(val theme: (dark: Boolean) -> Theme = { if (it) night else day }) {
+    private companion object {
+        val day = Theme(false)
+        val night = Theme(true)
+    }
+
     fun options(
         id: String, title: String, width: Int = 840, height: Int = 600,
-        minWidth: Int = 320, minHeight: Int = 240,
+        minWidth: Int = minOf(320, width), minHeight: Int = minOf(240, height),
     ) = WindowOptions(id, title, width, height, minWidth, minHeight) { theme(it).palette.colors() }
 }
 

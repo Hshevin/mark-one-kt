@@ -37,6 +37,12 @@ class ThemeTest {
         val yellow = Rgba(255, 210, 33)
         val blue = DesignSystem()
         val gold = DesignSystem { Theme(it).branded(yellow).withDensity(Density.COMPACT) }
+        val small = blue.options("small", "Small", width = 280, height = 180)
+        assertEquals(280, small.minWidth)
+        assertEquals(180, small.minHeight)
+        assertSame(small.colors(true), blue.theme(true).palette.colors())
+        assertSame(blue.theme(false), blue.theme(false))
+        assertNotSame(small.colors(true), small.colors(false))
         assertNotEquals(yellow, blue.theme(false).palette.accent)
         assertEquals(yellow, gold.options("test", "Test").colors(true).strong)
         assertTrue(gold.theme(false).sizes.control < blue.theme(false).sizes.control)
