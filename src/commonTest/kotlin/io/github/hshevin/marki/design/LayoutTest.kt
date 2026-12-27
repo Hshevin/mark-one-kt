@@ -1,0 +1,161 @@
+package io.github.hshevin.marki.design
+
+import io.github.hshevin.marki.*
+import kotlin.test.*
+
+internal class MeasuredCanvas(val recording: TestCanvas = TestCanvas()) : Canvas by recording {
+    val calls = mutableListOf<Triple<String, Double, Boolean>>()
+    override fun labelWidth(words: String, size: Double, strong: Boolean): Double {
+        calls += Triple(words, size, strong)
+        return words.sumOf { if (it == 'i') 0.25 else if (it == 'W') 1.0 else 0.65 } * size
+    }
+}
+
+internal class Trace : LayoutObserver {
+    val items = mutableListOf<Placement>()
+    val labels = mutableListOf<LabelMetrics>()
+    override fun placed(item: Placement) { items += item }
+    override fun label(item: LabelMetrics) { labels += item }
+    operator fun get(id: String) = items.single { it.id == id }.bounds
+}
+
+class LayoutTest {
+    private val canvas = MeasuredCanvas()
+    private val colors = Scheme.light.colors()
+    private val hits = mutableListOf<Hit>()
+    private val scene = Scene(canvas, colors, 1.25, hits, null, null)
+    private val ui = UiState()
+    private val search = TextField("search", "Search")
+
+    private fun render(width: Double, height: Double = 400.0, body: Ui.() -> Unit) = Trace().also {
+        hits.clear()
+        ui.paint(scene, Rect(17.0, 21.0, width, height), Theme(false), it, body)
+        assertEquals(0, canvas.recording.depth)
+    }
+
+    private fun Ui.actions() = toolbar {
+        iconButton("back", Icon.BACK, "Back") {}
+        title("title", "WWW" + " very long".repeat(10))
+        spacer()
+        searchField(search)
+        button("refresh", "Refresh") {}
+    }
+
+    @Test fun responsiveToolbarUsesMatchingFontsAndNeverOverlaps() {
+        for (width in listOf(1080.0, 500.0, 340.0, 280.0, 220.0, 160.0)) {
+            val trace = render(width) { actions() }
+            val items = listOf("back", "title", "search", "refresh").map { trace[it] }
+            val bar = trace["toolbar"]
+            for ((i, box) in items.withIndex()) {
+                assertTrue(box.w > 0 && box.h > 0)
+                assertTrue(box.left >= bar.left && box.right <= bar.right + 0.001, "$box in $bar")
+                assertTrue(box.top >= bar.top && box.bottom <= bar.bottom + 0.001)
+                for (other in items.drop(i + 1)) assertNull(box.intersection(other), "$box and $other at $width")
+            }
+            assertTrue(trace["search"].w >= Theme(false).sizes.minField - 0.001)
+            assertEquals(trace["back"], hits.single { it.id == "back" }.at)
+            if (width == 220.0) assertTrue(trace["refresh"].top > trace["back"].bottom)
+        }
+        assertTrue(canvas.calls.any { it.first.startsWith("WWW") && it.second == 22.0 && it.third })
+        assertTrue(canvas.calls.any { it == Triple("Refresh", 13.0, true) })
+    }
+
+    @Test fun widthsDependOnNativeAdvancesAndNotCharacterCount() {
+        val trace = render(400.0) {
+            row("row") {
+                button("small", "iiiiii") {}
+                button("large", "WWWWWW") {}
+            }
+        }
+        assertTrue(trace["large"].w > trace["small"].w)
+    }
+
+    @Test fun surplusRedistributesAfterAMaximumAndHonorsCrossAxis() {
+        val trace = render(500.0) {
+            row("row", gap = Space.NONE, align = Align.END, size = Size(height = 80.0)) {
+                custom("a", Size(maxWidth = 80.0, height = 20.0, weight = 1.0)) {}
+                custom("b", Size(height = 30.0, weight = 1.0)) {}
+                custom("c", Size(height = 40.0, weight = 3.0)) {}
+            }
+        }
+        assertEquals(80.0, trace["a"].w, 0.01)
+        assertEquals(105.0, trace["b"].w, 0.01)
+        assertEquals(315.0, trace["c"].w, 0.01)
+        assertEquals(trace["row"].bottom, trace["a"].bottom)
+        assertEquals(trace["b"].bottom, trace["c"].bottom)
+        assertFailsWith<IllegalArgumentException> { Size(width = 40.0, minWidth = 80.0) }
+        assertFailsWith<IllegalArgumentException> { Size(weight = Double.NaN) }
+    }
+
+    @Test fun bodyWrapsBeforeComputingThePositionOfTheNextRow() {
+        val words = "接入界面工具栏中文标题 " + "a short line ".repeat(4)
+        val trace = render(150.0) {
+            text("help", words)
+            button("ok", "OK") {}
+        }
+        val labels = trace.labels.filter { it.id == "help" }
+        assertTrue(labels.size > 1)
+        assertTrue(labels.all { it.advance!! <= it.bounds.w })
+        assertEquals(labels.size * Theme(false).type.body.lineHeight, trace["help"].h)
+        assertEquals(trace["help"].bottom, trace["ok"].top)
+    }
+
+    @Test fun localThemeDoesNotReplaceALegacyScenesPaletteOrChangeItsOrigin() {
+        class Legacy : Scene(canvas, colors, 2.0, hits, null, null) {
+            fun legacy() { button("legacy", "Existing", Rect(0.0, 0.0, 70.0, 25.0)) {} }
+        }
+        val old = Legacy()
+        val trace = Trace()
+        old.legacy()
+        old.inside(Rect(20.0, 60.0, 500.0, 300.0)) {
+            ui.paint(old, Rect(5.0, 8.0, 400.0, 275.0), Theme(false), trace) {
+                themed(Theme(true).withDensity(Density.COMPACT)) {
+                    panel("dark") { button("inside", "Save", ButtonStyle.PRIMARY) {} }
+                }
+                button("outside", "Cancel") {}
+            }
+        }
+        assertSame(colors, old.colors)
+        assertSame(colors, scene.colors)
+        assertEquals(Pt.ZERO, canvas.recording.origin)
+        assertEquals("legacy", hits.first().id)
+        assertEquals(trace["inside"].translate(20.0, 60.0), hits.single { it.id == "inside" }.at)
+        assertTrue(trace["inside"].h < trace["outside"].h)
+        assertEquals(Scheme.dark.onAccent, trace.labels.single { it.id == "inside" }.foreground)
+        assertEquals(Scheme.light.text, trace.labels.single { it.id == "outside" }.foreground)
+    }
+
+    @Test fun masterDetailStacksAndScrollsAndCustomDrawingStaysLocal() {
+        var tapped = false
+        fun draw(width: Double) = render(width, 150.0) {
+            masterDetail("workspace", master = {
+                text("first", "Navigation")
+            }) {
+                custom("graph", Size(height = 300.0)) { box ->
+                    assertEquals(Pt.ZERO, box.topLeft)
+                    hit("node", Rect(4.0, 180.0, 50.0, 30.0)) { tapped = true }
+                }
+            }
+        }
+        val wide = draw(860.0)
+        assertTrue(wide["first"].right < wide["graph"].left)
+        val narrow = draw(360.0)
+        assertTrue(narrow["first"].bottom < narrow["graph"].top)
+        assertTrue(hits.none { it.id == "node" })
+        assertTrue(ui.key(Key("pageDown")))
+        draw(360.0)
+        hits.single { it.id == "node" }.run()
+        assertTrue(tapped)
+        ui.wheel(Pt(40.0, 70.0), 0.0, -500.0, false)
+        assertEquals(0.0, ui.scroll.offset)
+    }
+
+    @Test fun sameFrameMustNotSilentlyPublishAmbiguousIdentities() {
+        assertFailsWith<IllegalArgumentException> {
+            render(350.0) {
+                title("name", "Title")
+                row("tools") { button("name", "Open") {} }
+            }
+        }
+    }
+}
