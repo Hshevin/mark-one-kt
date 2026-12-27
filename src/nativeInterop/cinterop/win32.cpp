@@ -61,6 +61,7 @@ struct Saved {
 struct Kit {
     KitEvents events;
     HWND window, editor;
+    bool editorHidden;
     void *accessOwner, *access;
     KitAccessAction accessAction;
     ATOM kind;
@@ -433,6 +434,7 @@ char *marki_win_end_edit(void *handle) {
 int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password) {
     Kit *k = (Kit *)window;
+    k->editorHidden = false;
     k->editor = (HWND)marki_win_edit(k->window, k->events.owner, k->events.change, token, label, value,
                                    multiline, select_all, read_only, password);
     return k->editor != nullptr;
@@ -441,7 +443,12 @@ void marki_place(void *window, double x, double y, double w, double h, int backg
     Kit *k = (Kit *)window;
     if (!k->editor) return;
     marki_win_place(k->editor, x, y, w, h, k->scale, background, foreground);
-    if (!(GetWindowLongW(k->editor, GWL_STYLE) & WS_VISIBLE)) marki_win_show(k->editor, 1);
+    if (!k->editorHidden && !(GetWindowLongW(k->editor, GWL_STYLE) & WS_VISIBLE)) marki_win_show(k->editor, 1);
+}
+void marki_show_editor(void *window, int visible) {
+    Kit *k = (Kit *)window;
+    k->editorHidden = !visible;
+    if (k->editor) marki_win_show(k->editor, visible);
 }
 char *marki_end_edit(void *window) {
     Kit *k = (Kit *)window;

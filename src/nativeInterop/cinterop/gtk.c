@@ -347,6 +347,10 @@ void marki_gtk_show_editor(void *view, int visible) {
     else gtk_widget_grab_focus(w->canvas);
 }
 
+void marki_show_editor(void *window, int visible) {
+    marki_gtk_show_editor(window, visible);
+}
+
 char *marki_end_edit(void *window) {
     Kit *w = window;
     if (!w->editor || w->ending) return NULL;

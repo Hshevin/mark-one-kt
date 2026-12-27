@@ -91,6 +91,7 @@ private class SystemWindow : SystemSurface(), WindowPeer {
     override val layoutCanvas: Canvas by lazy { SystemLayout(window = handle) }
     fun destroy() { if (::handle.isInitialized) marki_destroy(handle) }
 
+    override fun showEditor(visible: Boolean) = marki_show_editor(handle, visible.flag())
     override fun redraw() = marki_invalidate(handle)
     override fun paste() = marki_paste(handle).takeString()
     override fun chooseFile(title: String) = marki_choose(handle, title, 0).takeString()

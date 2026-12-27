@@ -86,6 +86,7 @@ int marki_composing(void *window);
 int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password);
 void marki_place(void *window, double x, double y, double w, double h, int background, int foreground);
+void marki_show_editor(void *window, int visible);
 char *marki_end_edit(void *window);
 int marki_copy(void *window, const char *value);
 char *marki_paste(void *window);
