@@ -2,6 +2,8 @@
 
 普通 `runWindow` 保持原有行为。使用 `Window.workspace` 或嵌入式 `Workspace` 后，**默认固定布局**，用户可以选择标签、编辑内容，分栏随窗口尺寸响应。只有显式传入 `docking = DockOptions()` 才允许用户改变结构。画布吸附独立使用。
 
+工作区面板在构造时声明一次。文档随打开和关闭动态增删时，可在固定区域中使用[只读文档标签条](../README.md#动态文档标签)。宿主自行管理文档、原生标签和拆窗，工作区结构保持固定。
+
 ## 先试 MarkI Studio
 
 在仓库根目录用 JDK 21 构建。系统依赖和交叉链接要求见[运行示例](../README.md#运行示例)。[Studio.kt](../sample/src/commonMain/kotlin/sample/workspace/Studio.kt) 声明工作区、工具条和属性，[Artwork.kt](../sample/src/commonMain/kotlin/sample/workspace/Artwork.kt) 只处理图层与对齐。原有 Notes 程序仍用原来的命令运行。

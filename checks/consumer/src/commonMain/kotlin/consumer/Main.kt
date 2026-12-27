@@ -4,6 +4,7 @@ import io.github.hshevin.marki.*
 
 /** A separate application. Exercise the public dependency, native linkage and real event loop. */
 fun main() {
+    checkTabStrip()
     val paper = Rgba(255, 255, 255)
     val ink = Rgba(32, 32, 32)
     val colors = Colors(paper, ink, ink, ink, ink, ink, ink, ink, ink, paper, ink)
@@ -43,4 +44,18 @@ fun main() {
     }
     check(drawn && measured && closed == 1)
     println("MarkI consumer opened, measured, painted and closed once")
+}
+
+/** An embedded host can measure and hit-test a dynamic strip before opening a native window. */
+private fun checkTabStrip() {
+    val tabs = listOf(TabItem("left", "Draft", closable = false), TabItem("right", "Draft"))
+    val area = Rect(12.0, 6.0, 360.0, 32.0)
+    val style = TabStripStyle(gap = 3.0)
+    val normal = TabStrip(area, tabs, "right", style)
+    val selected: TabSlot = normal.visible.single { it.selected }
+    check(normal.hit(selected.label.center) == TabHit.Body("right"))
+    check(normal.hit(checkNotNull(selected.close).center) == TabHit.Close("right"))
+    val narrow = TabStrip(area, tabs, "right", style, forceCompact = true)
+    check(narrow.compact && narrow.visible.single().item.id == "right")
+    check(narrow.hit(checkNotNull(narrow.overflow).center) == TabHit.Overflow)
 }

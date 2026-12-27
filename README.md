@@ -150,6 +150,31 @@ override fun paint(scene: Scene, bounds: Rect) {
 
 `preferred` 是第一栏的期望宽度或高度。窗口太小时，两栏按各自最小尺寸的比例分配，恢复空间后再采用期望尺寸。需要保存比例时，在传入及回调处分别乘除可用长度。按 Esc 或丢失捕获会恢复拖动开始前的期望值。每个方向各用一个 `ScrollState`，通过 `scroll(dx)` 或 `scroll(dy)` 传递相应的滚轮位移。
 
+## 动态文档标签
+
+用 [TabStrip](src/commonMain/kotlin/io/github/hshevin/marki/TabStrip.kt) 计算一帧的只读几何。传入标签条可用的 `Rect`、按宿主顺序排列的 `List<TabItem>` 和当前文档 ID。每次增删、改名、换序、切换或调整尺寸后重新计算。ID 须非空白且唯一，标题可以相同。无需创建 `Workspace` 或启用停靠。
+
+```kotlin
+val style = TabStripStyle(minPitch = 80.0, maxPitch = 180.0, compactMaxPitch = 260.0, gap = 3.0)
+val strip = TabStrip(bar, tabs, selectedId, style, forceCompact = narrow)
+for (slot in strip.visible) {
+    val tab = slot.item
+    scene.label(tab.title, slot.label, strong = slot.selected)
+    scene.item("tab/${tab.id}", slot.bounds, tab.title, selected = slot.selected) { select(tab.id) }
+    slot.close?.let { box ->
+        scene.button("close/${tab.id}", "×", box, name = "关闭${tab.title}") { close(tab.id) }
+    }
+}
+strip.overflow?.let { box ->
+    scene.button("tabs/list", "▾", box, name = "切换文档") { showList(box) }
+}
+```
+
+- 示例中的 `select`、`close` 和 `showList` 由宿主提供。列表从全部标签生成，可复用 `MenuState` 或系统菜单。用 `TabItem.closable` 控制该帧是否为关闭按钮留位。操作前按稳定 ID 复核文档。
+- 标签等宽。`pitch` 是相邻起点的距离，包含末尾的 `gap`，`slot.bounds` 排除间隔。普通模式按可用宽度平分，步长上限为 `maxPitch`。多项平分后不足 `minPitch` 或传入 `forceCompact = true` 时进入紧凑模式。
+- 多项紧凑模式会从传入区域内预留 `overflowWidth` 给列表按钮。当前项最多占 `compactMaxPitch`，剩余空间不足 `minPitch` 或当前 ID 已失效时只留列表。单项不生成列表，仍按 `closable` 提供关闭按钮。空列表没有热区。
+- 宿主自管输入时，用同一逻辑坐标系调用 `strip.hit(at)`。只有 `TabHit.Body(id)` 可作为原生拖动起点。`TabHit.Close(id)` 优先于主体，`TabHit.Overflow` 打开列表，间隔和空白返回 `null`。宿主接管已按下的手势时调用 `surface.cancelPointer()` 或 `controls.cancel()`。标签条不持有指针、文档或窗口，也不会重排、拆分或关闭任何内容。
+
 ## 菜单、列表与滚动
 
 - 每次弹出新建一个 [MenuState](src/commonMain/kotlin/io/github/hshevin/marki/Menu.kt)，给菜单项稳定的 `id` 和 `label`。应用先结束编辑和指针操作，最后绘制菜单。菜单打开时把按键、滚轮优先转交给它。选择后先收起再执行，方向键和 Tab 跳过禁用项。自绘弹层用 `scene.modal()` 清掉底层命中、描述和字段顺序，用 `scene.shield` 拦截背景点击。
