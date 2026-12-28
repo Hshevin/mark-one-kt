@@ -67,7 +67,9 @@ class ViewportInteractionTest {
                 }
             }
         }
-        assertEquals(8, paint().size)
+        // The fifth row contributes potential text overhang, but it is not a Tab stop.
+        assertEquals((0..4).flatMap { listOf("Field $it", "Open $it") }, paint())
+        assertEquals((0..3).map { "field.$it" }, nodes.filter { it.info.role == Role.FIELD }.map { it.info.id })
         val old = node("field.0").serial
         key("tab")
         assertSame(fields.first(), host.editing)
