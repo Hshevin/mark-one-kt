@@ -35,6 +35,7 @@ class UiState(
     init { require(regionId.isNotBlank()) }
 
     val scroll = ScrollState()
+    private val observation = host?.let(::UiObservation)
     internal val transitions = if (host != null && animate) Transitions(host::after, host::redraw) else null
     private val lists = mutableMapOf<String, ListBinding>()
     internal val data = mutableMapOf<String, DataBinding<*>>()
@@ -49,6 +50,14 @@ class UiState(
     /** All callbacks are rebuilt from the current application state, including input-only passes. */
     fun paint(
         scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver? = null, body: Ui.() -> Unit,
+    ) {
+        if (host?.closed == true) return
+        if (observation != null) observation.observe { render(scene, bounds, theme, observer, body) }
+        else previewReads { render(scene, bounds, theme, observer, body) }
+    }
+
+    private fun render(
+        scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver?, body: Ui.() -> Unit,
     ) {
         region = bounds
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
@@ -194,6 +203,7 @@ class UiState(
 
     /** Release captured row providers and menu callbacks when replacing this region. */
     fun clear() {
+        observation?.clear()
         dismiss()
         transitions?.clear()
         lists.clear()

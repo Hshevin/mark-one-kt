@@ -18,6 +18,10 @@ import kotlin.time.TimeSource
 
 /** The GLib default context needs no display or GTK window. */
 class MainLoopTest {
+    @Test fun observedWritesShareOneRequestAndStopAtClose() {
+        io.github.hshevin.marki.design.ObservationTest().coalesces(::pumpUntil)
+    }
+
     @Test fun pickerYieldsToTheSystemAndDropsStaleRequests() {
         WindowTest().pickerCallbacks(::pumpUntil)
     }
