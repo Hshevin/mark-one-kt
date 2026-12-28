@@ -5,6 +5,8 @@
 static cairo_user_data_key_t pixel_owner;
 
 KitImage *marki_image_new(int width, int height, int row_bytes, int opaque) {
+    if (width < 1 || width > 32767 || height < 1 || height > 32767 || row_bytes % 4 != 0 ||
+        row_bytes < width * 4 || row_bytes > 536870912 / height) return NULL;
     guchar *pixels = g_try_malloc0_n(height, row_bytes);
     if (!pixels) return NULL;
     cairo_surface_t *surface = cairo_image_surface_create_for_data(pixels,
@@ -47,6 +49,8 @@ static void image_size(GdkPixbufLoader *loader, int w, int h, gpointer data) {
 }
 
 KitImage *marki_image_decode(const char *path, const void *bytes, int count, int max_side, int max_pixels) {
+    if (max_side < 1 || max_side > 32767 || max_pixels < 1 || max_pixels > 134217728 ||
+        (!path && (!bytes || count < 1))) return NULL;
     FILE *stream = path ? g_fopen(path, "rb") : NULL;
     if (path && !stream) return NULL;
     // Minimal/headless installs may lack the shared MIME database. Select the built-in
@@ -81,12 +85,24 @@ KitImage *marki_image_decode(const char *path, const void *bytes, int count, int
         if (w > 0 && h > 0 && w <= max_side && h <= max_side && w <= max_pixels / h)
             image = marki_image_new(w, h, w * 4, 0);
         if (image) {
-            cairo_t *cr = cairo_create(image->surface);
-            gdk_cairo_set_source_pixbuf(cr, buf, 0, 0);
-            cairo_paint(cr);
-            if (!marki_bitmap_end(cr, image, 1)) {
+            // Avoid a third full-size surface for the Cairo conversion. Pixbuf is straight RGB(A).
+            const int n = gdk_pixbuf_get_n_channels(buf);
+            const int pitch = gdk_pixbuf_get_rowstride(buf);
+            const guchar *pixels = gdk_pixbuf_read_pixels(buf);
+            if (!pixels || (n != 3 && n != 4) || pitch < w * n || gdk_pixbuf_get_bits_per_sample(buf) != 8) {
                 marki_image_release(image);
                 image = NULL;
+            } else {
+                for (int y = 0; y < h; ++y) {
+                    const guchar *src = pixels + (size_t)y * pitch;
+                    int *dst = image->pixels + y * image->stride;
+                    for (int x = 0; x < w; ++x, src += n) {
+                        unsigned a = n == 4 ? src[3] : 255;
+                        dst[x] = (int)((a << 24) | (((src[0] * a + 127) / 255) << 16) |
+                            (((src[1] * a + 127) / 255) << 8) | ((src[2] * a + 127) / 255));
+                    }
+                }
+                marki_image_commit(image);
             }
         }
     }

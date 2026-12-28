@@ -40,27 +40,28 @@ private class MacPixels(
     }
 }
 
-internal actual fun newPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): ImagePixels {
-    val space = checkNotNull(CGColorSpaceCreateWithName(kCGColorSpaceSRGB))
+internal actual fun newPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): ImagePixels =
+    checkNotNull(tryPixels(width, height, rowBytes, opaque)) { "Cannot allocate a bitmap" }
+
+private fun tryPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): MacPixels? {
+    val space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB) ?: return null
     val ctx = try {
-        checkNotNull(CGBitmapContextCreate(null, width.toULong(), height.toULong(), 8u, rowBytes.toULong(), space,
-            kCGBitmapByteOrder32Little or CGImageAlphaInfo.kCGImageAlphaPremultipliedFirst.value)) {
-            "Cannot allocate a bitmap"
-        }
+        CGBitmapContextCreate(null, width.toULong(), height.toULong(), 8u, rowBytes.toULong(), space,
+            kCGBitmapByteOrder32Little or CGImageAlphaInfo.kCGImageAlphaPremultipliedFirst.value) ?: return null
     } finally { CGColorSpaceRelease(space) }
     CGContextClearRect(ctx, CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()))
     return MacPixels(ctx, opaque)
 }
 
-internal actual fun decodePixels(path: String?, bytes: ByteArray?): ImagePixels? = autoreleasepool {
-    val source = if (bytes == null) marki_mac_decode(path, null, 0, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS)
-    else bytes.usePinned { marki_mac_decode(null, it.addressOf(0), bytes.size, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS) }
+internal actual fun decodePixels(path: String?, bytes: ByteArray?, maxPixels: Int): ImagePixels? = autoreleasepool {
+    val source = if (bytes == null) marki_mac_decode(path, null, 0, MAX_IMAGE_SIDE, maxPixels)
+    else bytes.usePinned { marki_mac_decode(null, it.addressOf(0), bytes.size, MAX_IMAGE_SIDE, maxPixels) }
     if (source == null) return@autoreleasepool null
     try {
         val width = CGImageGetWidth(source).toInt()
         val height = CGImageGetHeight(source).toInt()
-        if (!validImageSize(width, height)) return@autoreleasepool null
-        val result = newPixels(width, height, width * 4, false) as MacPixels
+        if (!validImageSize(width, height, maxPixels)) return@autoreleasepool null
+        val result = tryPixels(width, height, width * 4, false) ?: return@autoreleasepool null
         // Quartz's default bottom-left coordinates put the first decoded row at the buffer start.
         CGContextDrawImage(result.context, CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()), source)
         result

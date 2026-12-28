@@ -51,10 +51,20 @@ enum class RasterFormat { BGRX, BGRA_PREMULTIPLIED }
 fun RasterImage.Companion.fromNative(
     width: Int, height: Int, format: RasterFormat, rowBytes: Int = width * 4,
     fill: (base: CPointer<UByteVar>, rowBytes: Int) -> Unit,
+): RasterImage = fromNative(width, height, format, rowBytes, MAX_IMAGE_PIXELS, fill)
+
+/**
+ * Opt into a per-image import budget. Padding counts toward the [maxPixels] × 4 byte limit.
+ * [fill] runs only after successful allocation and the buffer is released if [fill] throws.
+ */
+@ExperimentalForeignApi
+fun RasterImage.Companion.fromNative(
+    width: Int, height: Int, format: RasterFormat, rowBytes: Int = width * 4, maxPixels: Int,
+    fill: (base: CPointer<UByteVar>, rowBytes: Int) -> Unit,
 ): RasterImage {
-    checkSize(width, height)
+    checkSize(width, height, maxPixels)
     require(rowBytes % 4 == 0 && rowBytes >= width * 4L &&
-        rowBytes.toLong() * height <= MAX_IMAGE_PIXELS * 4L) { "Invalid or oversized native row stride" }
+        rowBytes.toLong() * height <= maxPixels * 4L) { "Invalid or oversized native row stride" }
     return allocate(width, height, rowBytes, format == RasterFormat.BGRX) { pixels ->
         val buffer = pixels as NativePixels
         check(buffer.stride.toLong() * 4 == rowBytes.toLong()) { "Unexpected native row stride" }
