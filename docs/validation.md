@@ -38,6 +38,12 @@ py -3 -B $V run "$D\new\mingwX64" --baseline "$D\base\mingwX64" --kind physical 
 - `build` 自动识别 `RasterImage.fromNative` 和 `OffscreenBuffer`。集成时可加 `--tiles` 强制要求图像入口和可更新缓冲区。旧版只编译窗口与合成输入对照。缺少可更新缓冲区的中间版不记录条带和整面重绘时间。
 - 可以复制整个目标目录到对应桌面运行。保留可执行权限，另带上 `tools/validation`。运行前校验可执行文件和 API 清单的 SHA-256。链接环境记录在 `link`，运行环境单独记录在 `runtime`。交叉链接本身不提供运行证据。
 
+## 同时验收绘图和数据控件
+
+跨版本对照保留旧版消费端。新版本另行构建[绘图示例](drawing.md#运行示例)、[图块示例](tiles.md)、[表格与树](design/data.md)及[模态输入用例](../CONTRIBUTING.md#独立窗口的模态字段)。运行 `./marki check`，用 `./marki inspect Table --row 100000 --width 340 --height 440 --theme dark --scale 1.25 --json` 核对 `data.layoutCells` 和 `data.labels`。未编辑时，两个值应等于可见单元格数。行读取数可包含读屏所需的邻行。核心测试 `DataViewportTest` 会在 100 万行、1 万列的模型上检查布局、测量和绘制次数。
+
+跨版本基线若还没有图像接口，首次测到的图块数据会列入 `new_baselines`。要比较图块变化，应再用 `compare` 比较同一环境中两个已有图像接口的版本。单独保留这些结果，避免把缺少对应指标的旧版当作零耗时。
+
 ## 汇总与重放
 
 将三个系统生成的整个 `pair` 目录分别收集到 `tmp/accept/mac`、`tmp/accept/linux` 和 `tmp/accept/windows`。以下示例在仓库根目录运行。

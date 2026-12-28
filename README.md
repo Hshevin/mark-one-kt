@@ -10,6 +10,7 @@ MarkI 是一个 Kotlin/Native 桌面 UI 框架。用同一份 Kotlin 代码描�
 - [等高线图块](docs/tiles.md) 演示按视口生成图像、后台交付、缩放预览与过期结果回收。它仅使用通用绘图接口。
 - [可选 PDFium 模块](pdfium/README.md)可独立打开 PDF，或借用宿主已有的页面绘制图块。应用按需引入，Core 和普通窗口不加载 PDFium。
 - [独立接入检查](checks/consumer) 是另一个 Gradle 构建。只通过公开 API 打开窗口、测量文字、绘制分栏并定时关窗。
+- [三端验证与性能回归](docs/validation.md) 可对照指定提交，检查公开接口、旧应用、窗口交互、首帧、滚动、图块复用和内存。实机、虚拟机和 Wine 分开记录。
 - [协作与升级](CONTRIBUTING.md) 说明如何固定依赖、联调和回退。项目保留[原始许可](LICENSE)及[上游声明](LICENSE-XNotes)，当前为私有开发版本。
 
 ## 在另一个应用里使用
