@@ -557,6 +557,9 @@ static void text_line(PangoLayout *line, const char *words, double size, int str
     pango_layout_set_text(line, words, -1);
     pango_layout_set_single_paragraph_mode(line, TRUE);
 }
+
+#include "gtkTextMeasurement.h"
+
 double marki_measure(void *window, void *cr, const char *words, double size, int strong, int fixed) {
     Kit *w = window;
     PangoLayout *line = cr ? pango_cairo_create_layout(cr) : gtk_widget_create_pango_layout(w->canvas, NULL);

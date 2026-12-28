@@ -13,7 +13,8 @@ private fun CPointer<ByteVar>?.takeString(): String? {
 
 private open class SystemLayout(
     private val window: COpaquePointer? = null, private val drawing: COpaquePointer? = null,
-) : Canvas by LayoutCanvas {
+) : Canvas by LayoutCanvas, TextMeasurementCanvas {
+    override val textMeasurementKey get() = marki_text_epoch(window, drawing).takeIf { it != 0uL }
     override fun labelWidth(words: String, size: Double, strong: Boolean) =
         marki_measure(window, drawing, words, size, strong.flag(), 0).takeIf { it >= 0.0 }
     override fun fixedWidth(words: String, size: Double) =
