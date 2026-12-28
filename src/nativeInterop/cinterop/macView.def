@@ -31,6 +31,14 @@ static void marki_mac_pop_context(void) {
     [NSGraphicsContext restoreGraphicsState];
 }
 
+// A single drawRect: may cover several disjoint writable rectangles.
+static int marki_mac_rectangular(NSView *view, NSRect dirty) {
+    const NSRect *parts = NULL;
+    NSInteger count = 0;
+    [view getRectsBeingDrawn:&parts count:&count];
+    return count == 1 && parts && NSContainsRect(parts[0], dirty);
+}
+
 // One in-place pass on producer completion. Quartz can then sample any number of
 // subimages without caching an alpha-converted copy for each distinct source rectangle.
 static void marki_mac_opaque(CGContextRef context) {

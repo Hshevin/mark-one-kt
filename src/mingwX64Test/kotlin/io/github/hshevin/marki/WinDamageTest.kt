@@ -49,7 +49,8 @@ class WinDamageTest {
             client = client.translate(20.0, 12.0)
             retained(old)
             assertFalse(assertNotNull(surface.lastPaint).partial)
-            assertNotNull(request())
+            assertEquals(assertNotNull(old.intersection(client)), canvas.clips.last())
+            assertNull(request(), "the old client clip cannot cover the new position")
             retained(null)
             assertFalse(assertNotNull(surface.lastPaint).partial)
             view.requestArea = null

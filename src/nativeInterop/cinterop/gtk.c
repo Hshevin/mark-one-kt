@@ -297,7 +297,10 @@ int marki_paint_area(void *canvas, double *xywh) {
     xywh[1] = t;
     xywh[2] = r - l;
     xywh[3] = b - t;
-    return 1;
+    cairo_rectangle_list_t *parts = cairo_copy_clip_rectangle_list(canvas);
+    const int rectangular = parts && parts->status == CAIRO_STATUS_SUCCESS && parts->num_rectangles == 1;
+    if (parts) cairo_rectangle_list_destroy(parts);
+    return rectangular ? 1 : 2;
 }
 
 void marki_close(void *window) {

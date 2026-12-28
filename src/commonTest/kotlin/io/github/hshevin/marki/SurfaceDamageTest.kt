@@ -67,6 +67,94 @@ class SurfaceDamageTest {
             "$this does not cover $box")
     }
 
+    @Test fun nativeExposureConstrainsWritesEvenWhenTheHostDidNotReceiveALocalRequest() {
+        body = { fill(left, red) }
+        OffscreenBuffer(320, 160).use { buffer ->
+            fun marker() = buffer.snapshot().use { it.pixel(right.centerX.toInt(), right.centerY.toInt()) }
+            for (forceFull in listOf(false, true)) {
+                buffer.paint { output ->
+                    paint(null, output)
+                    output.fill(right, blue)
+                }
+                assertEquals(blue, marker())
+                if (forceFull) {
+                    window.invalidate()
+                    assertNull(issued())
+                }
+                buffer.paint { output -> paint(left.outset(1.0), output) }
+                assertEquals(blue, marker(), "the host only exposed the left edge")
+                if (forceFull) {
+                    assertFalse(assertNotNull(surface.lastPaint).complete)
+                    assertNull(issued())
+                    buffer.paint { paint(null, it) }
+                    assertEquals(white, marker())
+                } else assertTrue(requests.isEmpty())
+            }
+        }
+    }
+
+    @Test fun exposureWithoutAPendingRequestStillChecksThemeAndFontVersion() {
+        var fonts = Any()
+        val canvas = object : Canvas by TestCanvas(), TextMeasurementCanvas {
+            override val textMeasurementKey get() = fonts
+        }
+        body = { fill(left, red); label("Caption", right) }
+        paint(null, canvas)
+        assertFalse(paint(left, canvas, dark = true).complete)
+        assertNull(issued())
+        paint(null, canvas, dark = true)
+        surface.invalidate(left)
+        val update = assertNotNull(issued())
+        fonts = Any()
+        assertFalse(paint(update, canvas, dark = true).complete)
+        assertNull(issued(), "a queued crop cannot display a new glyph outside that crop")
+        assertTrue(paint(null, canvas, dark = true).complete)
+    }
+
+    @Test fun disjointClipAndUnsentChangeCannotConsumeTheMiddleOfTheBoundingBox() {
+        val middle = Rect(92.0, 15.0, 20.0, 22.0)
+        val outside = Rect(252.0, 8.0, 68.0, 142.0)
+        var color = red
+        body = { fill(left, red); fill(middle, color); fill(outside, red) }
+        val clip = VectorPath {
+            for (r in listOf(Rect(0.0, 0.0, 80.0, 160.0), Rect(208.0, 0.0, 112.0, 160.0))) {
+                moveTo(r.topLeft)
+                lineTo(Pt(r.right, r.y))
+                lineTo(Pt(r.right, r.bottom))
+                lineTo(Pt(r.x, r.bottom))
+                close()
+            }
+        }
+        OffscreenBuffer(320, 160).use { buffer ->
+            for (queued in listOf(false, true)) {
+                color = red
+                buffer.paint { paint(null, it) }
+                surface.invalidate(left)
+                assertNotNull(issued())
+                color = blue
+                if (queued) surface.invalidate(middle)
+                buffer.paint { output ->
+                    output.clipped(clip) {
+                        surface.exposing(bounds, rectangular = queued) { window.paint(output, bounds, 1.0, false) }
+                    }
+                }
+                assertEquals(red, buffer.snapshot().use { it.pixel(100, 24) })
+                assertFalse(assertNotNull(surface.lastPaint).complete)
+                assertNull(issued())
+                buffer.paint { paint(null, it) }
+                assertEquals(blue, buffer.snapshot().use { it.pixel(100, 24) })
+                assertTrue(assertNotNull(surface.lastPaint).complete)
+            }
+        }
+    }
+
+    @Test fun integerPixelCoverageSurvivesTheRoundTripThroughLogicalCoordinates() {
+        body = { fill(left, red) }
+        paint(scale = 1.25)
+        val area = Rect(4 / 1.25, 0.0, 37 / 1.25, 20 / 1.25)
+        assertEquals(740L, paint(area, scale = 1.25).pixels)
+    }
+
     @Test fun oldAndNewInkAreRepaintedOnceAndMatchACompleteNativeRaster() {
         for (scale in listOf(1.0, 1.25, 2.0)) {
             val width = (bounds.w * scale).toInt()

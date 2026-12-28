@@ -302,10 +302,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Replace the hit list while retaining any current gesture. Never retains the drawing callback. */
     fun frame(density: Double, draw: (MutableList<Hit>, String?, String?) -> Unit) {
         if (closed) return
+        paintState.begin(observedRedraw)
         observedRedraw = false
         action?.sent = false
         this.density = density
-        paintState.begin()
         var success = false
         try {
             layout(draw)
@@ -327,7 +327,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun frame(density: Double, repaint: Rect?, draw: (MutableList<Hit>, String?, String?) -> Unit) =
         exposing(repaint) { frame(density, draw) }
 
-    internal fun exposing(area: Rect?, draw: () -> Unit) = paintState.exposing(area, draw)
+    internal fun exposing(area: Rect?, draw: () -> Unit) = paintState.exposing(area, true, draw)
+
+    internal fun exposing(area: Rect?, rectangular: Boolean, draw: () -> Unit) =
+        paintState.exposing(area, rectangular, draw)
 
     internal fun layout(draw: (MutableList<Hit>, String?, String?) -> Unit) {
         dirty = false

@@ -22,15 +22,18 @@ static void free_text_environment(gpointer data) {
 }
 
 unsigned long long marki_text_epoch(void *window, void *drawing) {
-    static GPrivate environment = G_PRIVATE_INIT(free_text_environment);
-    TextEnvironment *last = g_private_get(&environment);
+    // Pre-layout visits must not advance the draw-time raster version and vice versa.
+    static GPrivate cairo_environment = G_PRIVATE_INIT(free_text_environment);
+    static GPrivate pango_environment = G_PRIVATE_INIT(free_text_environment);
+    GPrivate *environment = drawing ? &cairo_environment : &pango_environment;
+    TextEnvironment *last = g_private_get(environment);
     if (!last) {
         last = g_new0(TextEnvironment, 1);
         g_weak_ref_init(&last->source, NULL);
         last->options = cairo_font_options_create();
         last->next = cairo_font_options_create();
         last->overrides = cairo_font_options_create();
-        g_private_set(&environment, last);
+        g_private_set(environment, last);
     }
     GObject *source;
     guint serial;
@@ -75,5 +78,5 @@ unsigned long long marki_text_epoch(void *window, void *drawing) {
         last->epoch++;
     }
     if (previous) g_object_unref(previous);
-    return last->epoch;
+    return last->epoch * 2 + (drawing != NULL);
 }

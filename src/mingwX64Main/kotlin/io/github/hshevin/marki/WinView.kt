@@ -139,11 +139,11 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
      * a full region draw. The host must invalidate both client locations on a move. */
     fun paint(canvas: Canvas, area: Rect, scale: Double, overlay: Rect?, repaint: Rect?, draw: () -> Unit) {
         val same = area == region && density == scale && overlay == null && cover == null
-        val local = if (same && repaint != null) {
-            val visible = repaint.intersection(area) ?: return
-            visible.translate(-area.x, -area.y)
-        } else null
-        paint(canvas, area, scale, overlay) { surface.exposing(local, draw) }
+        if (same && repaint != null && repaint.intersection(area) == null) return
+        val local = repaint?.translate(-area.x, -area.y)
+        if (!same && local != null) surface.expandDamage()
+        val covers = local == null || local.left <= 0 && local.top <= 0 && local.right >= area.w && local.bottom >= area.h
+        paint(canvas, area, scale, overlay) { surface.exposing(local, same || covers, draw) }
     }
 
     /** The parent forwards WM_GETOBJECT only to its currently visible view. */

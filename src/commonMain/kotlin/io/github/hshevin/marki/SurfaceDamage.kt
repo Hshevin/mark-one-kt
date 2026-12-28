@@ -4,20 +4,28 @@ package io.github.hshevin.marki
 
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.abs
+import kotlin.math.round
 import kotlin.native.ref.WeakReference
 
 /** Per-surface diagnostics. Commands count Scene primitives that actually reached the canvas. */
 internal data class SurfacePaint(
     val bounds: Rect, val area: Rect, val pixels: Long,
     val submitted: Int, val skipped: Int, val layoutPasses: Int, val layoutMeasurements: Int,
-    val requests: Int,
+    val requests: Int, val complete: Boolean,
 ) {
-    val partial get() = area != bounds
+    val partial get() = complete && area != bounds
 }
 
 private fun Rect.valid() = w > 0 && h > 0 && x.isFinite() && y.isFinite() && right.isFinite() && bottom.isFinite()
 private fun Rect.covers(other: Rect) =
     left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
+
+// Reconstruct a device edge after converting native integers to DIPs and back.
+private fun pixel(value: Double): Double {
+    val nearest = round(value)
+    return if (abs(value - nearest) < 1e-7) nearest else value
+}
 
 private fun Rect.align(density: Double): Rect {
     val l = floor(left * density) / density
@@ -95,6 +103,8 @@ internal class PaintTrace(
     private var previousInk: List<Ink>? = null
     private var planes: MutableList<Rect>? = null
     private var comparable = bounds.valid() && density > 0 && density.isFinite()
+    private var text = false
+    private var fontKey: Any? = null
     val safe get() = comparable && ink.isNotEmpty()
     private var submitted = 0
     private var skipped = 0
@@ -102,6 +112,16 @@ internal class PaintTrace(
 
     fun matches(box: Rect, scale: Double, palette: Colors) =
         safe && bounds == box && density == scale && colors.matches(palette)
+
+    // Only compare actual render targets. A GTK input pass uses a separate Pango context.
+    fun finishText(canvas: Canvas) {
+        if (text && comparable && canvas is TextMeasurementCanvas) {
+            fontKey = canvas.textMeasurementKey ?: return complex()
+        }
+    }
+
+    fun sameFonts(previous: PaintTrace?) =
+        !text || previous?.text != true || fontKey == previous.fontKey
 
     // Share unchanged records, including their weak labels, without retaining a chain of frames.
     fun reuse(previous: PaintTrace?) { previousInk = previous?.ink }
@@ -123,6 +143,7 @@ internal class PaintTrace(
         box: Rect, limit: Rect?, color: Rgba, kind: Int = FILL, size: Double = 0.0,
         words: String? = null, curve: List<Pt>? = null,
     ): Boolean {
+        if (words != null) text = true
         if (comparable) {
             // Replaying translucent content over the previous frame accumulates alpha. Insist on an
             // opaque base and conservatively redraw layered/transparent scenes in their entirety.
@@ -182,12 +203,12 @@ internal class PaintTrace(
         }
     }
 
-    fun stats(change: SurfaceDamage): SurfacePaint {
+    fun stats(change: SurfaceDamage, complete: Boolean): SurfacePaint {
         val area = clip ?: bounds
-        val width = ceil(area.right * density).toLong() - floor(area.left * density).toLong()
-        val height = ceil(area.bottom * density).toLong() - floor(area.top * density).toLong()
+        val width = ceil(pixel(area.right * density)).toLong() - floor(pixel(area.left * density)).toLong()
+        val height = ceil(pixel(area.bottom * density)).toLong() - floor(pixel(area.top * density)).toLong()
         return SurfacePaint(bounds, area, width * height, submitted, skipped, change.layouts, change.measurements,
-            change.requests)
+            change.requests, complete)
     }
 
     companion object {
@@ -202,7 +223,7 @@ internal class PaintTrace(
 
 /** Owns only value snapshots and the current host clip. Neither borrowed drawing context escapes. */
 internal class SurfacePaintState {
-    private class Exposure(val area: Rect?)
+    private class Exposure(val area: Rect?, val rectangular: Boolean)
     private var exposure: Exposure? = null
     private var pending: SurfaceDamage? = null
     private var painting: SurfaceDamage? = null
@@ -210,6 +231,7 @@ internal class SurfacePaintState {
     private var candidate: PaintTrace? = null
     private var retry = false
     private var recovering = false
+    private var beforeRequest = false
     var last: SurfacePaint? = null
         private set
 
@@ -227,7 +249,12 @@ internal class SurfacePaintState {
 
     /** A layout hint belongs to this pass, even if a callback already invalidated the next one. */
     fun expand(area: Rect?) {
-        (painting ?: pending)?.include(area)
+        val change = painting ?: pending
+        if (change != null) change.include(area)
+        else if (exposure != null) {
+            // Window observes scale and appearance before begin(), including unsolicited exposes.
+            pending = SurfaceDamage(area, false, requests = 0)
+        }
     }
 
     fun requested(refresh: () -> Unit): Rect? {
@@ -238,14 +265,16 @@ internal class SurfacePaintState {
         return pending?.request(displayed)
     }
 
-    fun exposing(area: Rect?, draw: () -> Unit) {
+    fun exposing(area: Rect?, rectangular: Boolean, draw: () -> Unit) {
+        if (area != null && !area.valid()) return
         val previous = exposure
-        exposure = Exposure(area?.takeIf { it.valid() })
+        exposure = Exposure(area, rectangular)
         try { draw() } finally { exposure = previous }
     }
 
-    fun begin() {
-        painting = pending ?: SurfaceDamage(null, false, requests = 0)
+    fun begin(queued: Boolean) {
+        beforeRequest = queued
+        painting = pending ?: SurfaceDamage(null, false, requests = 0, compareOnly = true)
         pending = null
         candidate = null
         retry = false
@@ -265,21 +294,26 @@ internal class SurfacePaintState {
             return
         }
         val host = exposure ?: return draw() // A legacy host has not promised to keep any pixels.
-        val requested = frame.request(displayed)
-        val exposed = host.area?.intersection(bounds)?.takeUnless { it == bounds }
-        val clip = exposed?.takeIf {
-            requested != null && displayed?.matches(bounds, scene.density, scene.colors) == true
-        }
+        // The host limits writes even for an unsolicited exposure or a pending full repaint.
+        // Whether those writes form a usable baseline is decided independently below.
+        val allowed = host.area
+        val clip = if (allowed == null || allowed.covers(bounds)) null
+            else allowed.intersection(bounds) ?: Rect(bounds.x, bounds.y, 0.0, 0.0)
         val trace = PaintTrace(bounds, scene.density, scene.colors, clip)
         trace.draw(scene, draw)
+        trace.finishText(scene.canvas)
         if (clip != null) {
             // A second edit, embedder-only layout or environment change can arrive between the
             // request and an already clipped native callback. Never publish a partial baseline
             // for a scene whose old and new ink was not covered. Repair it on the next turn.
             trace.extend(displayed, frame)
             val required = frame.request(displayed)
-            retry = required == null || !clip.outset(1e-7).covers(required)
-        } else if (exposed != null && (frame.requests > 0 || displayed == null)) retry = true
+            retry = !trace.sameFonts(displayed) ||
+                !frame.awaitingInk && (required == null || !clip.outset(1e-7).covers(required))
+        }
+        // Bounding boxes can hide holes. A queued update has not yet reached the OS and
+        // cannot be assumed to be part of an earlier native exposure.
+        if (!host.rectangular || beforeRequest && allowed != null) retry = true
         candidate = trace
     }
 
@@ -301,7 +335,7 @@ internal class SurfacePaintState {
 
     fun end(success: Boolean): Boolean {
         val frame = painting
-        last = if (success && frame != null) candidate?.stats(frame) else null
+        last = if (success && frame != null) candidate?.stats(frame, !retry) else null
         displayed = candidate?.takeIf { success && !retry && it.safe }
         painting = null
         candidate = null

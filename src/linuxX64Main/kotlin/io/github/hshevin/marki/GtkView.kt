@@ -32,7 +32,7 @@ class GtkView(
         staticCFunction { owner, cr, width, height, density, dark ->
             val view = owner.view()
             val drawing = checkNotNull(cr)
-            view.surface.exposing(drawing.paintArea()) {
+            view.surface.exposingNative(drawing) {
                 view.draw(drawing, width, height, density, dark != 0)
             }
         },

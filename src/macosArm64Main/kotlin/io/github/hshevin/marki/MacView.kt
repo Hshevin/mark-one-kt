@@ -4,6 +4,7 @@ package io.github.hshevin.marki
 
 import io.github.hshevin.marki.mac.KitAccessViewProtocol
 import io.github.hshevin.marki.mac.KitTabObserverProtocol
+import io.github.hshevin.marki.mac.marki_mac_rectangular
 import kotlinx.cinterop.*
 import platform.AppKit.*
 import platform.CoreGraphics.*
@@ -188,7 +189,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
         val context = NSGraphicsContext.currentContext?.CGContext ?: return
         val area = dirtyRect.useContents { Rect(origin.x, origin.y, size.width, size.height) }
         CGContextSaveGState(context)
-        try { surface.exposing(area) { draw(context, box, density) } }
+        try { surface.exposing(area, marki_mac_rectangular(this, dirtyRect) != 0) { draw(context, box, density) } }
         finally { CGContextRestoreGState(context) }
     }
 

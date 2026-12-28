@@ -51,9 +51,11 @@ private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing =
 
 private fun COpaquePointer?.window() = this!!.asStableRef<Window>().get()
 
-internal fun COpaquePointer.paintArea(): Rect? = memScoped {
+internal fun Surface.exposingNative(context: COpaquePointer, draw: () -> Unit) = memScoped {
     val box = allocArray<DoubleVar>(4)
-    if (marki_paint_area(this@paintArea, box) == 0) null else Rect(box[0], box[1], box[2], box[3])
+    val status = marki_paint_area(context, box)
+    val area = if (status == 0) null else Rect(box[0], box[1], box[2], box[3])
+    exposing(area, status != 2, draw)
 }
 
 /** Both standalone hosts and a hosted GTK view use the same C event format. */
@@ -160,7 +162,7 @@ internal fun createSystemWindow(options: WindowOptions, create: (Window) -> Wind
             events.paint = staticCFunction { target, ctx, width, height, density, dark ->
                 val window = target.window()
                 val drawing = checkNotNull(ctx)
-                window.surface.exposing(drawing.paintArea()) {
+                window.surface.exposingNative(drawing) {
                     window.paint(SystemCanvas(drawing), Rect(0.0, 0.0, width, height), density, dark != 0)
                 }
             }
