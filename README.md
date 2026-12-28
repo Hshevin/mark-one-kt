@@ -2,6 +2,8 @@
 
 MarkI 是一个 Kotlin/Native 桌面 UI 框架。用同一份 Kotlin 代码描述窗口内容、输入和交互，运行在 macOS ARM64、Windows x64 和 Linux x64。可以创建独立窗口，也可以在宿主窗口中嵌入 `Surface`。应用保留业务状态、文件读写和保存策略。
 
+在 MarkI 布局中嵌入已有的 AppKit、Win32 或 GTK 3 控件时，使用 [NativeViewHost](docs/native-views.md)。示例可通过 `./marki preview NativeView` 运行。
+
 - [可选设计系统](docs/design/README.md) 提供主题、声明式布局、组件与 [MarkI Gallery](gallery)。可从 [Agent 入口](AGENTS.md) 或 [公开 API 示例](checks/design) 开始，用 `./marki preview SettingsPanel` 预览，`./marki check` 检查。原有 `Colors` 与自绘方式继续可用。
 - [表格与树](docs/design/data.md) 共用可编辑的数据模型，支持排序、筛选、键盘导航和按可见行列绘制。用 `./marki preview Table --row 100000` 或 `./marki preview Tree` 试用。
 - [图像、路径和离屏绘制](docs/drawing.md) 介绍 PNG、JPEG、原生像素、路径裁剪、仿射变换和局部重绘。[MarkI Lens](checks/drawing) 从窗口和导出命令复用同一段绘制代码。

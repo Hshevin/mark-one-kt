@@ -150,6 +150,10 @@ fun updateHeader(photo: RasterImage): RasterImage =
 - `snapshot()` 复制一份独立图像，之后可继续绘制。`finish()` 关闭缓冲区并把原像素所有权直接交给新图。两种返回值都由调用方关闭。丢弃未完成的缓冲区用 `close()`。
 - 同一缓冲区的操作必须串行。绘制失败会释放当前工作缓冲区，原异常传给调用方，先前的快照仍可用。回调内借用的 `Canvas` 和使用它创建的 `Scene` 均不可跨帧留存。若手动使用 `save`，请在 `finally` 中配对 `restore`。
 
+## 在 macOS 嵌入宿主中绘制文字
+
+使用 `MacView` 提供的绘制回调时，直接用 `macCanvas(context)`。选择 `MacBacking` 和 IOSurface 后，框架会在回调期间将当前 AppKit 文字上下文切换到同一张位图，结束或抛错时恢复外层上下文。自行创建其他 CGContext 的宿主仍需在调用 `macCanvas` 时设置匹配的、以左上角为原点的 `NSGraphicsContext`，并在 `finally` 中恢复图形状态。
+
 ## 借用 Windows 宿主的原生画布
 
 在 `mingwX64Main` 中，使用 [withWinCanvas](../src/mingwX64Main/kotlin/io/github/hshevin/marki/WinCanvas.kt) 借用正在绘制的 `ID2D1RenderTarget*`。宿主在拥有该目标的线程上先调用 `BeginDraw`，设置原点、缩放和裁剪。在以下函数返回后继续绘制其他区域，最后由宿主调用一次 `EndDraw` 并处理包括设备丢失在内的返回值。

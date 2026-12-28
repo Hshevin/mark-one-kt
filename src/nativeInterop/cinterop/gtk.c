@@ -32,6 +32,8 @@ typedef struct {
 // can detach an editor or even close its host. Track the GTK thread's draw scope
 // independently of the Kit lifetime.
 static unsigned draw_depth;
+static void retire_widget(GtkWidget *widget);
+#include "gtkChild.h"
 
 static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     Kit *w = data;
@@ -146,8 +148,11 @@ static gboolean blur(GtkWidget *widget, GdkEvent *event, gpointer data) {
 }
 
 static gboolean key_event(GtkWidget *widget, GdkEventKey *key, gpointer data) {
-    (void)widget;
     Kit *w = data;
+    // Let the native subtree handle text, IME, shortcuts and its own Tab chain.
+    for (GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(widget)); focus; focus = gtk_widget_get_parent(focus)) {
+        if (g_object_get_data(G_OBJECT(focus), plane_key)) return FALSE;
+    }
     gboolean up = key->type == GDK_KEY_RELEASE;
     if (!up && w->composing) return FALSE;
     int ctrl = key->state & GDK_CONTROL_MASK, alt = key->state & GDK_MOD1_MASK;
@@ -183,6 +188,8 @@ static void destroyed(GtkWidget *widget, gpointer data) {
 
 static gboolean position(GtkOverlay *overlay, GtkWidget *child, GdkRectangle *bounds, gpointer data) {
     (void)overlay;
+    NativePlane *plane = g_object_get_data(G_OBJECT(child), plane_key);
+    if (plane) { *bounds = plane->clip; return TRUE; }
     Kit *w = data;
     if (child != w->field) return FALSE;
     *bounds = w->bounds;

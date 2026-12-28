@@ -245,7 +245,11 @@ class Window internal constructor(
             cancelPointer()
             if (!content.mayClose(reason)) return false
             // A Windows session-end query may be cancelled by another application.
-            if (reason != CloseReason.SESSION_END) state = State.ACCEPTED
+            if (reason != CloseReason.SESSION_END) {
+                state = State.ACCEPTED
+                // Release native descendants while the embedding parent is still valid.
+                surface.nativeViews?.clear()
+            }
             return true
         } finally {
             if (state == State.ASKING) {

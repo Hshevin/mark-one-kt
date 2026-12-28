@@ -3,6 +3,8 @@
 package io.github.hshevin.marki
 
 import io.github.hshevin.marki.mac.marki_present
+import io.github.hshevin.marki.mac.marki_mac_pop_context
+import io.github.hshevin.marki.mac.marki_mac_push_context
 import kotlinx.cinterop.*
 import platform.CoreFoundation.CFRelease
 import platform.CoreGraphics.*
@@ -19,7 +21,8 @@ import kotlin.math.ceil
 
 /**
  * An optional opaque BGRA backing. Supply one retained surface per frame.
- * The color space must remain valid for the lifetime of this backing.
+ * The color space must remain valid for the lifetime of this backing. During the
+ * callback both Core Graphics and AppKit text draw into the supplied surface.
  */
 class MacBacking(
     private val colorSpace: CGColorSpaceRef,
@@ -41,7 +44,8 @@ class MacBacking(
                 try {
                     CGContextTranslateCTM(context, 0.0, height.toDouble())
                     CGContextScaleCTM(context, density, -density)
-                    draw(context, box, density)
+                    marki_mac_push_context(context)
+                    try { draw(context, box, density) } finally { marki_mac_pop_context() }
                 } finally { CGContextRelease(context) }
             } finally { IOSurfaceUnlock(bitmap, 0u, null) }
             CATransaction.begin()

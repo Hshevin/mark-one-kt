@@ -1,0 +1,16 @@
+package = example.gtk
+linkerOpts = -lgtk-3 -latk-1.0 -lgobject-2.0
+---
+void *gtk_entry_new(void);
+void *g_object_ref_sink(void *);
+void g_object_unref(void *);
+void gtk_fixed_put(void *, void *, int, int);
+void gtk_entry_set_text(void *, const char *);
+const char *gtk_entry_get_text(void *);
+void gtk_widget_show(void *);
+void gtk_widget_destroy(void *);
+void gtk_widget_grab_focus(void *);
+int gtk_widget_is_focus(void *);
+void gtk_widget_set_size_request(void *, int, int);
+void *gtk_widget_get_accessible(void *);
+void atk_object_set_name(void *, const char *);

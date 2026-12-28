@@ -17,6 +17,8 @@ internal class GalleryModel(private val options: Options) {
     var widePanel by stateOf(false)
     val rotation = MotionValue(0.0)
     val profiles = Profiles()
+    val note = example.NativeEntry("在系统控件中输入")
+    var covered by stateOf(false)
     val local by lazy { preview.preview() }
     var page = options.page
     val browsing = options.page == "Gallery"

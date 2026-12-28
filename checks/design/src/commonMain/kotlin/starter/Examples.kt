@@ -216,3 +216,11 @@ fun Ui.exampleNavigation(
         title("book", item.second)
     }
 }
+
+// 宿主在窗口工厂里创建，使用同一对象跨帧声明。离屏预览会显示替代文字。
+fun Ui.exampleNativeView(host: NativeViewHost) {
+    nativeView("notes", "原生备注", host, size = Size(height = 44.0)) { reason ->
+        if (reason == NativeViewState.UNAVAILABLE) "当前环境没有此控件" else "原生备注预览"
+    }
+    button("focus", "编辑备注") { host.requestFocus() }
+}

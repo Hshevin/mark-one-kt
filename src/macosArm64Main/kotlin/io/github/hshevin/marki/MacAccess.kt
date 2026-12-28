@@ -144,7 +144,9 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         if (view == null) return emptyList()
         overlay?.let { return listOf(it) }
         query()
-        val children = childrenOf(0L, visible)
+        val native = (view as? MacView)?.childViews
+        val children = if (native.isNullOrEmpty()) childrenOf(0L, visible)
+            else childrenOf(0L, visible) + native.flatMap { it.elements }
         val input = editor
         return if (input != null && nativeSerial == null) children + input else children
     }
@@ -152,6 +154,9 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
     fun focused(): Any? {
         if (view == null) return null
         overlay?.let { return it.accessibilityFocusedUIElement() ?: it }
+        (view as? MacView)?.childViews?.firstOrNull { it.focused }?.let { child ->
+            return child.elements.firstNotNullOfOrNull { it.accessibilityFocusedUIElement() } ?: child.elements.firstOrNull()
+        }
         query()
         return focusedElement()
     }
@@ -161,6 +166,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
     fun hit(point: CValue<NSPoint>): Any? {
         val parent = view ?: return null
         overlay?.let { return it.accessibilityHitTest(point) ?: it }
+        (parent as? MacView)?.childViews?.asReversed()?.firstNotNullOfOrNull { it.hit(point) }?.let { return it }
         query()
         val windowPoint = parent.window?.convertPointFromScreen(point) ?: return null
         val local = parent.convertPoint(windowPoint, fromView = null).useContents { Pt(x, y) } - origin

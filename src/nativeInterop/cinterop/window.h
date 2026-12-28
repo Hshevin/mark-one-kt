@@ -102,6 +102,16 @@ void marki_run(void *window);
 void marki_destroy(void *window);
 void marki_close(void *window);
 void marki_invalidate(void *window);
+// Native child planes are kept separate from EDIT and the borrowed paint context.
+void *marki_child_open(void *window, void *hwnd);
+void *marki_child_parent(void *plane);
+int marki_child_win32(void);
+int marki_child_focused(void *plane);
+void marki_child_return_focus(void *plane);
+void marki_child_place(void *plane, double x, double y, double w, double h,
+                       double left, double top, double right, double bottom, double density);
+void marki_child_visible(void *plane, int visible);
+void marki_child_close(void *plane);
 int marki_composing(void *window);
 int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password);

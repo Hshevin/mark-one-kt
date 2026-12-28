@@ -57,6 +57,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     private var access: MacAccess? = null
     internal val editor get() = active?.view
     private var direct = backing != null
+    internal val childViews = mutableListOf<MacNativeContainer>()
 
     internal val peer = object : SurfacePeer {
         override val composing get() = editor?.hasMarkedText() == true
@@ -112,13 +113,17 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     internal fun attach(surface: Surface, draw: MacPaint) {
         check(host == null)
         host = surface
+        surface.installNativeViews { MacNativeContainer(this) }
         access = MacAccess(this, surface)
         paint = draw
         needsDisplay = true
     }
 
     /** While a modal child is up, assistive tools must not interact with controls behind it. */
-    fun accessibilityOverlay(child: NSView?) { access?.overlay = child }
+    fun accessibilityOverlay(child: NSView?) {
+        host?.nativeViews?.external(child != null)
+        access?.overlay = child
+    }
 
     override fun isAccessibilityElement() = access != null
     override fun accessibilityRole() = NSAccessibilityGroupRole
