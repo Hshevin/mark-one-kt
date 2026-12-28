@@ -74,6 +74,17 @@ internal class Frame(
         } else for (child in node.children) visit(child, node.id, fill)
     }
 
+    fun paragraph(
+        id: String, lines: List<String>, box: Rect, style: TextStyle, color: Rgba, background: Rgba,
+        overflow: Overflow,
+    ) {
+        val range = clip?.lines(box, style, lines.size) ?: lines.indices
+        for (index in range) {
+            val at = Rect(box.x, box.y + index * style.lineHeight, box.w, style.lineHeight)
+            label(id, lines[index], at, style, color, background, overflow)
+        }
+    }
+
     fun label(
         id: String, value: String, at: Rect, style: TextStyle, color: Rgba, background: Rgba,
         overflow: Overflow = Overflow.ERROR, enabled: Boolean = true, center: Boolean = false,

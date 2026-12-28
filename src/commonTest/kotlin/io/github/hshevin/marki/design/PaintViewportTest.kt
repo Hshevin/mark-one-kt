@@ -107,6 +107,53 @@ class PaintViewportTest {
         assertEquals(lines.subList(3, 5), canvas.recording.labels)
     }
 
+    @Test fun aLongParagraphFetchesOnlyTheVisibleSliceAndKeepsItsFullReaderName() {
+        val lines = object : AbstractList<String>() {
+            var reads = 0
+            override val size = 4096
+            override fun get(index: Int): String {
+                reads++
+                return "Line $index"
+            }
+        }
+        val value = lines.joinToString("\n")
+        val style = theme.type.body
+        val view = Rect(0.0, 0.0, 220.0, 3 * style.lineHeight)
+        val ui = UiState()
+        val probe = Node("probe", "Text", theme, Size.Natural, measure = { Extent(view.w, style.lineHeight) },
+            heightAt = { _, _ -> lines.size * style.lineHeight }, draw = { _, box, background ->
+                paragraph("probe", lines, box, style, theme.palette.text, background, Overflow.ERROR)
+            })
+        probe.measureTree(scene)
+        probe.reflow(scene, view.w)
+        for (first in listOf(0, 2048, 4093)) {
+            val offset = first * style.lineHeight
+            ui.scroll.scrollTo(offset)
+            canvas.recording.labels.clear()
+            val controls = scene.describeControls {
+                ui.paint(scene, view, theme) { text("doc", value, overflow = Overflow.ERROR) }
+            }
+            assertEquals(value, controls.single { it.id == "doc" }.name)
+            assertEquals(probe.height - view.h, ui.scroll.maximum)
+            val expected = List(3) { "Line ${first + it}" }
+            assertEquals(expected, canvas.recording.labels)
+            probe.arrange(Rect(0.0, -offset, view.w, probe.height))
+            for (observer in listOf(null, Trace())) {
+                canvas.recording.labels.clear()
+                lines.reads = 0
+                Frame(scene, ui, view, observer).paint(probe, null, theme.palette.background)
+                if (observer == null) {
+                    assertEquals(expected, canvas.recording.labels)
+                    assertEquals(3, lines.reads)
+                    println("paragraph first=$first total=${lines.size} reads=${lines.reads} text=${canvas.recording.labels.size}")
+                } else {
+                    assertEquals(lines.size, lines.reads)
+                    assertEquals(lines.size, observer.labels.size)
+                }
+            }
+        }
+    }
+
     @Test fun aMovingDescendantCanEnterTheViewportFromAnOtherwiseInvisibleBranch() {
         val view = Rect(40.0, 20.0, 240.0, 96.0)
         val controls = scene.describeControls {

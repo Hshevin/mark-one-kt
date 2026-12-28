@@ -38,6 +38,15 @@ internal class PaintClip(scene: Scene, box: Rect) {
         val half = font * TEXT_HEIGHT / 2
         return y - half < pixels.bottom && y + half > pixels.top
     }
+
+    // Invert containsLine for an equally spaced paragraph, independent of its allocated height.
+    fun lines(box: Rect, style: TextStyle, count: Int): IntRange {
+        val step = style.lineHeight
+        val extra = (style.size * TEXT_HEIGHT - step) / 2
+        val top = minOf(logical.top, pixels.top - extra) - box.y
+        val bottom = maxOf(logical.bottom, pixels.bottom + extra) - box.y
+        return floor(top / step).toInt().coerceAtLeast(0) until ceil(bottom / step).toInt().coerceAtMost(count)
+    }
 }
 
 // Accumulate in scalars, reusing the layout box for the common case of contained children.
