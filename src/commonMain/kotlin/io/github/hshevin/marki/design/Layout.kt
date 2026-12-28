@@ -93,6 +93,8 @@ internal class Node(
     private var vertical = false
     var bounds = Rect(0.0, 0.0, 0.0, 0.0)
         private set
+    var paintBounds: Rect? = null
+    var paintIndex: PaintIndex? = null
 
     fun measureTree(scene: Scene) {
         val g = group
@@ -120,7 +122,8 @@ internal class Node(
         width = available
         val g = group
         if (g == null) {
-            height = size.height(heightAt?.invoke(scene, width) ?: measured)
+            if (heightAt != null) measured = heightAt(scene, width)
+            height = size.height(measured)
             minHeight = if (size.weight > 0) size.height(0.0) else height
             return
         }
@@ -181,6 +184,11 @@ internal class Node(
 
     fun arrange(at: Rect) {
         bounds = at
+        arrangeChildren(at)
+        indexPaint(measured)
+    }
+
+    private fun arrangeChildren(at: Rect) {
         val g = group ?: return
         if (children.isEmpty()) return
         if (vertical) {
