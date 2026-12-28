@@ -105,18 +105,22 @@ static void checkRecovery(Kit *kit) {
         dispatchTimer(window, timer);
         check(t.occluded && !t.valid && !!t.timer != notified && script.tests == before + 1 &&
             !GetUpdateRect(window, nullptr, FALSE), "occlusion status check does not repaint");
-        script.test = S_OK;
+        const auto submits = script.attempts;
+        script.test = DXGI_ERROR_WAS_STILL_DRAWING;
         if (notified) SendMessageW(window, WinTarget::resumeMessage, 0, 0);
         else dispatchTimer(window, timer);
+        check(t.timer && t.busyUntil && t.occluded && !t.valid, "busy status remains a test");
+        script.test = S_OK;
+        dispatchTimer(window, t.timer);
         RECT pending = {}, client = {};
         GetClientRect(window, &client);
-        check(!t.watch && !t.timer && !t.occluded && !t.valid && t.lastResult == DXGI_STATUS_OCCLUDED &&
+        check(!t.watch && !t.timer && !t.busyUntil && !t.occluded && !t.valid && t.lastResult == DXGI_STATUS_OCCLUDED &&
             GetUpdateRect(window, &pending, FALSE) && EqualRect(&pending, &client),
             "recovery requests a full redraw without claiming presentation");
         ValidateRect(window, nullptr);
         SendMessageW(window, WM_TIMER, timer, 0);
         SendMessageW(window, WinTarget::resumeMessage, 0, 0);
-        check(!GetUpdateRect(window, nullptr, FALSE) && script.tests == before + 2,
+        check(!GetUpdateRect(window, nullptr, FALSE) && script.tests == before + 3 && script.attempts == submits,
             "stale recovery messages ignored");
         printf("injected=occlusion resume=%s tests=%u fullDamage=%ldx%ld\n",
             notified ? "notification" : "test-timer", script.tests - before, pending.right, pending.bottom);

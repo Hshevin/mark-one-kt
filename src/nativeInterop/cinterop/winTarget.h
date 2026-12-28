@@ -75,6 +75,7 @@ struct WinTarget {
         // KillTimer does not retract messages already queued for a previous target.
         static volatile LONG next;
         if (timer) return true;
+        if (!owner) return false;
         const UINT_PTR id = 0x4d4b000000000000ull | (UINT)InterlockedIncrement(&next);
         if (!SetTimer(owner, id, delay, nullptr)) return false;
         timer = id;
@@ -337,6 +338,13 @@ struct WinTarget {
         return software(canvas, window, size);
     }
 
+    HRESULT retryBusy(UINT delay) {
+        const ULONGLONG now = GetTickCount64();
+        if (!busyUntil) busyUntil = now + 2000;
+        if (now >= busyUntil) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        return arm(delay) ? DXGI_ERROR_WAS_STILL_DRAWING : E_OUTOFMEMORY;
+    }
+
     HRESULT submitted(HRESULT hr) {
         valid = hr == S_OK && retains && !reset && !repaint;
         if (SUCCEEDED(hr)) failure = Failure::None;
@@ -351,13 +359,8 @@ struct WinTarget {
             return hr;
         }
         if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
-            const ULONGLONG now = GetTickCount64();
-            if (!busyUntil) {
-                cancelWait();
-                busyUntil = now + 2000;
-            }
-            if (now >= busyUntil) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-            return arm(USER_TIMER_MINIMUM) ? hr : E_OUTOFMEMORY;
+            if (occluded) cancelWait();
+            return retryBusy(USER_TIMER_MINIMUM);
         }
         if (!occluded) {
             cancelWait();
@@ -395,17 +398,17 @@ struct WinTarget {
 
     HRESULT resume() {
         // Retry the completed frame without repeating the application's paint.
-        if (busyUntil) return lastResult = present();
-        if (!occluded) return S_FALSE;
+        if (!occluded) return busyUntil ? (lastResult = present()) : S_FALSE;
         // A delayed window message might belong to an older registration. Only
         // the current swap chain can tell us when a full repaint is appropriate.
         HRESULT hr = swap->Present(0, DXGI_PRESENT_TEST);
         if (hr == DXGI_STATUS_OCCLUDED) {
+            busyUntil = 0;
             if (watch) stopTimer();
         } else if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
             const HRESULT removed = device->GetDeviceRemovedReason();
             if (FAILED(removed)) return removed;
-            if (!arm(250)) return E_OUTOFMEMORY;
+            return retryBusy(250); // Only retry TEST. Never submit the occluded pixels.
         } else if (SUCCEEDED(hr)) {
             cancelWait();
             valid = false;
