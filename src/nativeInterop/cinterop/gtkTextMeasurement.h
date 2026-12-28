@@ -21,7 +21,21 @@ static void free_text_environment(gpointer data) {
     g_free(last);
 }
 
+// Reuse exactly the same metrics for input-only layout. A widget's own context may
+// disagree with the Cairo target even at the same logical density.
+static gboolean layout_current(Kit *w) {
+    if (!w || !w->measure || !w->canvas) return FALSE;
+    PangoFontMap *map = pango_cairo_font_map_get_default();
+    return map && pango_context_get_font_map(w->measure) == map &&
+        w->measure_scale == gtk_widget_get_scale_factor(w->canvas) &&
+        w->measure_serial == pango_context_get_serial(w->measure) &&
+        w->measure_language == pango_language_get_default() &&
+        w->measure_dpi == pango_cairo_font_map_get_resolution(PANGO_CAIRO_FONT_MAP(map)) &&
+        w->widget_serial == pango_context_get_serial(gtk_widget_get_pango_context(w->canvas));
+}
+
 unsigned long long marki_text_epoch(void *window, void *drawing) {
+    if (!drawing && layout_current(window)) return ((Kit *)window)->measure_epoch;
     // Pre-layout visits must not advance the draw-time raster version and vice versa.
     static GPrivate cairo_environment = G_PRIVATE_INIT(free_text_environment);
     static GPrivate pango_environment = G_PRIVATE_INIT(free_text_environment);
@@ -79,4 +93,22 @@ unsigned long long marki_text_epoch(void *window, void *drawing) {
     }
     if (previous) g_object_unref(previous);
     return last->epoch * 2 + (drawing != NULL);
+}
+
+// One owned context per standalone window. No Cairo target, layout, text or callback is retained.
+static void remember_layout(Kit *w, cairo_t *cr) {
+    guint64 epoch = marki_text_epoch(NULL, cr);
+    if (epoch && epoch == w->measure_epoch && layout_current(w)) return;
+    g_clear_object(&w->measure);
+    if (!epoch) return;
+    w->measure = pango_cairo_create_context(cr);
+    if (!w->measure) return;
+    w->measure_epoch = epoch;
+    // The context itself can report NULL when it uses the default language.
+    w->measure_language = pango_language_get_default();
+    PangoFontMap *map = pango_context_get_font_map(w->measure);
+    w->measure_dpi = pango_cairo_font_map_get_resolution(PANGO_CAIRO_FONT_MAP(map));
+    w->measure_serial = pango_context_get_serial(w->measure);
+    w->widget_serial = pango_context_get_serial(gtk_widget_get_pango_context(w->canvas));
+    w->measure_scale = gtk_widget_get_scale_factor(w->canvas);
 }

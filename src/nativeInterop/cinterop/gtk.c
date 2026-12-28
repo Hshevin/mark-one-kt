@@ -21,6 +21,12 @@ typedef struct {
     GtkWidget *window, *overlay, *canvas, *field, *editor;
     GdkRectangle bounds;
     GtkCssProvider *style;
+    PangoContext *measure;
+    PangoLanguage *measure_language;
+    double measure_dpi;
+    guint64 measure_epoch;
+    guint measure_serial, widget_serial;
+    int measure_scale;
     int token, composing, running, placed, ending, deferred;
     int background, foreground;
 } Kit;
@@ -28,6 +34,7 @@ typedef struct {
 #include "gtkAccess.h"
 #include "gtkDesktop.h"
 #include "gtkFrame.h"
+#include "gtkTextMeasurement.h"
 
 // GTK traverses overlay children after drawing the main canvas. A draw callback
 // can detach an editor or even close its host. Track the GTK thread's draw scope
@@ -40,6 +47,7 @@ static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     Kit *w = data;
     cairo_save(cr);
     ++draw_depth;
+    if (!w->hosted) remember_layout(w, cr);
     w->events.paint(w->events.owner, cr, gtk_widget_get_allocated_width(canvas),
                     gtk_widget_get_allocated_height(canvas), gtk_widget_get_scale_factor(canvas),
                     marki_system_dark(gtk_widget_get_toplevel(canvas)));
@@ -269,6 +277,7 @@ void marki_destroy(void *window) {
         g_signal_handlers_disconnect_by_data(w->overlay, w);
         g_object_unref(w->overlay);
     } else if (w->window) gtk_widget_destroy(w->window);
+    g_clear_object(&w->measure);
     g_object_unref(w->style);
     g_free(w);
 }
@@ -585,11 +594,11 @@ static void text_line(PangoLayout *line, const char *words, double size, int str
     pango_layout_set_single_paragraph_mode(line, TRUE);
 }
 
-#include "gtkTextMeasurement.h"
-
 double marki_measure(void *window, void *cr, const char *words, double size, int strong, int fixed) {
     Kit *w = window;
-    PangoLayout *line = cr ? pango_cairo_create_layout(cr) : gtk_widget_create_pango_layout(w->canvas, NULL);
+    if (!cr && (!w || !w->canvas)) return -1;
+    PangoLayout *line = cr ? pango_cairo_create_layout(cr) : layout_current(w)
+        ? pango_layout_new(w->measure) : gtk_widget_create_pango_layout(w->canvas, NULL);
     text_line(line, words, size, strong, fixed);
     int width;
     pango_layout_get_size(line, &width, NULL);

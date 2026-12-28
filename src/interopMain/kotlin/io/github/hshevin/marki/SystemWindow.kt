@@ -132,8 +132,14 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
     }
 
     override fun showEditor(visible: Boolean) = marki_show_editor(handle, visible.flag())
-    override fun redraw() = marki_invalidate(handle)
-    override fun redrawArea(area: Rect) = marki_invalidate_area(handle, area.x, area.y, area.w, area.h)
+    override fun redraw() {
+        // The factory may enable accessibility before creation. Showing the window supplies
+        // the initial full paint, so there is no native target to invalidate at that point.
+        if (::handle.isInitialized && !disposed) marki_invalidate(handle)
+    }
+    override fun redrawArea(area: Rect) {
+        if (::handle.isInitialized && !disposed) marki_invalidate_area(handle, area.x, area.y, area.w, area.h)
+    }
     override fun paste() = marki_paste(handle).takeString()
     override fun chooseFile(title: String) = marki_choose(handle, title, 0).takeString()
     override fun chooseDirectory(title: String) = marki_choose(handle, title, 1).takeString()
