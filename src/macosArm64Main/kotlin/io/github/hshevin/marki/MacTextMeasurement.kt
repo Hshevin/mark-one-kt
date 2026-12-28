@@ -11,16 +11,18 @@ import kotlin.concurrent.atomics.AtomicReference
 // AppKit's system fonts and fallback registry are shared by the draw and layout measurers.
 // Notification delivery need not be on the drawing thread. No observer owns a window or a label.
 internal object MacTextMeasurement : TextMeasurementCanvas {
-    private val revision = AtomicReference(Any())
     override val textMeasurementKey get() = revision.load()
 
-    init {
-        val registered = interpretObjCPointer<NSString>(checkNotNull(kCTFontManagerRegisteredFontsChangedNotification).rawValue)
-            .toString()
+    // Low-level drawing without a design pass never needs notification observers.
+    private val revision by lazy {
+        val value = AtomicReference(Any())
+        val name = checkNotNull(kCTFontManagerRegisteredFontsChangedNotification)
+        val registered = interpretObjCPointer<NSString>(name.rawValue).toString()
         val local = NSNotificationCenter.defaultCenter
-        for (name in listOf(NSFontSetChangedNotification, NSCurrentLocaleDidChangeNotification, registered))
-            local.addObserverForName(name, null, null) { revision.store(Any()) }
+        for (notification in listOf(NSFontSetChangedNotification, NSCurrentLocaleDidChangeNotification, registered))
+            local.addObserverForName(notification, null, null) { value.store(Any()) }
         NSDistributedNotificationCenter.notificationCenterForType(NSLocalNotificationCenterType)
-            .addObserverForName(registered, null, null) { revision.store(Any()) }
+            .addObserverForName(registered, null, null) { value.store(Any()) }
+        value
     }
 }
