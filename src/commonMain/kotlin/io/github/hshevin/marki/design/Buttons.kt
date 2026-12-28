@@ -33,7 +33,7 @@ private fun Ui.actionButton(
     val pad = if (label.isEmpty()) 0.0 else theme.space.md
     val gap = if (icon != null && label.isNotEmpty()) theme.space.sm else 0.0
     var advance = 0.0
-    add(Node(id, component, theme, size, measure = { scene ->
+    add(Node(id, component, theme, size, unboundedInk = label.hasUnboundedInk(), measure = { scene ->
         advance = scene.measure(label, face)
         Extent(maxOf(theme.sizes.control, advance + 2 * pad + glyph + gap),
             maxOf(theme.sizes.control, face.lineHeight, glyph))
@@ -90,7 +90,7 @@ fun Ui.switch(
     val gap = theme.space.md
     val pad = theme.space.sm
     val reserve = 2 * pad + sizes.track + gap
-    add(Node(key, "Switch", theme, size, measure = { scene ->
+    add(Node(key, "Switch", theme, size, unboundedInk = label.hasUnboundedInk(), measure = { scene ->
         Extent(scene.measure(label, face) + reserve, maxOf(sizes.row, face.lineHeight), reserve + face.size * 3)
     }, draw = { _, at, background ->
         val owner = state

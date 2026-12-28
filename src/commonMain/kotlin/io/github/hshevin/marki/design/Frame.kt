@@ -86,12 +86,21 @@ internal class Frame(
 
     fun paragraph(
         id: String, lines: List<String>, box: Rect, style: TextStyle, color: Rgba, background: Rgba,
-        overflow: Overflow,
+        overflow: Overflow, alwaysPaint: List<Int> = emptyList(),
     ) {
         val range = clip?.lines(box, style, lines.size) ?: lines.indices
-        for (index in range) {
+        fun line(index: Int) {
             val at = Rect(box.x, box.y + index * style.lineHeight, box.w, style.lineHeight)
             label(id, lines[index], at, style, color, background, overflow)
+        }
+        // Merge the exceptional indices with the ordinary slice in source order. Ink can
+        // overlap in either direction. Even a full diagnostic pass must draw each line once.
+        var next = 0
+        while (next < alwaysPaint.size && alwaysPaint[next] < range.first) line(alwaysPaint[next++])
+        for (index in range) line(index)
+        while (next < alwaysPaint.size) {
+            val index = alwaysPaint[next++]
+            if (index > range.last) line(index)
         }
     }
 
@@ -100,7 +109,7 @@ internal class Frame(
         overflow: Overflow = Overflow.ERROR, enabled: Boolean = true, center: Boolean = false,
         relativeTo: Pt = Pt.ZERO,
     ) {
-        if (paintsLabel(at, style, relativeTo)) {
+        if (paintsLabel(at, style, relativeTo) || value.hasUnboundedInk()) {
             scene.label(value, at, style.size, color, style.strong, center)
         }
         if (observer != null) {

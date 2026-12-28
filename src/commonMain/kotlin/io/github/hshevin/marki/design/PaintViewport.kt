@@ -82,12 +82,19 @@ internal fun Node.indexPaint(measured: Double, contentHeight: Double) {
     val nested = index?.build(children)
     val motion = layer
     paintBounds = when {
-        layoutMotion != null || form != null || motion != null &&
+        unboundedInk || layoutMotion != null || form != null || motion != null &&
             (motion.slot != null || motion.exiting || motion.pose != MotionPose.Identity) -> null
         group == null -> leafExtent(measured, contentHeight)
         index != null -> nested?.let { bounds.union(it) }
         else -> children.extent(bounds, 0, total)
     }
+}
+
+// Recheck the current value at arrangement. Password contents only paint as bullets.
+private fun TextField.hasUnboundedDisplayInk() = when {
+    text.isEmpty() -> label.hasUnboundedInk()
+    password -> false
+    else -> text.hasUnboundedInk()
 }
 
 // Ordinary containers do not clip their children. Allow for narrow controls, tall switch
@@ -113,6 +120,7 @@ private fun Node.leafExtent(measured: Double, contentHeight: Double): Rect? = wi
             ink.withLabel(theme.type.body.size)
         }
         "TextField", "SearchField" -> {
+            if (field?.hasUnboundedDisplayInk() == true) return null
             val icon = theme.icons
             val stroke = if (component == "SearchField") minOf(icon.stroke, icon.size / 4) else 0.0
             val width = if (component == "SearchField") maxOf(w, theme.space.sm + icon.size + stroke * .5) else w

@@ -26,8 +26,11 @@ private fun Ui.copyText(
 ) {
     val id = ids[local]
     val paragraphs = value.lines()
+    // LF and CR separate ordinary lines here. Only the resulting renderer inputs matter.
+    val unbounded = paragraphs.any { it.hasUnboundedInk() }
     var lines = paragraphs
-    add(Node(id, component, theme, size, measure = { scene ->
+    var alwaysPaint: List<Int> = emptyList()
+    add(Node(id, component, theme, size, unboundedInk = unbounded, measure = { scene ->
         val advance = paragraphs.maxOf { scene.measure(it, style) }
         // Move a short unbreakable label (a version, file id or hex value) to the next row
         // instead of shrinking it as if it were wrappable prose.
@@ -36,6 +39,7 @@ private fun Ui.copyText(
         Extent(advance, style.lineHeight, if (flexible) minOf(advance, style.size * 3) else advance)
     }, heightAt = { scene, width ->
         lines = if (overflow == Overflow.WRAP) paragraphs.flatMap { scene.wrap(it, style, width) } else paragraphs
+        if (unbounded) alwaysPaint = lines.indices.filter { lines[it].hasUnboundedInk() }
         lines.size * style.lineHeight
     }, draw = { _, box, background ->
         val ink = when (tone) {
@@ -43,7 +47,7 @@ private fun Ui.copyText(
             Tone.MUTED -> theme.palette.muted
             Tone.DANGER -> theme.palette.danger
         }
-        paragraph(id, lines, box, style, ink, background, overflow)
+        paragraph(id, lines, box, style, ink, background, overflow, alwaysPaint)
         if (scene.describing && value.isNotEmpty()) scene.describe(ControlInfo(id, box, value, Role.TEXT))
     }))
 }
