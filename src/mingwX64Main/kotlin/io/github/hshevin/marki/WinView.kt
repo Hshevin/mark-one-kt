@@ -88,9 +88,10 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     }
     val surface: Surface = Surface(peer, content)
     val access: WinAccess = WinAccess(window, surface)
+    private val frameClock = SystemFrameClock(hwnd = window)
 
     init {
-        surface.installFrameClock(SystemFrameClock(hwnd = window))
+        surface.installFrameClock(frameClock)
         surface.installNativeViews { systemNativeContainer(hwnd = window) { origin } }
     }
 
@@ -100,7 +101,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         surface.nativeViews?.clear()
         access.attach(parent)
         window = parent
-        surface.installFrameClock(SystemFrameClock(hwnd = window))
+        frameClock.attach(window)
         region = null
     }
 

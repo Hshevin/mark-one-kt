@@ -80,6 +80,55 @@ class WinFrameClockTest {
         } finally { DestroyWindow(root) }
     }
 
+    @Test fun migrationKeepsOneRequestAndReparentingSurvivesOldRootDestruction() {
+        fun root() = assertNotNull(CreateWindowExW(WS_EX_TOOLWINDOW.toUInt(), "STATIC", "MarkI migration",
+            WS_POPUP.toUInt(), 0, 0, 64, 64, null, null, GetModuleHandleW(null), null))
+        fun child(parent: HWND) = assertNotNull(CreateWindowExW(0u, "STATIC", "",
+            (WS_CHILD or WS_VISIBLE).toUInt(), 0, 0, 48, 48, parent, null, GetModuleHandleW(null), null))
+        val probe = FrameClockProbe(::pump) { MainLoop.isMainThread }
+        val firstRoot = root()
+        val secondRoot = root()
+        try {
+            val panel = child(firstRoot)
+            val first = child(panel)
+            val second = child(secondRoot)
+            ShowWindow(firstRoot, SW_SHOWNOACTIVATE)
+            ShowWindow(secondRoot, SW_SHOWNOACTIVATE)
+            var redraws = 0
+            val view = WinView(first, probe) { redraws++ }
+            val surface = view.surface
+            try {
+                var calls = 0
+                surface.nextFrame { calls++ }
+                repeat(101) { view.attach(if (it % 2 == 0) second else first) }
+                ShowWindow(firstRoot, SW_HIDE)
+                pump { calls > 0 }
+                assertEquals(1, calls)
+                assertEquals(1, redraws)
+                println("frame-migration attaches=101 calls=$calls source=${surface.frames.lastSource}")
+
+                view.attach(first)
+                surface.nextFrame { calls++ }
+                probe.pause()
+                assertEquals(1, calls)
+                assertFalse(surface.frames.armed)
+                assertEquals(firstRoot, SetParent(panel, secondRoot))
+                assertNotEquals(0, DestroyWindow(firstRoot))
+                assertNotEquals(0, IsWindowVisible(first))
+                view.paint(LayoutCanvas, Rect(0.0, 0.0, 48.0, 48.0), 1.0, null) {}
+                pump { calls > 1 }
+                probe.pause()
+                assertEquals(2, calls)
+                assertEquals(2, redraws)
+                assertFalse(surface.frames.armed)
+                println("frame-reparent retained=1 old_root_destroyed=1 resumed=1 source=${surface.frames.lastSource}")
+            } finally { surface.close() }
+        } finally {
+            if (IsWindow(firstRoot) != 0) DestroyWindow(firstRoot)
+            DestroyWindow(secondRoot)
+        }
+    }
+
     @Test fun outputVerticalBlank() {
         val probe = FrameClockProbe(::pump) { MainLoop.isMainThread }
         val options = WindowOptions("${probe.options.id}.${GetCurrentProcessId()}", probe.options.title,

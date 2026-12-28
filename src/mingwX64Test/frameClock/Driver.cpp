@@ -30,8 +30,10 @@ using Procedure = LRESULT (*)(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 #define InterlockedDecrement(p) __sync_sub_and_fetch(p, 1)
 #define InterlockedExchange(p, v) __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST)
 #define InterlockedExchange64 InterlockedExchange
+#define InterlockedExchangePointer InterlockedExchange
 #define InterlockedCompareExchange(p, v, old) __sync_val_compare_and_swap(p, old, v)
 #define InterlockedCompareExchange64 InterlockedCompareExchange
+#define InterlockedCompareExchangePointer InterlockedCompareExchange
 enum { S_OK, GA_PARENT, GA_ROOT, WM_PAINT, WM_WINDOWPOSCHANGED, WM_SHOWWINDOW, WM_SIZE,
        WM_DISPLAYCHANGE, WM_NCDESTROY, WT_EXECUTEDEFAULT, MONITOR_DEFAULTTONEAREST };
 
@@ -50,6 +52,7 @@ struct Window {
 };
 
 static HMONITOR screen = firstMonitor;
+static int hookAttempts;
 static HMONITOR MonitorFromWindow(HWND, int) { return screen; }
 static bool IsIconic(HWND) { return false; }
 static bool IsWindowVisible(HWND w) {
@@ -63,6 +66,7 @@ static HWND GetAncestor(HWND w, int kind) {
 }
 static UINT RegisterWindowMessageW(const wchar_t *) { return 0xc000; }
 static bool SetWindowSubclass(HWND w, Procedure hook, UINT_PTR id, DWORD_PTR reference) {
+    ++hookAttempts;
     if (!w->allowHook) return false;
     CHECK(!w->hook);
     w->hook = hook;
@@ -74,7 +78,8 @@ static void RemoveWindowSubclass(HWND w, Procedure, UINT_PTR id) {
     if (w->id == id) w->hook = nullptr;
 }
 static LRESULT DefSubclassProc(HWND, UINT, WPARAM, LPARAM) { return 0; }
-static bool QueryPerformanceCounter(LARGE_INTEGER *value) { value->QuadPart = 1; return true; }
+static LONG64 ticks;
+static bool QueryPerformanceCounter(LARGE_INTEGER *value) { value->QuadPart = ++ticks; return true; }
 static bool QueryPerformanceFrequency(LARGE_INTEGER *value) { value->QuadPart = 1; return true; }
 template<class T> static void release(T *&object) {
     if (object) object->Release();
@@ -84,27 +89,61 @@ template<class T> static void release(T *&object) {
 static struct { HWND window; UINT message; WPARAM w; LPARAM l; } notice;
 static struct { DWORD (*run)(void *); void *context; } work;
 static int submissions;
+static bool acceptWork = true, acceptPost = true;
 static bool PostMessageW(HWND target, UINT message, WPARAM w, LPARAM l) {
+    if (!acceptPost) return false;
     CHECK(!notice.window);
     notice = { target, message, w, l };
     return true;
 }
 static bool QueueUserWorkItem(DWORD (*run)(void *), void *context, int) {
     CHECK(!work.run && "The previous wait is still pending");
+    if (!acceptWork) return false;
     work = { run, context };
     ++submissions;
     return true;
 }
-static void completeWait() {
+static void finishWorker() {
     CHECK(work.run);
     work.run(work.context);
     work = {};
+}
+static void dispatchNotice() {
     const auto result = notice;
     notice = {};
-    result.window->send(result.message, result.w, result.l);
+    if (result.window) result.window->send(result.message, result.w, result.l);
 }
 
 #include "winFrame.h"
+
+#ifdef MARKI_CLOCK_BRIDGE
+// Host-only entry points for the deterministic Kotlin/Native binding tests.
+static Window left{nullptr}, right{nullptr}, leftPanel{&left}, rightPanel{&right};
+static Window first{&leftPanel}, second{&rightPanel}, sibling{&right};
+extern "C" {
+void *driver_window(int index) {
+    HWND handles[] = { &left, &right, &leftPanel, &rightPanel, &first, &second, &sibling };
+    return handles[index];
+}
+void driver_parent(void *window, void *parent) { ((HWND)window)->parent = (HWND)parent; }
+void driver_visible(void *window, int value) { ((HWND)window)->shown = value; }
+void driver_allow(void *window, int value) { ((HWND)window)->allowHook = value; }
+void driver_retire(void *window) { ((HWND)window)->send(WM_NCDESTROY); }
+void driver_move(void *window) { ((HWND)window)->send(WM_WINDOWPOSCHANGED); }
+int driver_hooked(void *window) { return ((HWND)window)->hook != nullptr; }
+int driver_attempts() { return hookAttempts; }
+int driver_submissions() { return submissions; }
+int driver_pending() { return work.run != nullptr; }
+int driver_live() { return liveObjects; }
+void driver_accept(int submit, int post) { acceptWork = submit; acceptPost = post; }
+void driver_finish() { finishWorker(); }
+void driver_dispatch() { dispatchNotice(); }
+}
+#else
+static void completeWait() {
+    finishWorker();
+    dispatchNotice();
+}
 
 struct Client {
     void *source;
@@ -180,3 +219,4 @@ int main() {
     CHECK(!root.hook && !panel.hook && !group.hook && !child.hook);
     std::puts("Passed stalled wait, latest monitor, ancestor show, paint recovery, close and hook rollback");
 }
+#endif

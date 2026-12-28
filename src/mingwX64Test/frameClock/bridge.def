@@ -1,0 +1,19 @@
+package = io.github.hshevin.marki.system
+headers = frame.h
+headerFilter = frame.h
+compilerOpts = -D_WIN32=1
+---
+void *driver_window(int index);
+void driver_parent(void *window, void *parent);
+void driver_visible(void *window, int value);
+void driver_allow(void *window, int value);
+void driver_retire(void *window);
+void driver_move(void *window);
+int driver_hooked(void *window);
+int driver_attempts(void);
+int driver_submissions(void);
+int driver_pending(void);
+int driver_live(void);
+void driver_accept(int submit, int post);
+void driver_finish(void);
+void driver_dispatch(void);

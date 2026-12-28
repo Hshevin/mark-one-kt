@@ -6,7 +6,7 @@
 // Kit, Kotlin or the subclass cross the wait. Closing a view never joins a driver call.
 struct VBlankWait {
     LONG refs, busy;
-    HWND window;
+    void *volatile destination;
     HMONITOR monitor;
     UINT message;
     UINT_PTR cookie;
@@ -28,7 +28,7 @@ struct WinFrameSource {
     HMONITOR monitor;
     UINT message;
     UINT_PTR cookie;
-    bool visible, rebind;
+    bool visible, rebind, hooked;
     void *owner;
     KitFrameSignal signal;
     long long pending;
@@ -82,38 +82,115 @@ static DWORD WINAPI waitForFrame(void *data) {
     }
     InterlockedExchange64(&wait->nanos, nanos);
     InterlockedExchange(&wait->busy, 0);
-    PostMessageW(wait->window, wait->message, wait->cookie, (LPARAM)token);
+    // A view can migrate while the driver is blocked. Only the wake-up address is
+    // shared with attach/close. The original token always travels with this result.
+    HWND target = (HWND)InterlockedCompareExchangePointer(&wait->destination, nullptr, nullptr);
+    if (target) PostMessageW(target, wait->message, wait->cookie, (LPARAM)token);
     releaseWait(wait);
     return 0;
 }
 
-static bool refreshFrameBinding(WinFrameSource *f, bool checkMonitor) {
-    bool visible = f->window && f->root && IsWindowVisible(f->window) && !IsIconic(f->root);
-    if (!checkMonitor && visible == f->visible) return false;
+static LRESULT CALLBACK frameMessage(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+
+static void unwatchFrameWindows(WinFrameSource *f) {
+    f->pending = 0;
+    if (f->wait) InterlockedExchangePointer(&f->wait->destination, nullptr);
+    if (f->hooked) RemoveWindowSubclass(f->window, frameMessage, f->cookie);
+    f->hooked = false;
+    f->root = nullptr;
+    while (f->ancestors) {
+        FrameAncestor *entry = f->ancestors;
+        f->ancestors = entry->next;
+        RemoveWindowSubclass(entry->window, frameMessage, f->cookie);
+        free(entry);
+    }
+}
+
+// Store the immediate parent first. A panel can be reparented without changing the
+// target HWND or even the root, so comparing only the endpoints misses migrations.
+static bool sameFrameWindows(WinFrameSource *f, HWND root) {
+    if (!f->hooked || root != f->root) return false;
+    HWND child = f->window;
+    for (FrameAncestor *p = f->ancestors; p; p = p->next) {
+        if (GetAncestor(child, GA_PARENT) != p->window) return false;
+        child = p->window;
+    }
+    return child == root;
+}
+
+static void watchFrameWindows(WinFrameSource *f, HWND root, HWND retiring) {
+    if (!root || root == retiring || !SetWindowSubclass(f->window, frameMessage, f->cookie, (DWORD_PTR)f)) return;
+    f->hooked = true;
+    f->root = root;
+    FrameAncestor **tail = &f->ancestors;
+    for (HWND child = f->window; child != root; ) {
+        HWND parent = GetAncestor(child, GA_PARENT);
+        FrameAncestor *entry = (FrameAncestor *)calloc(1, sizeof(FrameAncestor));
+        if (!entry || !parent || parent == child || parent == retiring ||
+            !SetWindowSubclass(parent, frameMessage, f->cookie, (DWORD_PTR)f)) {
+            free(entry);
+            unwatchFrameWindows(f);
+            return;
+        }
+        entry->window = parent;
+        *tail = entry;
+        tail = &entry->next;
+        child = parent;
+    }
+    if (f->wait) InterlockedExchangePointer(&f->wait->destination, f->window);
+}
+
+int marki_frame_host_visible(void *window, void *hwnd) {
+    HWND target = window ? ((Kit *)window)->window : (HWND)hwnd;
+    HWND root = target ? GetAncestor(target, GA_ROOT) : nullptr;
+    return root && IsWindowVisible(target) && !IsIconic(root);
+}
+
+static int refreshFrameBinding(WinFrameSource *f, HWND target, bool retry, HWND retiring = nullptr) {
+    bool changed = target || retiring;
+    if (target || retiring) {
+        unwatchFrameWindows(f);
+        if (target) f->window = target;
+        if (retiring && f->window == retiring) f->window = nullptr;
+    }
+    HWND root = f->window ? GetAncestor(f->window, GA_ROOT) : nullptr;
+    if (f->hooked && !sameFrameWindows(f, root)) {
+        unwatchFrameWindows(f);
+        changed = true;
+    }
+    if (f->window && !f->hooked && (changed || retry)) {
+        watchFrameWindows(f, root, retiring);
+        changed = true;
+    }
+    bool visible = root && IsWindowVisible(f->window) && !IsIconic(root);
     HMONITOR monitor = visible ? MonitorFromWindow(f->window, MONITOR_DEFAULTTONEAREST) : nullptr;
-    if (visible == f->visible && monitor == f->monitor) return false;
-    f->visible = visible;
-    f->monitor = monitor;
-    f->rebind = true;
-    return true;
+    if (changed || f->visible != visible || f->monitor != monitor) {
+        changed = true;
+        f->pending = 0;
+        f->rebind = true;
+        f->visible = visible;
+        f->monitor = monitor;
+    }
+    return (visible ? MARKI_FRAME_VISIBLE : 0) | (changed ? MARKI_FRAME_CHANGED : 0) |
+           (f->window && !f->hooked ? MARKI_FRAME_UNBOUND : 0);
+}
+
+int marki_frame_sync(void *clock, void *hwnd, int retry) {
+    return refreshFrameBinding((WinFrameSource *)clock, (HWND)hwnd, retry != 0);
 }
 
 int marki_frame_visible(void *clock) {
-    WinFrameSource *f = (WinFrameSource *)clock;
-    // A tick can discover that an ancestor became hidden before any child notification.
-    // Remember that observation so the next show or paint can wake the suspended group.
-    refreshFrameBinding(f, false);
-    return f->visible;
+    return (marki_frame_sync(clock, nullptr, 0) & MARKI_FRAME_VISIBLE) != 0;
 }
 
 int marki_frame_request(void *clock, long long token) {
     WinFrameSource *f = (WinFrameSource *)clock;
-    if (!f->monitor) return 0;
+    if (!f->hooked || !f->monitor) return 0;
     if (!f->wait) {
         VBlankWait *wait = (VBlankWait *)calloc(1, sizeof(VBlankWait));
         if (!wait) return 0;
         wait->refs = 1;
-        wait->window = f->window;
+        wait->destination = f->window;
         wait->message = f->message;
         wait->cookie = f->cookie;
         f->wait = wait;
@@ -145,7 +222,7 @@ static void receiveFrame(WinFrameSource *f, long long token) {
     if (!f->pending || !wait || wait->token != token || InterlockedCompareExchange(&wait->busy, 0, 0)) return;
     long long requested = f->pending;
     f->pending = 0;
-    if (requested != token) {
+    if (requested != token || (refreshFrameBinding(f, nullptr, false) & MARKI_FRAME_CHANGED)) {
         // The cancelled wait is over. Ask the UI to give a fresh native request a full
         // deadline. Never spend a new group on an old output's timestamp.
         f->signal(f->owner, 0, 0);
@@ -161,16 +238,10 @@ static LRESULT CALLBACK frameMessage(HWND window, UINT message, WPARAM w, LPARAM
         receiveFrame(f, (long long)l);
         return 0;
     }
-    if (message == WM_NCDESTROY) {
-        RemoveWindowSubclass(window, frameMessage, id);
-        if (f->window == window) f->window = nullptr;
-        if (f->root == window) f->root = nullptr;
-        for (FrameAncestor *p = f->ancestors; p; p = p->next)
-            if (p->window == window) p->window = nullptr;
-    }
     if (message == WM_WINDOWPOSCHANGED || message == WM_SHOWWINDOW || message == WM_SIZE ||
-        message == WM_DISPLAYCHANGE || message == WM_NCDESTROY || (message == WM_PAINT && !f->visible)) {
-        if (refreshFrameBinding(f, true) || message == WM_DISPLAYCHANGE) {
+        message == WM_DISPLAYCHANGE || message == WM_NCDESTROY || message == WM_PAINT) {
+        int state = refreshFrameBinding(f, nullptr, false, message == WM_NCDESTROY ? window : nullptr);
+        if ((state & MARKI_FRAME_CHANGED) || message == WM_DISPLAYCHANGE) {
             f->rebind = true;
             f->signal(f->owner, 0, 0);
         }
@@ -184,44 +255,21 @@ void *marki_frame_open(void *window, void *hwnd, void *owner, KitFrameSignal sig
     WinFrameSource *f = (WinFrameSource *)calloc(1, sizeof(WinFrameSource));
     if (!f) return nullptr;
     f->window = window ? ((Kit *)window)->window : (HWND)hwnd;
-    f->root = GetAncestor(f->window, GA_ROOT);
     f->message = RegisterWindowMessageW(L"MarkI.Frame.VBlank");
     f->cookie = (UINT_PTR)InterlockedIncrement64(&nextCookie);
     f->owner = owner;
     f->signal = signal;
-    refreshFrameBinding(f, true);
-    if (!f->message || !f->root || !SetWindowSubclass(f->window, frameMessage, f->cookie, (DWORD_PTR)f)) {
+    if (f->message) refreshFrameBinding(f, nullptr, true);
+    if (!f->hooked) {
         marki_frame_close(f);
         return nullptr;
-    }
-    // A container can show or hide its whole subtree without sending the child a message.
-    // Stop at GA_ROOT: owners of top-level popups are not visibility ancestors.
-    for (HWND child = f->window; child != f->root; ) {
-        HWND parent = GetAncestor(child, GA_PARENT);
-        FrameAncestor *entry = (FrameAncestor *)calloc(1, sizeof(FrameAncestor));
-        if (!entry || !parent || parent == child ||
-            !SetWindowSubclass(parent, frameMessage, f->cookie, (DWORD_PTR)f)) {
-            free(entry);
-            marki_frame_close(f);
-            return nullptr;
-        }
-        entry->window = parent;
-        entry->next = f->ancestors;
-        f->ancestors = entry;
-        child = parent;
     }
     return f;
 }
 
 void marki_frame_close(void *clock) {
     WinFrameSource *f = (WinFrameSource *)clock;
-    if (f->window) RemoveWindowSubclass(f->window, frameMessage, f->cookie);
-    while (f->ancestors) {
-        FrameAncestor *entry = f->ancestors;
-        f->ancestors = entry->next;
-        if (entry->window) RemoveWindowSubclass(entry->window, frameMessage, f->cookie);
-        free(entry);
-    }
+    unwatchFrameWindows(f);
     releaseWait(f->wait);
     free(f);
 }
