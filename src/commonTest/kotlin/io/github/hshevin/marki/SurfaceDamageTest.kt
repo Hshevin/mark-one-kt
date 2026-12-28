@@ -93,6 +93,92 @@ class SurfaceDamageTest {
         }
     }
 
+    @Test fun queuedRepairSurvivesRepeatedExposuresAndDoesNotSpinOnceDelivered() {
+        var color = red
+        body = { fill(right, color) }
+        OffscreenBuffer(320, 160).use { buffer ->
+            fun sample() = buffer.snapshot().use { it.pixel(right.centerX.toInt(), right.centerY.toInt()) }
+            buffer.paint { paint(null, it) }
+            for (before in 1..4) {
+                val old = color
+                color = if (old == red) blue else red
+                surface.invalidateArea(right)
+                repeat(before) {
+                    buffer.paint { assertFalse(paint(left, it).complete) }
+                    assertTrue(requests.isEmpty())
+                }
+                assertEquals(old, sample())
+                assertNull(issued())
+                repeat(3) {
+                    buffer.paint { assertFalse(paint(left, it).complete) }
+                    surface.flushRedraw()
+                }
+                assertTrue(requests.isEmpty(), "a permanently covered view must not spin")
+                buffer.paint { assertTrue(paint(null, it).complete) }
+                assertEquals(color, sample())
+            }
+            repeat(2) { surface.unwritableExposure() }
+            assertNull(surface.lastPaint)
+            assertNull(issued())
+            surface.unwritableExposure()
+            surface.flushRedraw()
+            assertTrue(requests.isEmpty())
+            buffer.paint { assertTrue(paint(null, it).complete) }
+        }
+    }
+
+    @Test fun evenAFullNativeExposureProtectsAdjacentHostPixels() {
+        body = { fill(Rect(308.0, 5.0, 38.0, 21.0), red) }
+        OffscreenBuffer(360, 160).use { buffer ->
+            for (width in listOf(320.0, 360.0)) {
+                buffer.paint {
+                    it.fill(Rect(0.0, 0.0, 360.0, 160.0), blue)
+                    assertTrue(paint(bounds.copy(w = width), it).complete)
+                }
+                buffer.snapshot().use {
+                    assertEquals(red, it.pixel(316, 15))
+                    assertEquals(blue, it.pixel(321, 15))
+                }
+            }
+        }
+    }
+
+    @Test fun fractionalHostClipsNeverBlendTheSameBorderTwice() {
+        for (scale in listOf(1.0, 1.25, 2.0)) {
+            val edge = 40.5 / scale
+            body = { fill(Rect(0.0, 0.0, 90.0, edge), red) }
+            OffscreenBuffer((320 * scale).toInt(), (160 * scale).toInt(), scale).use { buffer ->
+                fun sample() = buffer.snapshot().use { it.pixel(15, 40) }
+                buffer.paint { paint(null, it, scale) }
+                val reference = sample()
+                buffer.paint {
+                    val coverage = Rect(0.0, edge, 80.0, 32.0)
+                    val actual = paint(coverage, it, scale)
+                    assertFalse(actual.complete)
+                    assertTrue(actual.area.top >= edge)
+                }
+                assertEquals(reference, sample())
+                assertNull(issued())
+                buffer.paint { assertTrue(paint(null, it, scale).complete) }
+                assertEquals(reference, sample())
+            }
+        }
+    }
+
+    @Test fun combiningSequencesUseTheirClipWhenEstimatingInk() {
+        var words = "A" + "\u0301".repeat(8)
+        val line = Rect(5.0, 88.0, 60.0, 22.0)
+        val parent = Rect(4.0, 6.0, 118.0, 138.0)
+        body = { inside(parent) { label(words, line, 14.0, red) } }
+        paint()
+        val output = TestCanvas()
+        paint(Rect(4.0, 6.0, 118.0, 14.0), output)
+        assertEquals(listOf(words), output.labels)
+        words = "B"
+        surface.invalidateObserved(line)
+        assertNotNull(issued()).includes(parent)
+    }
+
     @Test fun glyphOverhangSurvivesBothAnExposedEdgeAndTheDamageComparison() {
         val box = Rect(40.0, 64.0, 48.0, 4.0)
         var text = "A"

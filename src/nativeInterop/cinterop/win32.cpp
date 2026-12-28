@@ -345,7 +345,10 @@ static void draw(Kit *k, const RECT &update) {
     WinTarget &target = k->target;
     HRESULT hr = target.prepare(canvas, k->window, pixels);
     if (FAILED(hr)) return failedDraw(k, hr);
-    const bool retained = target.valid;
+    // Full exposures may include applications drawing translucent primitives directly.
+    // Preserve destination pixels only when the host has a real subrectangle to repair.
+    const bool retained = target.valid && !IsRectEmpty(&update) &&
+        (update.left > box.left || update.top > box.top || update.right < box.right || update.bottom < box.bottom);
     canvas.target->SetDpi((float)(96 * k->scale), (float)(96 * k->scale));
     canvas.inWindow = true;
     canvas.failed = false;

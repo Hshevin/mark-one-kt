@@ -301,7 +301,8 @@ int marki_paint_area(void *canvas, double *xywh) {
     // GTK may merge damage from our request, an expose and other widgets. Preserve its actual clip.
     double l, t, r, b;
     cairo_clip_extents(canvas, &l, &t, &r, &b);
-    if (cairo_status(canvas) != CAIRO_STATUS_SUCCESS || !(l < r && t < b)) return 0;
+    if (cairo_status(canvas) != CAIRO_STATUS_SUCCESS || !(l < r && t < b) ||
+        !isfinite(l) || !isfinite(t) || !isfinite(r) || !isfinite(b)) return -1;
     xywh[0] = l;
     xywh[1] = t;
     xywh[2] = r - l;

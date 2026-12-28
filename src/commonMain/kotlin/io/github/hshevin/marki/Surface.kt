@@ -118,6 +118,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         observedRedraw = false
         action?.sent = true
         paintState.request(null)
+        paintState.submitted()
         peer.redraw()
     }
 
@@ -288,6 +289,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val area = paintState.requested(::refresh)
         if (!open || !observedRedraw) return
         observedRedraw = false
+        paintState.submitted()
         if (area == null) peer.redraw() else peer.redrawArea(area)
     }
 
@@ -353,6 +355,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     internal fun exposing(area: Rect?, rectangular: Boolean, draw: () -> Unit) =
         paintState.exposing(area, rectangular, draw)
+
+    internal fun unwritableExposure() {
+        if (open && paintState.unwritable()) {
+            paintState.request(null)
+            scheduleRedraw()
+        }
+    }
 
     internal fun layout(draw: (MutableList<Hit>, String?, String?) -> Unit) {
         dirty = false

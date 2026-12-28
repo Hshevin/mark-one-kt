@@ -33,6 +33,19 @@ private fun Rect.align(density: Double): Rect {
     return Rect(l, t, ceil(right * density) / density - l, ceil(bottom * density) / density - t)
 }
 
+// Request damage outwards, but never enlarge a borrowed clip. Repainting a partial physical
+// pixel over its old antialiased colour would blend that edge twice.
+private fun Rect.wholePixels(density: Double): Rect {
+    if (!(density > 0 && density.isFinite())) return this
+    val l = pixel(left * density)
+    val t = pixel(top * density)
+    val r = pixel(right * density)
+    val b = pixel(bottom * density)
+    if (l == ceil(l) && t == ceil(t) && r == floor(r) && b == floor(b)) return this
+    return Rect(ceil(l) / density, ceil(t) / density, (floor(r) - ceil(l)).coerceAtLeast(0.0) / density,
+        (floor(b) - ceil(t)).coerceAtLeast(0.0) / density)
+}
+
 private fun Colors.matches(other: Colors) = this === other ||
     paper == other.paper && text == other.text && secondary == other.secondary && disabled == other.disabled &&
     hairline == other.hairline && outline == other.outline && hover == other.hover && pressed == other.pressed &&
@@ -88,6 +101,16 @@ private class Ink(
     words: String?, val curve: List<Pt>?,
 ) {
     private val text = words?.let { WeakReference(it) }
+    private val unbounded = words?.hasUnboundedInk() == true
+
+    fun touches(damage: Rect) = clip?.intersects(damage) != false &&
+        (unbounded || damage.intersects(area.inkBounds(kind, size)))
+
+    fun visibleIn(bounds: Rect): Rect? {
+        if (unbounded) return if (clip == null) bounds else clip.intersection(bounds)
+        val box = area.inkBounds(kind, size)
+        return if (clip != null) clip.intersection(box) else box
+    }
 
     fun matches(
         box: Rect, limit: Rect?, paint: Rgba, operation: Int, width: Double, words: String?, points: List<Pt>?,
@@ -134,7 +157,7 @@ internal class PaintTrace(
     fun matches(box: Rect, scale: Double, palette: Colors) =
         safe && bounds == box && density == scale && colors.matches(palette)
 
-    // Only compare actual render targets. A GTK input pass uses a separate Pango context.
+    // Only compare actual render targets, even if a pre-layout uses a different font context.
     fun finishText(canvas: Canvas) {
         if (text && comparable && canvas is TextMeasurementCanvas) {
             fontKey = canvas.textMeasurementKey ?: return complex()
@@ -165,9 +188,7 @@ internal class PaintTrace(
         if (!layoutOnly) {
             val repaint = clip ?: return false
             for (index in span.start until span.end) {
-                val command = old[index]
-                if (command.clip?.intersects(repaint) != false &&
-                    repaint.intersects(command.area.inkBounds(command.kind, command.size))) return false
+                if (old[index].touches(repaint)) return false
             }
         }
         for (index in span.start until span.end) {
@@ -210,8 +231,7 @@ internal class PaintTrace(
                 else Ink(box, limit, color, kind, size, words, curve)
             }
         }
-        if (comparable && clip != null && (!clip.intersects(box.inkBounds(kind, size)) ||
-                limit?.intersects(clip) == false)) {
+        if (comparable && clip != null && !ink.last().touches(clip)) {
             skipped++
             return false
         }
@@ -237,9 +257,7 @@ internal class PaintTrace(
         }
         val before = previous.ink
         fun include(command: Ink) {
-            val area = command.area.inkBounds(command.kind, command.size)
-            val visible = command.clip?.let { it.intersection(area) ?: return } ?: area
-            change.include(visible)
+            command.visibleIn(bounds)?.let(change::include)
         }
         if (before.size == ink.size) {
             for (i in ink.indices) {
@@ -286,12 +304,23 @@ internal class SurfacePaintState {
     private var displayed: PaintTrace? = null
     private var candidate: PaintTrace? = null
     private var retry = false
-    private var recovering = false
+    private enum class Repair { NONE, QUEUED, SENT }
+    private var repair = Repair.NONE
     private var beforeRequest = false
     var last: SurfacePaint? = null
         private set
 
     val canRetain get() = displayed?.safe == true
+
+    fun submitted() {
+        if (repair == Repair.QUEUED) repair = Repair.SENT
+    }
+
+    fun unwritable(): Boolean {
+        displayed = null
+        last = null
+        return needsRepair(true)
+    }
 
     fun request(area: Rect?, checkLayout: Boolean = false, compareOnly: Boolean = false) {
         val next = pending
@@ -354,10 +383,10 @@ internal class SurfacePaintState {
         // The host limits writes even for an unsolicited exposure or a pending full repaint.
         // Whether those writes form a usable baseline is decided independently below.
         val allowed = host.area
-        val clip = if (allowed == null || allowed.covers(bounds)) null
-            else allowed.intersection(bounds) ?: Rect(bounds.x, bounds.y, 0.0, 0.0)
+        val writable = allowed?.let { it.intersection(bounds) ?: Rect(bounds.x, bounds.y, 0.0, 0.0) }
+        val clip = writable?.takeUnless { it.covers(bounds) }?.wholePixels(scene.density)
         val trace = PaintTrace(bounds, scene.density, scene.colors, clip)
-        trace.draw(scene, draw)
+        trace.draw(scene, draw, clip ?: writable)
         trace.finishText(scene.canvas)
         if (clip != null) {
             // A second edit, embedder-only layout or environment change can arrive between the
@@ -365,7 +394,7 @@ internal class SurfacePaintState {
             // for a scene whose old and new ink was not covered. Repair it on the next turn.
             trace.extend(displayed, frame)
             val required = frame.request(displayed)
-            retry = !trace.sameFonts(displayed) ||
+            retry = clip !== writable || !trace.sameFonts(displayed) ||
                 !frame.awaitingInk && (required == null || !clip.outset(1e-7).covers(required))
         }
         // Bounding boxes can hide holes. A queued update has not yet reached the OS and
@@ -374,19 +403,19 @@ internal class SurfacePaintState {
         candidate = trace
     }
 
-    private fun PaintTrace.draw(scene: Scene, draw: () -> Unit) {
+    private fun PaintTrace.draw(scene: Scene, draw: () -> Unit, writable: Rect? = null) {
         val old = scene.paintTrace
         val canvas = scene.canvas
-        if (clip != null) canvas.save()
+        if (writable != null) canvas.save()
         try {
-            if (clip != null) canvas.clip(clip)
+            if (writable != null) canvas.clip(writable)
             reuse(displayed)
             scene.paintTrace = this
             draw()
         } finally {
             reuse(null)
             scene.paintTrace = old
-            if (clip != null) canvas.restore()
+            if (writable != null) canvas.restore()
         }
     }
 
@@ -396,11 +425,16 @@ internal class SurfacePaintState {
         displayed = candidate?.takeIf { success && !retry && it.safe }
         painting = null
         candidate = null
-        // A native parent may mask part of the view indefinitely. Ask for one full repair,
-        // then stay on the full path until a complete frame is actually available.
-        val repair = success && retry && !recovering
-        recovering = success && retry
-        return repair
+        return needsRepair(success && retry)
+    }
+
+    private fun needsRepair(incomplete: Boolean): Boolean {
+        // Another expose can arrive before the main loop delivers the queued request.
+        // Suppress repetitions only after the host actually received one, to avoid spinning
+        // while a native parent masks this view indefinitely.
+        if (!incomplete) repair = Repair.NONE
+        else if (repair != Repair.SENT) repair = Repair.QUEUED
+        return repair == Repair.QUEUED
     }
 
     fun clear() {
@@ -408,7 +442,7 @@ internal class SurfacePaintState {
         painting = null
         candidate = null
         displayed = null
-        recovering = false
+        repair = Repair.NONE
         last = null
     }
 }

@@ -54,6 +54,7 @@ private fun COpaquePointer?.window() = this!!.asStableRef<Window>().get()
 internal fun Surface.exposingNative(context: COpaquePointer, draw: () -> Unit) = memScoped {
     val box = allocArray<DoubleVar>(4)
     val status = marki_paint_area(context, box)
+    if (status < 0) return@memScoped unwritableExposure()
     val area = if (status == 0) null else Rect(box[0], box[1], box[2], box[3])
     exposing(area, status != 2, draw)
 }
