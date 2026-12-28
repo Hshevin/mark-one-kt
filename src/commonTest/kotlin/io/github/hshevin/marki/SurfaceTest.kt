@@ -51,6 +51,26 @@ class SurfaceTest {
         }
     }
 
+    @Test fun aButtonReappearingAfterAHiddenFrameCannotActivateOrReleaseIntoTheDocument() {
+        val search = TextField("search", "Search")
+        fun draw(show: Boolean) = frame {
+            surface.field(this, search, area, style)
+            if (show) hit("close", button) { events += "close" }
+        }
+        surface.focus(search)
+        draw(true)
+        events.clear()
+        surface.press(button.center)
+        draw(false)
+        draw(true)
+        surface.move(button.center)
+        surface.release(button.center)
+        assertTrue(events.isEmpty())
+        assertSame(search, surface.editing)
+        assertFalse(surface.pressed)
+        surface.close()
+    }
+
     @Test fun buttonResolvesBeforeEndingAnEditThatMovesTheButton() {
         var editing = true
         val title = TextField("title", "Title", onEnd = { editing = false }) { events += it }

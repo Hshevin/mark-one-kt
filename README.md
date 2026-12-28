@@ -174,6 +174,7 @@ strip.overflow?.let { box ->
 ```
 
 - 示例中的 `select`、`close` 和 `showList` 由宿主提供。列表从全部标签生成，可复用 `MenuState` 或系统菜单。用 `TabItem.closable` 控制该帧是否为关闭按钮留位。操作前按稳定 ID 复核文档。
+- 独立窗口中按 F6 进入控件导航，Tab 或 Shift+Tab 切换，空格或 Enter 执行，Esc 退出。换序后焦点跟随原标签，隐藏或关闭后不会移给占用原位置的按钮。若关闭按钮在按住时消失，即使松开前又恢复显示，`Controls` 也会取消这次点击。嵌入时由宿主分发快捷键，标签条本身不拦截键盘。
 - 标签等宽。`pitch` 是相邻起点的距离，包含末尾的 `gap`，`slot.bounds` 排除间隔。普通模式按可用宽度平分，步长上限为 `maxPitch`。多项平分后不足 `minPitch` 或传入 `forceCompact = true` 时进入紧凑模式。
 - 多项紧凑模式会从传入区域内预留 `overflowWidth` 给列表按钮。当前项最多占 `compactMaxPitch`，剩余空间不足 `minPitch` 或当前 ID 已失效时只留列表。单项不生成列表，仍按 `closable` 提供关闭按钮。空列表没有热区。
 - 宿主自管输入时，用同一逻辑坐标系调用 `strip.hit(at)`。只有 `TabHit.Body(id)` 可作为原生拖动起点。`TabHit.Close(id)` 优先于主体，`TabHit.Overflow` 打开列表，间隔和空白返回 `null`。宿主接管已按下的手势时调用 `surface.cancelPointer()` 或 `controls.cancel()`。标签条不持有指针、文档或窗口，也不会重排、拆分或关闭任何内容。

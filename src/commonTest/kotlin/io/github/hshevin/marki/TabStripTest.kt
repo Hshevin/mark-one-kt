@@ -10,6 +10,34 @@ class TabStripTest {
     )
     private val tabs = List(10) { TabItem("doc/$it", "Same title") }
 
+    @Test fun aCloseButtonThatLeftTheStripCannotResumeAnEarlierPress() {
+        val controls = Controls {}
+        var closes = 0
+        fun frame(compact: Boolean): Rect? {
+            val strip = TabStrip(area, tabs.take(2), tabs[1].id, style, forceCompact = compact)
+            val scene = controls.scene(TestCanvas(), palette, 1.0)
+            for (slot in strip.visible) {
+                val tab = slot.item
+                scene.item("tab/${tab.id}", slot.bounds, tab.title, subject = tab.id) { fail("tab selected") }
+                scene.button("close/${tab.id}", "×", checkNotNull(slot.close), subject = tab.id) { closes++ }
+            }
+            return strip.visible.firstOrNull { it.item == tabs.first() }?.close
+        }
+        val point = assertNotNull(frame(false)).center
+        assertTrue(controls.press(point))
+        assertNull(frame(true))
+        frame(false)
+        assertTrue(controls.pressed)
+        assertNull(controls.pressedId)
+        controls.release(point)
+        assertFalse(controls.pressed)
+        assertEquals(0, closes)
+        assertTrue(controls.press(point))
+        frame(false)
+        controls.release(point)
+        assertEquals(1, closes)
+    }
+
     @Test fun equalPitchIncludesTheGapAndKeepsTitleAndCloseInHostCoordinates() {
         val first = tabs.first()
         val single = TabStrip(area, listOf(first), first.id, style)

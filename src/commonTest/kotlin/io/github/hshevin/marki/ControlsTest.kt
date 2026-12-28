@@ -118,6 +118,29 @@ class ControlsTest {
         assertEquals(before, events)
     }
 
+    @Test fun aTemporaryReplacementOrDisableCancelsTheClickEvenAfterTheOriginalReturns() {
+        var activated = 0
+        fun frame(subject: String, enabled: Boolean = true) {
+            scene().button("close", "Close", box, subject = subject, enabled = enabled) { activated++ }
+        }
+        frame("one")
+        assertTrue(controls.press(box.center))
+        frame("two")
+        frame("one")
+        controls.release(box.center)
+        assertEquals(0, activated)
+        assertTrue(controls.press(box.center))
+        frame("one", enabled = false)
+        frame("one")
+        controls.release(box.center)
+        assertEquals(0, activated)
+        assertTrue(controls.press(box.center))
+        controls.scene(snapshot = true) { hits, hover, down -> Scene(surface, palette, 1.0, hits, hover, down) }
+        frame("one")
+        controls.release(box.center)
+        assertEquals(1, activated)
+    }
+
     @Test fun snapshotKeepsLiveTargetsAndHoverOnlyRepaintsTheAffectedArea() {
         val areas = mutableListOf<Rect>()
         var activated = false

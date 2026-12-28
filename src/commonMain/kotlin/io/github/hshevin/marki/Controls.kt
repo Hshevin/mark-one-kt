@@ -7,8 +7,9 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     internal val targets = mutableListOf<Hit>()
     private var over: String? = null
     private var held: Hit? = null
+    private var interrupted = false
     val pressed get() = held != null
-    internal val pressedId get() = held?.id
+    internal val pressedId get() = if (interrupted) null else held?.id
     val hovering get() = over != null
     val hits: List<Hit> get() = targets
 
@@ -121,13 +122,23 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
 
     /** Build a custom scene. A snapshot borrows hover and press state without replacing live targets. */
     fun <S : Scene> scene(snapshot: Boolean = false, make: (MutableList<Hit>, String?, String?) -> S): S =
-        if (snapshot) make(mutableListOf(), over, held?.id) else begin(make)
+        if (snapshot) make(mutableListOf(), over, pressedId) else begin(make)
 
     internal inline fun <T> begin(draw: (MutableList<Hit>, String?, String?) -> T): T {
+        // The previous live frame is complete here, including for hosts that draw after scene().
+        // Keep capture until release, but a vanished button cannot resume an earlier click.
+        val first = held
+        if (first != null && first.track == null && !interrupted && targets.none { first.matchesButton(it) }) {
+            interrupted = true
+            if (over == first.id) over = null
+        }
         current = false
         targets.clear()
-        return draw(targets, over, held?.id)
+        return draw(targets, over, pressedId)
     }
+
+    private fun Hit.matchesButton(next: Hit) = id == next.id && role == next.role &&
+        subject == next.subject && next.track == null && !next.passive
 
     private fun highlight(previous: String?, next: Hit?) {
         val repaint = feedback ?: return invalidate()
@@ -168,6 +179,8 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
 
     internal inline fun release(point: Pt, activate: (Hit) -> Unit) {
         val first = held ?: return
+        val valid = !interrupted
+        interrupted = false
         held = null
         val last = targets.hitAt(point)
         over = last?.id
@@ -180,13 +193,14 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
             }
             first.track.invoke(point)
             first.run()
-        } else if (first.id == last?.id && last.role == first.role && last.subject == first.subject && !last.passive) activate(last)
+        } else if (valid && last != null && first.matchesButton(last)) activate(last)
     }
 
     fun cancel() {
         val previous = held
         if (previous == null && over == null) return
         over = null
+        interrupted = false
         held = null
         previous?.cancel?.invoke()
         invalidate()

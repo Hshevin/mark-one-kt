@@ -436,6 +436,78 @@ class SemanticsTest {
         assertSame(field, keys.editing)
     }
 
+    @Test fun documentCommandsFollowTheTabOnReorderAndNeverJumpToItsReplacement() {
+        var tabs = listOf(TabItem("a", "Draft"), TabItem("b", "Draft"), TabItem("c", "Draft"))
+        var width = 460.0
+        val window = Window(options, peer) { win ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    val bar = Rect(5.0, 4.0, width, 32.0)
+                    val strip = TabStrip(bar, tabs, "b")
+                    scene.describe(ControlInfo("tabs", bar, "Documents", Role.LIST))
+                    for (slot in strip.visible) {
+                        val item = slot.item
+                        scene.item("select/${item.id}", slot.bounds, item.title, slot.selected, parent = "tabs",
+                            subject = item.id, count = tabs.size, index = tabs.indexOf(item)) {
+                            events += "select ${item.id}"
+                        }
+                        slot.close?.let {
+                            scene.button("close/${item.id}", "×", it, name = "Close ${item.title}", subject = item.id) {
+                                tabs = tabs.filterNot { tab -> tab.id == item.id }
+                                events += "close ${item.id}"
+                                win.invalidate()
+                            }
+                        }
+                    }
+                    strip.overflow?.let { scene.button("list", "All", it) { events += "list" } }
+                }
+            }
+        }
+        val keys = window.surface
+        fun paint() = window.paint(TestCanvas(), bounds, 1.0, false)
+        fun send(name: String, reverse: Boolean = false) = assertTrue(keys.key(Key(name, shift = reverse)))
+        paint()
+        send("f6")
+        send("tab")
+        paint()
+        val close = keys.semantics.nodes.single { it.info.focused }
+        assertEquals("close/a", close.info.id)
+        tabs = listOf(tabs[2], tabs[1], tabs[0].copy(title = "Changed"))
+        paint()
+        assertEquals(close.serial, keys.semantics.focus)
+        assertEquals("Close Changed", keys.semantics.nodes.single { it.info.focused }.info.name)
+        send("enter")
+        send("space") // The layout is dirty. No button has inherited the closed tab's focus.
+        assertEquals(listOf("close a"), events)
+        assertFalse(keys.perform(close.serial, Act.PRESS))
+        send("tab")
+        paint()
+        val old = keys.semantics.nodes.single { it.info.focused }
+        assertEquals("select/c", old.info.id)
+        width = 112.0
+        paint()
+        assertNull(keys.semantics.focus)
+        assertFalse(keys.perform(old.serial, Act.PRESS))
+        val current = keys.semantics.nodes.single { it.info.selected }
+        assertEquals("select/b", current.info.id)
+        assertEquals(1, current.info.index)
+        assertEquals(2, current.info.count)
+        assertEquals(keys.semantics.nodes.first().serial, current.parent)
+        send("tab", reverse = true)
+        send("space")
+        width = 24.0
+        paint()
+        assertEquals("list", keys.semantics.nodes.single { it.info.focused }.info.id)
+        width = 460.0
+        paint()
+        assertNull(keys.semantics.focus)
+        send("enter")
+        send("escape")
+        assertEquals(listOf("close a", "list"), events)
+        assertFalse(keys.perform(old.serial, Act.PRESS))
+        keys.close()
+    }
+
     @Test fun listNavigationAfterF6DoesNotActivateThePreviouslyFocusedRow() {
         val list = ListView()
         var selected = 0
