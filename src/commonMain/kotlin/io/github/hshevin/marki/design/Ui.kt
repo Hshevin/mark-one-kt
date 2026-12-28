@@ -8,23 +8,39 @@ annotation class UiDsl
 /** A declaration scope. Keep application state, TextField and callbacks outside the paint. */
 @UiDsl
 class Ui internal constructor(
-    private val container: Node, val theme: Theme, private val ids: MutableSet<String>,
+    private val container: Node, val theme: Theme, internal val registry: IdRegistry, val ids: UiIds = UiIds.Root,
+    internal val stretchedColumn: Boolean = true,
 ) {
     internal fun add(node: Node) {
-        require(node.id.isNotBlank() && ids.add(node.id)) { "Missing or duplicate component id '${node.id}'" }
+        reserve(node.id, node.component)
         container.children += node
     }
 
-    private fun group(
+    internal fun reserve(id: String, type: String) = registry.register(id, type, container)
+
+    internal fun scoped(path: UiIds, type: String): Ui {
+        registry.register(path.prefix, type, container, scope = true)
+        return Ui(container, theme, registry, path, stretchedColumn)
+    }
+
+    internal fun child(node: Node, path: UiIds = ids) = Ui(node, theme, registry, path,
+        stretchedColumn && node.group?.axis == Axis.VERTICAL && node.group.align == Align.STRETCH &&
+            (node.layer == null || node.component == "Region") && node.layoutMotion == null && node.component != "Dialog")
+
+    internal fun group(
         id: String, component: String, size: Size, group: Group, content: Ui.() -> Unit,
     ) {
-        val node = Node(id, component, theme, size, group)
+        val node = Node(ids[id], component, theme, size, group)
         add(node)
-        Ui(node, theme, ids).content()
+        child(node).content()
     }
 
     /** 局部替换主题。只影响此块内的声明，跨深浅色时用 panel 同时提供背景。 */
-    fun themed(theme: Theme, content: Ui.() -> Unit) = Ui(container, theme, ids).content()
+    fun themed(theme: Theme, content: Ui.() -> Unit) {
+        val local = if (this.theme.motion.reduced && !theme.motion.reduced)
+            theme.copy(motion = theme.motion.copy(reduced = true)) else theme
+        Ui(container, local, registry, ids, stretchedColumn).content()
+    }
 
     /** 沿横向分配宽度，按子项最小宽度换行。关闭 wrap 前先检查窄窗。 */
     fun row(
@@ -79,7 +95,7 @@ class Ui internal constructor(
 
     /** 在裁剪后的局部坐标绘制画布。内部的语义和命中由绘制者通过 Scene 注册。 */
     fun custom(id: String, size: Size, draw: Scene.(Rect) -> Unit) {
-        add(Node(id, "Custom", theme, size, draw = { _, at, _ ->
+        add(Node(ids[id], "Custom", theme, size, draw = { _, at, _ ->
             scene.inside(at) { scene.draw(Rect(0.0, 0.0, at.w, at.h)) }
         }))
     }

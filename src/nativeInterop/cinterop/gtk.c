@@ -14,30 +14,99 @@ int marki_gtk_iteration(void) { return g_main_context_iteration(NULL, FALSE); }
 typedef struct {
     KitEvents events;
     KitContext context;
+    KitOpenFiles files;
     void (*child_closed)(void *);
     gboolean hosted, select_all, read_only;
     KitGtkClick last;
     GtkWidget *window, *overlay, *canvas, *field, *editor;
     GdkRectangle bounds;
     GtkCssProvider *style;
+    PangoContext *measure;
+    PangoLanguage *measure_language;
+    double measure_dpi;
+    guint64 measure_epoch;
+    guint measure_serial, widget_serial;
+    int measure_scale;
     int token, composing, running, placed, ending, deferred;
     int background, foreground;
 } Kit;
 
 #include "gtkAccess.h"
 #include "gtkDesktop.h"
+#include "gtkFrame.h"
+#include "gtkTextMeasurement.h"
+
+// GTK traverses overlay children after drawing the main canvas. A draw callback
+// can detach an editor or even close its host. Track the GTK thread's draw scope
+// independently of the Kit lifetime.
+static unsigned draw_depth;
+static void retire_widget(GtkWidget *widget);
+#include "gtkChild.h"
 
 static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     Kit *w = data;
     cairo_save(cr);
+    ++draw_depth;
+    if (!w->hosted) remember_layout(w, cr);
     w->events.paint(w->events.owner, cr, gtk_widget_get_allocated_width(canvas),
                     gtk_widget_get_allocated_height(canvas), gtk_widget_get_scale_factor(canvas),
                     marki_system_dark(gtk_widget_get_toplevel(canvas)));
+    --draw_depth;
     cairo_restore(cr);
     return TRUE;
 }
 
 void marki_context_bind(void *window, KitContext callback) { ((Kit *)window)->context = callback; }
+
+// Only text/uri-list is registered. Never ask GIO to mount or resolve a remote location.
+static gboolean deliver_files(Kit *w, gchar **uris) {
+    if (!w->files || !uris) return FALSE;
+    GPtrArray *paths = g_ptr_array_new_with_free_func(g_free);
+    for (gchar **uri = uris; *uri; ++uri) {
+        gchar *host = NULL;
+        gchar *name = g_filename_from_uri(*uri, &host, NULL);
+        if (name && g_path_is_absolute(name) && !g_str_has_prefix(name, "//") &&
+            (!host || !*host || g_ascii_strcasecmp(host, "localhost") == 0)) {
+            gchar *path = g_filename_to_utf8(name, -1, NULL, NULL, NULL);
+            if (path) g_ptr_array_add(paths, path);
+        }
+        g_free(name);
+        g_free(host);
+    }
+    gboolean accepted = paths->len && w->files(w->events.owner, (const char *const *)paths->pdata, paths->len);
+    // The callback can close the window and release its owner.
+    g_ptr_array_unref(paths);
+    return accepted;
+}
+
+static gboolean drop_files(GtkWidget *widget, GdkDragContext *context, gint x, gint y, guint time, gpointer data) {
+    (void)x; (void)y; (void)data;
+    GdkAtom target = gtk_drag_dest_find_target(widget, context, NULL);
+    if (target == GDK_NONE) return FALSE;
+    gtk_drag_get_data(widget, context, target, time);
+    return TRUE;
+}
+
+static void receive_files(GtkWidget *widget, GdkDragContext *context, gint x, gint y,
+                          GtkSelectionData *selection, guint info, guint time, gpointer data) {
+    (void)widget; (void)x; (void)y; (void)info;
+    g_object_ref(context);
+    gchar **uris = gtk_selection_data_get_uris(selection);
+    gboolean accepted = deliver_files(data, uris);
+    g_strfreev(uris);
+    gtk_drag_finish(context, accepted, FALSE, time);
+    g_object_unref(context);
+}
+
+void marki_files_bind(void *window, KitOpenFiles callback) {
+    Kit *w = window;
+    if (!w->window || w->hosted || !callback) return;
+    w->files = callback;
+    GtkTargetEntry target = { "text/uri-list", 0, 0 };
+    gtk_drag_dest_set(w->window, GTK_DEST_DEFAULT_MOTION | GTK_DEST_DEFAULT_HIGHLIGHT, &target, 1, GDK_ACTION_COPY);
+    g_signal_connect(w->window, "drag-drop", G_CALLBACK(drop_files), w);
+    g_signal_connect(w->window, "drag-data-received", G_CALLBACK(receive_files), w);
+}
 
 static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
     Kit *w = data;
@@ -88,8 +157,11 @@ static gboolean blur(GtkWidget *widget, GdkEvent *event, gpointer data) {
 }
 
 static gboolean key_event(GtkWidget *widget, GdkEventKey *key, gpointer data) {
-    (void)widget;
     Kit *w = data;
+    // Let the native subtree handle text, IME, shortcuts and its own Tab chain.
+    for (GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(widget)); focus; focus = gtk_widget_get_parent(focus)) {
+        if (g_object_get_data(G_OBJECT(focus), plane_key)) return FALSE;
+    }
     gboolean up = key->type == GDK_KEY_RELEASE;
     if (!up && w->composing) return FALSE;
     int ctrl = key->state & GDK_CONTROL_MASK, alt = key->state & GDK_MOD1_MASK;
@@ -125,6 +197,8 @@ static void destroyed(GtkWidget *widget, gpointer data) {
 
 static gboolean position(GtkOverlay *overlay, GtkWidget *child, GdkRectangle *bounds, gpointer data) {
     (void)overlay;
+    NativePlane *plane = g_object_get_data(G_OBJECT(child), plane_key);
+    if (plane) { *bounds = plane->clip; return TRUE; }
     Kit *w = data;
     if (child != w->field) return FALSE;
     *bounds = w->bounds;
@@ -203,6 +277,7 @@ void marki_destroy(void *window) {
         g_signal_handlers_disconnect_by_data(w->overlay, w);
         g_object_unref(w->overlay);
     } else if (w->window) gtk_widget_destroy(w->window);
+    g_clear_object(&w->measure);
     g_object_unref(w->style);
     g_free(w);
 }
@@ -211,6 +286,33 @@ void marki_invalidate(void *window) {
     Kit *w = window;
     if (w->canvas) gtk_widget_queue_draw(w->canvas);
 }
+void marki_invalidate_area(void *window, double x, double y, double width, double height) {
+    GtkWidget *canvas = ((Kit *)window)->canvas;
+    if (!canvas) return;
+    // GTK takes logical integers even on HiDPI displays. Round both edges independently.
+    const double l = MAX(0., floor(x)), t = MAX(0., floor(y));
+    const double r = MIN(gtk_widget_get_allocated_width(canvas), ceil(x + width));
+    const double b = MIN(gtk_widget_get_allocated_height(canvas), ceil(y + height));
+    if (r > l && b > t) gtk_widget_queue_draw_area(canvas, (int)l, (int)t, (int)(r - l), (int)(b - t));
+    else gtk_widget_queue_draw(canvas);
+}
+
+int marki_paint_area(void *canvas, double *xywh) {
+    // GTK may merge damage from our request, an expose and other widgets. Preserve its actual clip.
+    double l, t, r, b;
+    cairo_clip_extents(canvas, &l, &t, &r, &b);
+    if (cairo_status(canvas) != CAIRO_STATUS_SUCCESS || !(l < r && t < b) ||
+        !isfinite(l) || !isfinite(t) || !isfinite(r) || !isfinite(b)) return -1;
+    xywh[0] = l;
+    xywh[1] = t;
+    xywh[2] = r - l;
+    xywh[3] = b - t;
+    cairo_rectangle_list_t *parts = cairo_copy_clip_rectangle_list(canvas);
+    const int rectangular = parts && parts->status == CAIRO_STATUS_SUCCESS && parts->num_rectangles == 1;
+    if (parts) cairo_rectangle_list_destroy(parts);
+    return rectangular ? 1 : 2;
+}
+
 void marki_close(void *window) {
     Kit *w = window;
     if (w->window) gtk_window_close(GTK_WINDOW(w->window));
@@ -364,6 +466,22 @@ void marki_show_editor(void *window, int visible) {
     marki_gtk_show_editor(window, visible);
 }
 
+static gboolean destroy_detached_widget(gpointer widget) {
+    gtk_widget_destroy(GTK_WIDGET(widget));
+    return G_SOURCE_REMOVE;
+}
+
+static void retire_widget(GtkWidget *widget) {
+    if (!draw_depth) {
+        gtk_widget_destroy(widget);
+        return;
+    }
+    // Detach input and ATK immediately. The idle owns no window or Kotlin pointer.
+    gtk_widget_hide(widget);
+    gtk_widget_set_sensitive(widget, FALSE);
+    g_idle_add_full(G_PRIORITY_HIGH_IDLE, destroy_detached_widget, g_object_ref(widget), g_object_unref);
+}
+
 char *marki_end_edit(void *window) {
     Kit *w = window;
     if (!w->editor || w->ending) return NULL;
@@ -375,7 +493,7 @@ char *marki_end_edit(void *window) {
     else gtk_text_view_reset_im_context(GTK_TEXT_VIEW(w->editor));
     char *result = contents(w);
     detached(w->editor, w);
-    gtk_widget_destroy(field);
+    retire_widget(field);
     return result;
 }
 
@@ -417,31 +535,54 @@ void marki_dispose(char *value) { g_free(value); }
 static void color(cairo_t *cr, unsigned c) {
     cairo_set_source_rgba(cr, ((c >> 16) & 255) / 255., ((c >> 8) & 255) / 255., (c & 255) / 255., (c >> 24) / 255.);
 }
+// Cairo saves its graphics state but not the path under construction. Leave a borrowed
+// context's unfinished path untouched, including across legacy primitives and Pango text.
+static cairo_path_t *borrow_path(cairo_t *cr) {
+    if (!cairo_has_current_point(cr)) return NULL;
+    cairo_path_t *pending = cairo_copy_path(cr);
+    cairo_new_path(cr);
+    return pending;
+}
+
+static void return_path(cairo_t *cr, cairo_path_t *pending) {
+    if (!pending) return;
+    cairo_append_path(cr, pending);
+    cairo_path_destroy(pending);
+}
+
 void marki_save(void *cr) { cairo_save(cr); }
 void marki_restore(void *cr) { cairo_restore(cr); }
 void marki_translate(void *cr, double x, double y) { cairo_translate(cr, x, y); }
 void marki_clip(void *cr, double x, double y, double w, double h) {
+    cairo_path_t *pending = borrow_path(cr);
     cairo_rectangle(cr, x, y, w, h);
     cairo_clip(cr);
+    return_path(cr, pending);
 }
 void marki_fill(void *cr, double x, double y, double w, double h, int argb) {
+    cairo_path_t *pending = borrow_path(cr);
     color(cr, argb);
     cairo_rectangle(cr, x, y, w, h);
     cairo_fill(cr);
+    return_path(cr, pending);
 }
 void marki_circle(void *cr, double x, double y, double radius, int argb) {
+    cairo_path_t *pending = borrow_path(cr);
     color(cr, argb);
     cairo_arc(cr, x, y, radius, 0, 2 * G_PI);
     cairo_fill(cr);
+    return_path(cr, pending);
 }
 void marki_curve(void *cr, double x, double y, double cx, double cy, double dx, double dy,
                double ex, double ey, double width, int argb) {
+    cairo_path_t *pending = borrow_path(cr);
     color(cr, argb);
     cairo_set_line_width(cr, width);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_move_to(cr, x, y);
     cairo_curve_to(cr, cx, cy, dx, dy, ex, ey);
     cairo_stroke(cr);
+    return_path(cr, pending);
 }
 static void text_line(PangoLayout *line, const char *words, double size, int strong, int fixed) {
     PangoFontDescription *font = pango_font_description_new();
@@ -453,9 +594,12 @@ static void text_line(PangoLayout *line, const char *words, double size, int str
     pango_layout_set_text(line, words, -1);
     pango_layout_set_single_paragraph_mode(line, TRUE);
 }
+
 double marki_measure(void *window, void *cr, const char *words, double size, int strong, int fixed) {
     Kit *w = window;
-    PangoLayout *line = cr ? pango_cairo_create_layout(cr) : gtk_widget_create_pango_layout(w->canvas, NULL);
+    if (!cr && (!w || !w->canvas)) return -1;
+    PangoLayout *line = cr ? pango_cairo_create_layout(cr) : layout_current(w)
+        ? pango_layout_new(w->measure) : gtk_widget_create_pango_layout(w->canvas, NULL);
     text_line(line, words, size, strong, fixed);
     int width;
     pango_layout_get_size(line, &width, NULL);
@@ -463,6 +607,7 @@ double marki_measure(void *window, void *cr, const char *words, double size, int
     return (double)width / PANGO_SCALE;
 }
 void marki_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int strong, int center, int fixed) {
+    cairo_path_t *pending = borrow_path(cr);
     PangoLayout *line = pango_cairo_create_layout(cr);
     text_line(line, words, size, strong, fixed);
     pango_layout_set_width(line, (int)(w * PANGO_SCALE));
@@ -474,4 +619,8 @@ void marki_text(void *cr, double x, double y, double w, double h, const char *wo
     cairo_move_to(cr, x, y + round((h - height) * 0.5));
     pango_cairo_show_layout(cr, line);
     g_object_unref(line);
+    cairo_new_path(cr);
+    return_path(cr, pending);
 }
+
+#include "gtkDrawing.h"

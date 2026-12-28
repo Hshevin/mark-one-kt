@@ -3,11 +3,13 @@ package consumer
 import io.github.hshevin.marki.*
 
 /** A separate application. Exercise the public dependency, native linkage and real event loop. */
-fun main() {
+fun main(args: Array<String>) {
     checkTabStrip()
     val paper = Rgba(255, 255, 255)
     val ink = Rgba(32, 32, 32)
     val colors = Colors(paper, ink, ink, ink, ink, ink, ink, ink, ink, paper, ink)
+    if ("--file-probe" in args) return fileProbe(colors)
+    if ("--modal-probe" in args) return modalProbe(colors, "--compose" in args)
     checkAccessRegions(colors)
     val options = WindowOptions("io.github.hshevin.marki.consumer", "MarkI consumer", 480, 320) { colors }
     var drawn = false
@@ -45,6 +47,26 @@ fun main() {
     }
     check(drawn && measured && closed == 1)
     println("MarkI consumer opened, measured, painted and closed once")
+}
+
+/** Exercise two native batches without opening their contents or using the clipboard. */
+private fun fileProbe(colors: Colors) {
+    var count = 0
+    runWindow(WindowOptions("io.github.hshevin.marki.fileprobe", "MarkI File Probe", 480, 320) { colors }) { window ->
+        window.after(30_000) { window.requestClose() }
+        object : FileWindowContent {
+            override fun paint(scene: Scene, bounds: Rect) {
+                scene.fill(bounds, scene.colors.paper)
+                scene.label("Received $count batches", bounds, center = true)
+            }
+            override fun openFiles(paths: List<String>): Boolean {
+                println("FILES ${++count} " + paths.joinToString(" | ") { it.substringAfterLast('/').substringAfterLast('\\') })
+                if (count == 2) window.post { window.requestClose() }
+                return true
+            }
+        }
+    }
+    check(count == 2)
 }
 
 /** An embedded host can measure and hit-test a dynamic strip before opening a native window. */

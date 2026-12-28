@@ -13,7 +13,8 @@ private fun CPointer<ByteVar>?.takeString(): String? {
 
 private open class SystemLayout(
     private val window: COpaquePointer? = null, private val drawing: COpaquePointer? = null,
-) : Canvas by LayoutCanvas {
+) : Canvas by LayoutCanvas, TextMeasurementCanvas {
+    override val textMeasurementKey get() = marki_text_epoch(window, drawing).takeIf { it != 0uL }
     override fun labelWidth(words: String, size: Double, strong: Boolean) =
         marki_measure(window, drawing, words, size, strong.flag(), 0).takeIf { it >= 0.0 }
     override fun fixedWidth(words: String, size: Double) =
@@ -25,7 +26,14 @@ private open class SystemLayout(
 @ExperimentalForeignApi
 fun systemCanvas(context: COpaquePointer): Canvas = SystemCanvas(context)
 
-private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing = context) {
+private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing = context), DrawingCanvas {
+    override fun concat(transform: Affine) = with(transform) { marki_concat(context, a, b, c, d, tx, ty) }
+    override fun drawImage(image: RasterImage, region: ImageRegion) = context.image(image, region)
+    override fun clipPath(path: VectorPath) = context.path(path, MARKI_PATH_CLIP)
+    override fun fillPath(path: VectorPath, color: Rgba) = context.path(path, MARKI_PATH_FILL, color.toArgb())
+    override fun strokePath(path: VectorPath, color: Rgba, width: Double) =
+        context.path(path, MARKI_PATH_STROKE, color.toArgb(), width)
+
     override fun save() = marki_save(context)
     override fun restore() = marki_restore(context)
     override fun translate(x: Double, y: Double) = marki_translate(context, x, y)
@@ -42,6 +50,14 @@ private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing =
 }
 
 private fun COpaquePointer?.window() = this!!.asStableRef<Window>().get()
+
+internal fun Surface.exposingNative(context: COpaquePointer, draw: () -> Unit) = memScoped {
+    val box = allocArray<DoubleVar>(4)
+    val status = marki_paint_area(context, box)
+    if (status < 0) return@memScoped unwritableExposure()
+    val area = if (status == 0) null else Rect(box[0], box[1], box[2], box[3])
+    exposing(area, status != 2, draw)
+}
 
 /** Both standalone hosts and a hosted GTK view use the same C event format. */
 internal fun Surface.nativePointer(kind: Int, at: Pt, dx: Double, dy: Double, flags: Int) {
@@ -63,6 +79,8 @@ internal abstract class SystemSurface : SurfacePeer {
 
     fun connect(surface: Surface) {
         check(link == null)
+        surface.installFrameClock(SystemFrameClock(handle))
+        surface.installNativeViews { systemNativeContainer(window = handle) }
         val access = AccessLink(surface)
         link = access
         marki_access_bind(handle, access.owner, access.callback)
@@ -115,7 +133,14 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
     }
 
     override fun showEditor(visible: Boolean) = marki_show_editor(handle, visible.flag())
-    override fun redraw() = marki_invalidate(handle)
+    override fun redraw() {
+        // The factory may enable accessibility before creation. Showing the window supplies
+        // the initial full paint, so there is no native target to invalidate at that point.
+        if (::handle.isInitialized && !disposed) marki_invalidate(handle)
+    }
+    override fun redrawArea(area: Rect) {
+        if (::handle.isInitialized && !disposed) marki_invalidate_area(handle, area.x, area.y, area.w, area.h)
+    }
     override fun paste() = marki_paste(handle).takeString()
     override fun chooseFile(title: String) = marki_choose(handle, title, 0).takeString()
     override fun chooseDirectory(title: String) = marki_choose(handle, title, 1).takeString()
@@ -142,7 +167,11 @@ internal fun createSystemWindow(options: WindowOptions, create: (Window) -> Wind
             val events = alloc<KitEvents>()
             events.owner = peer.ref.asCPointer()
             events.paint = staticCFunction { target, ctx, width, height, density, dark ->
-                target.window().paint(SystemCanvas(ctx!!), Rect(0.0, 0.0, width, height), density, dark != 0)
+                val window = target.window()
+                val drawing = checkNotNull(ctx)
+                window.surface.exposingNative(drawing) {
+                    window.paint(SystemCanvas(drawing), Rect(0.0, 0.0, width, height), density, dark != 0)
+                }
             }
             events.pointer = staticCFunction { target, kind, x, y, dx, dy, flags ->
                 target.window().surface.nativePointer(kind, Pt(x, y), dx, dy, flags)
@@ -170,6 +199,10 @@ internal fun createSystemWindow(options: WindowOptions, create: (Window) -> Wind
         } ?: return null
         marki_context_bind(peer.handle, staticCFunction { owner, x, y ->
             owner.window().surface.context(Pt(x, y)).flag()
+        })
+        if (peer.window.acceptsFiles) marki_files_bind(peer.handle, staticCFunction { owner, paths, count ->
+            val files = List(count) { index -> paths!![index]!!.toKString() }
+            owner.window().receiveFiles(files).flag()
         })
         peer.connect(peer.window.surface)
         ready = true

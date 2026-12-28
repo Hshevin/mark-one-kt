@@ -22,6 +22,62 @@ class LayoutInputTest {
     private val grip = Pt(26.0, 43.0)
     private var origin = Pt(20.0, 30.0)
 
+    @Test fun changingLayersCancelsADragEvenWithoutReaderQueriesOrDifferentIds() {
+        val bounds = Rect(0.0, 0.0, 180.0, 80.0)
+        fun draw(popup: Boolean) = surface.frame(1.0) { hits, over, down ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, over, down)
+            surface.describe(scene, bounds) {
+                if (popup) scene.modal()
+                scene.drag("grip", bounds, cancel = { calls += "cancel" }, finish = { calls += "finish" }) {
+                    calls += "move"
+                }
+            }
+        }
+        draw(false)
+        surface.press(grip)
+        draw(true)
+        surface.move(grip)
+        draw(false)
+        surface.release(grip)
+        assertEquals(listOf("move", "cancel"), calls)
+        draw(true)
+        surface.press(grip)
+        draw(true)
+        surface.release(grip)
+        assertEquals(listOf("move", "cancel", "move", "move", "finish"), calls)
+        surface.close()
+    }
+
+    @Test fun modalFocusRequiresADeclarationAndStillRespectsAnExternalHostOverlay() {
+        val bounds = Rect(0.0, 0.0, 260.0, 180.0)
+        fun draw() = surface.frame(1.0) { hits, over, down ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, over, down)
+            surface.describe(scene, bounds) {
+                surface.field(scene, field, bounds, style)
+                scene.modal()
+                surface.field(scene, other, bounds, style)
+            }
+        }
+        draw()
+        surface.focus(field, selectAll = true)
+        surface.focus(field, bounds, style)
+        assertNull(surface.focused)
+        surface.overlay(Controls {})
+        surface.focus(other, selectAll = true)
+        assertNull(surface.focused)
+        surface.overlay(null)
+        surface.focus(other, selectAll = true)
+        assertSame(other, surface.editing)
+        surface.cover(bounds)
+        assertFalse(surface.key(Key("escape")))
+        assertFalse(surface.key(Key("tab")))
+        surface.cover(null)
+        assertSame(other, surface.editing)
+        assertTrue(surface.key(Key("escape")))
+        assertNull(surface.focused)
+        surface.close()
+    }
+
     @Test fun aModalLayerKeepsLaterSiblingsDrawingWithoutPublishingTheirInput() {
         val canvas = TestCanvas()
         val hits = mutableListOf<Hit>()

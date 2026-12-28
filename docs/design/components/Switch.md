@@ -38,4 +38,4 @@ fun Ui.exampleSwitch(enabled: Boolean, update: (Boolean) -> Unit) {
 ./marki inspect Switch --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Buttons.kt#L78) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L19) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Buttons.kt#L86) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L34) · [组件索引](README.md) · [接入指南](../README.md)

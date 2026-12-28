@@ -23,6 +23,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
     }
 
     private val owner = WeakReference(view)
+    private var lifetime = AccessLifetime()
     private var enabled = false
     private var detached = false
     private var snapshot: Semantics? = null
@@ -46,6 +47,8 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
     var overlay: NSView? = null
         set(value) {
             if (field == value) return
+            lifetime.retire()
+            lifetime = AccessLifetime()
             field = value
             val parent = owner.get() ?: return
             if (enabled) {
@@ -83,7 +86,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         nodes = next.nodes.associateBy { it.serial }
         groups = next.nodes.groupBy { it.parent }
         val input = editor
-        val fieldId = input?.accessibilityIdentifier()
+        val fieldId = (source as? Surface)?.editingId ?: input?.accessibilityIdentifier()
         nativeSerial = if (input == null) null else next.nodes.firstOrNull {
             it.info.role == Role.FIELD && (if (fieldId == null) it.info.nativeEditor else it.info.id == fieldId)
         }?.serial
@@ -125,6 +128,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
 
     fun detach() {
         if (detached) return
+        lifetime.retire()
         detached = true
         editor = null
         overlay = null
@@ -140,7 +144,9 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         if (view == null) return emptyList()
         overlay?.let { return listOf(it) }
         query()
-        val children = childrenOf(0L, visible)
+        val native = (view as? MacView)?.childViews
+        val children = if (native.isNullOrEmpty()) childrenOf(0L, visible)
+            else childrenOf(0L, visible) + native.flatMap { it.elements }
         val input = editor
         return if (input != null && nativeSerial == null) children + input else children
     }
@@ -148,6 +154,9 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
     fun focused(): Any? {
         if (view == null) return null
         overlay?.let { return it.accessibilityFocusedUIElement() ?: it }
+        (view as? MacView)?.childViews?.firstOrNull { it.focused }?.let { child ->
+            return child.elements.firstNotNullOfOrNull { it.accessibilityFocusedUIElement() } ?: child.elements.firstOrNull()
+        }
         query()
         return focusedElement()
     }
@@ -157,6 +166,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
     fun hit(point: CValue<NSPoint>): Any? {
         val parent = view ?: return null
         overlay?.let { return it.accessibilityHitTest(point) ?: it }
+        (parent as? MacView)?.childViews?.asReversed()?.firstNotNullOfOrNull { it.hit(point) }?.let { return it }
         query()
         val windowPoint = parent.window?.convertPointFromScreen(point) ?: return null
         val local = parent.convertPoint(windowPoint, fromView = null).useContents { Pt(x, y) } - origin
@@ -188,7 +198,12 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         private fun perform(act: Act, text: String? = null): Boolean {
             val access = tree ?: return false
             if ((access.editor as? NSTextView)?.hasMarkedText() == true) return false
-            return allows(act) && access.source.perform(serial, act, text)
+            if (!allows(act)) return false
+            val lifetime = access.lifetime
+            val weakOwner = owner
+            return access.source.performWhileActive(serial, act, text) {
+                lifetime() && weakOwner.get()?.view != null
+            }
         }
 
         override fun accessibilityNotifiesWhenDestroyed() = true

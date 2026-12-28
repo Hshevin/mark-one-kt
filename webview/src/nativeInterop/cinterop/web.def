@@ -1,0 +1,6 @@
+package = io.github.hshevin.marki.webview.native
+headers = web.h
+headerFilter = web.h
+linkerOpts.osx = -framework WebKit -framework AppKit -framework Foundation
+linkerOpts.linux = -ldl
+linkerOpts.mingw = -lole32 -loleaut32 -luser32 -lshell32 -luuid

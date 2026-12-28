@@ -39,6 +39,47 @@ class MacViewTest {
         }
     }
 
+    @Test fun aQueuedReaderPressCannotCrossAnAccessibilityOverlay() = embedded { _, view, surface ->
+        val area = Rect(0.0, 0.0, 180.0, 48.0)
+        var called = 0
+        fun paint() = surface.frame(1.0) { hits, over, down ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, over, down)
+            surface.describe(scene, area) { scene.button("remove", "Remove", area) { called++ } }
+        }
+        fun nextTurn() {
+            var done = false
+            MainLoop.post { done = true }
+            val deadline = NSDate.dateWithTimeIntervalSinceNow(3.0)
+            while (!done && deadline.timeIntervalSinceNow > 0) {
+                NSRunLoop.mainRunLoop.runMode(NSDefaultRunLoopMode, NSDate.dateWithTimeIntervalSinceNow(.01))
+            }
+            assertTrue(done)
+        }
+        view.accessibilityChildren()
+        paint()
+        val button = view.accessibilityChildren().single() as NSAccessibilityElement
+        surface.invalidate()
+        assertTrue(button.accessibilityPerformPress())
+        paint()
+        view.accessibilityOverlay(NSView())
+        assertFalse(button.accessibilityPerformPress())
+        view.accessibilityOverlay(null)
+        nextTurn()
+        assertEquals(0, called)
+        surface.invalidate()
+        assertTrue(button.accessibilityPerformPress())
+        paint()
+        view.hidden = true
+        nextTurn()
+        assertEquals(0, called)
+        view.hidden = false
+        surface.invalidate()
+        assertTrue(button.accessibilityPerformPress())
+        paint()
+        nextTurn()
+        assertEquals(1, called)
+    }
+
     @Test fun anUnavailableBackingFallsBackToTheWindowContextWithoutLosingTheFrame() {
         val space = checkNotNull(CGColorSpaceCreateWithName(kCGColorSpaceSRGB))
         var allocations = 0

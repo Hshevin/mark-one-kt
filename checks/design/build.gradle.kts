@@ -1,8 +1,10 @@
 plugins { kotlin("multiplatform") }
 
 val sysroot = providers.gradleProperty("linuxSysroot").getOrElse("")
+val nativeExample = file("native")
 kotlin {
     for (target in listOf(macosArm64(), mingwX64(), linuxX64())) {
+        target.compilations["main"].defaultSourceSet.kotlin.srcDir(nativeExample.resolve(target.name))
         target.binaries.executable {
             baseName = "MarkIStarter"
             entryPoint = "starter.main"
@@ -12,7 +14,11 @@ kotlin {
             }
         }
     }
+    linuxX64().compilations["main"].cinterops.create("entry") {
+        definitionFile.set(nativeExample.resolve("entry.def"))
+    }
     sourceSets {
+        commonMain { kotlin.srcDir(nativeExample.resolve("common")) }
         commonMain.dependencies { implementation("io.github.hshevin:mark-one-kt:0.1.0-SNAPSHOT") }
     }
 }

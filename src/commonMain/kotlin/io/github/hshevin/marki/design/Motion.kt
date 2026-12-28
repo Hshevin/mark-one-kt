@@ -2,11 +2,9 @@ package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
 
-import kotlin.time.TimeSource
-
-/** One timer per region, even if multiple rows are changing. A first paint always shows final state. */
+/** Hover, toggles and explicitly animated content request the same one-shot tick. */
 internal class Transitions(
-    private val schedule: (Int, () -> Unit) -> Cancellation,
+    private val schedule: (() -> Unit) -> Cancellation,
     private val redraw: () -> Unit,
 ) {
     private class Track(var from: Double, var to: Double, var start: Long, var frame: Int) {
@@ -18,22 +16,25 @@ internal class Transitions(
         }
     }
 
-    private val origin = TimeSource.Monotonic.markNow()
+    var clock = MotionClock.System
     private val tracks = mutableMapOf<String, Track>()
-    private var timer: Cancellation? = null
+    private var pending: Cancellation? = null
     private var frame = 0
-    private var now = 0L
+    var now = 0L
+        private set
+    private var reduced = false
     private var moving = false
 
-    fun begin(time: Long = origin.elapsedNow().inWholeMilliseconds) {
+    fun begin(time: Long = clock.nowMillis(), reduced: Boolean = false) {
         frame++
         now = time
+        this.reduced = reduced
         moving = false
     }
 
     fun fraction(key: String, on: Boolean, duration: Int): Double {
         val goal = if (on) 1.0 else 0.0
-        if (duration == 0) return goal
+        if (duration == 0 || reduced) return goal
         val track = tracks.getOrPut(key) { Track(goal, goal, now, frame) }
         track.frame = frame
         val current = track.value(now, duration)
@@ -46,22 +47,22 @@ internal class Transitions(
         return current
     }
 
-    fun end() {
+    fun end(running: Boolean = false) {
         tracks.values.removeAll { it.frame != frame }
-        if (!moving) {
-            timer?.cancel()
-            timer = null
-        } else if (timer == null) {
-            timer = schedule(16) {
-                timer = null
+        if (reduced || !moving && !running) {
+            pending?.cancel()
+            pending = null
+        } else if (pending == null) {
+            pending = schedule {
+                pending = null
                 redraw()
             }
         }
     }
 
     fun clear() {
-        timer?.cancel()
-        timer = null
+        pending?.cancel()
+        pending = null
         tracks.clear()
     }
 }

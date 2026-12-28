@@ -1,8 +1,20 @@
 # MarkI 设计系统
 
+已有平台控件时，参见[原生子视图](../native-views.md)中的三端输入框、焦点和降级规则。
+
+要组合多个可编辑对象、确认弹窗和主从页面，可直接从[弹窗、表单与导航](composition.md)的联系人示例开始。
+
+希望数据变化自动触发更新时，参见[可观察状态](state.md)。用[局部更新](components/Region.md)让同一页内的区域分别复用声明与布局。查看[文字测量](text-measurement.md)了解字体或缩放变化时的处理。
+
+要为整组内容加进出场、手动控制进度或改变排版，参见[动效与减少动态效果](motion.md)。
+
 从[组件索引](components/README.md)选控件，用[界面配方](recipes.md)组合。需要自己绘制图形时仍可直接使用 [Scene](../../src/commonMain/kotlin/io/github/hshevin/marki/Scene.kt)。窗口、输入、滚动、键盘、系统读屏和取消由原有 MarkI 负责。设计包与旧 API 使用同一个框架依赖。
 
 需要固定侧栏或可停靠面板时，参见[工作区的可选主题适配](../workspace.md#可选主题适配)。布局默认固定，只有应用显式传入 `DockOptions()` 才允许用户调整面板结构。
+
+需要多列、树形目录或大数据浏览时，参见[表格与树](data.md)。文档包含原生单元格编辑、滚动与读屏操作、百万行消费端和可重跑的可视区计数。
+
+需要复用带输入框的组件时，先看[局部标识与稳定键](identity.md)。用局部名称描述子控件，用业务键标识重复出现的对象。
 
 ## 先跑一个页面
 
@@ -13,6 +25,8 @@
 ./marki docs Button
 ./marki preview
 ./marki preview SettingsPanel
+./marki preview Table
+./marki preview Tree --row 101100
 ```
 
 `preview` 打开可交互的应用，关窗后返回。Gallery 左侧目录可滚动，窄窗改用「目录」菜单。在「主题编辑器」输入品牌色、切换密度和圆角或开启「减少动态效果」。无效颜色会保留上一个可用值。点击「复制 Kotlin」可取走主题代码。窗口跟随系统或强制深浅色由 `window.appearance` 单独设置。
@@ -53,6 +67,8 @@ fun main() {
 | macOS ARM64 | `./gradlew -p checks/design linkDebugExecutableMacosArm64` | `checks/design/build/bin/macosArm64/debugExecutable/MarkIStarter.kexe --smoke` |
 | Linux x64 | `./gradlew -p checks/design linkDebugExecutableLinuxX64` | `checks/design/build/bin/linuxX64/debugExecutable/MarkIStarter.kexe --smoke` |
 | Windows x64 | `.\gradlew.bat -p checks/design linkDebugExecutableMingwX64` | `.\checks\design\build\bin\mingwX64\debugExecutable\MarkIStarter.exe --smoke` |
+
+独立消费端另有 `--data` 模式，可在百万行表格与十万节点树之间切换。用 `--data --smoke` 自动跳转至末行、打开原生编辑器、切换到树并输出每帧取值和绘制计数。
 
 ## 预览自己的声明
 
@@ -98,8 +114,8 @@ cp gallery/src/preview/Preview.kt tmp/MyScreen.kt
 ## 如何判断检查结果
 
 - 退出码 0 表示通过，1 表示发现问题，2 表示参数、构建或运行失败。加 `--json` 后，检查返回 `ok`、`frames` 和 `issues`。运行错误返回 `ok=false` 和 `error`。
-- 默认矩阵覆盖每个示例的 1080 × 760 浅色舒适 1 倍、360 × 640 深色舒适 1.25 倍和 720 × 560 浅色紧凑 2 倍，另测长标题、悬停、按压、焦点、菜单与主动裁剪。显式参数覆盖对应维度。指定单个内置页面只运行一次。单文件用例默认检查三组尺寸。
-- 检查比较实际的文字宽度、行高、容器尺寸、同级重叠、可见操作区域和读屏名称。普通文字对比度下限为 4.5，大字为 3，禁用态单独保留在记录中。按缩放取整后不足一像素的命中区会报告。菜单打开时只检查上层交互。虚拟列表的局部裁剪、相邻隐藏行、声明的省略和自绘像素允许越过内容边界。自绘区域的外框和注册动作仍受检查。
+- 默认矩阵覆盖每个示例的 1080 × 760 浅色舒适 1 倍、360 × 640 深色舒适 1.25 倍和 720 × 560 浅色紧凑 2 倍，另测长标题、悬停、按压、焦点、菜单、主动裁剪和窄窗末行。显式参数覆盖对应维度。指定单个内置页面只运行一次。单文件用例默认检查三组尺寸。
+- 检查比较实际的文字宽度、行高、容器尺寸、同级重叠、可见操作区域和读屏名称。普通文字对比度下限为 4.5，大字为 3，禁用态单独保留在记录中。按缩放取整后不足一像素的命中区会报告。菜单打开时只检查上层交互。虚拟列表、表格和树的局部裁剪、相邻隐藏行、声明的省略和自绘像素允许越过内容边界。自绘区域的外框和注册动作仍受检查。
 - 源码规则识别常见的颜色、字号、间距和边框字面量，跳过注释、字符串和 `custom` 绘制体。它不做跨文件类型推断。自绘的颜色语义、任意变换、真实输入法或读屏软件实际播报仍需人工或平台测试。
 - 已知坏例 `./marki check Broken` 必须返回 1，正常对照 `./marki check Intentional` 返回 0。`./marki check Subpixel --scale 1` 命中区过小，改为 `--scale 2` 可见。可以直接截图这些场景核对。
 

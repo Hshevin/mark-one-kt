@@ -37,4 +37,4 @@ fun Ui.exampleText(path: String) {
 ./marki inspect Text --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Text.kt#L19) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L54) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Text.kt#L19) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L69) · [组件索引](README.md) · [接入指南](../README.md)

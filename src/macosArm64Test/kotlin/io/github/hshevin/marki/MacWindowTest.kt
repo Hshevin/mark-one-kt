@@ -6,11 +6,84 @@ package io.github.hshevin.marki
 import kotlinx.cinterop.*
 import platform.AppKit.*
 import platform.Foundation.*
+import platform.darwin.NSObject
 import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.GC
 import kotlin.test.*
 
 class MacWindowTest {
+    /** AppKit owns the pasteboard. No synthetic mouse input or access to the user's clipboard. */
+    private class FileDrag(
+        private val target: NSWindow, private val board: NSPasteboard, private val mask: NSDragOperation,
+    ) : NSObject(), NSDraggingInfoProtocol {
+        override fun draggingDestinationWindow() = target
+        override fun draggingPasteboard() = board
+        override fun draggingSourceOperationMask() = mask
+        override fun draggingLocation() = NSMakePoint(5.0, 10.0)
+        override fun draggedImageLocation() = draggingLocation()
+        override fun draggedImage(): NSImage? = null
+        override fun draggingSource(): Any? = null
+        override fun draggingSequenceNumber() = 1L
+        override fun slideDraggedImageTo(screenPoint: CValue<NSPoint>) {}
+        override fun namesOfPromisedFilesDroppedAtDestination(dropDestination: NSURL): List<*>? = null
+        override fun draggingFormation() = 0L
+        override fun setDraggingFormation(draggingFormation: NSDraggingFormation) {}
+        override fun animatesToDestination() = false
+        override fun setAnimatesToDestination(animatesToDestination: Boolean) {}
+        override fun numberOfValidItemsForDrop() = 0L
+        override fun setNumberOfValidItemsForDrop(numberOfValidItemsForDrop: Long) {}
+        override fun enumerateDraggingItemsWithOptions(
+            enumOpts: NSDraggingItemEnumerationOptions, forView: NSView?, classes: List<*>,
+            searchOptions: Map<Any?, *>, usingBlock: (NSDraggingItem?, Long, CPointer<BooleanVar>?) -> Unit,
+        ) {}
+        override fun springLoadingHighlight() = 0L
+        override fun resetSpringLoading() {}
+    }
+
+    @Test fun openUrlsAndDragPasteboardsAcceptOnlyLocalFilesInOrder() {
+        val app = NSApplication.sharedApplication
+        app.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val batches = mutableListOf<List<String>>()
+        val host = MacWindow(options) {
+            object : FileWindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {}
+                override fun openFiles(paths: List<String>) = batches.add(paths)
+            }
+        }
+        val board = NSPasteboard.pasteboardWithUniqueName()
+        try {
+            val paths = listOf("/tmp/带 空格#1.txt", "/tmp/two 🌊")
+            val urls = listOf(NSURL.fileURLWithPath(paths[0]), assertNotNull(NSURL.URLWithString("https://example.org/x")),
+                assertNotNull(NSURL.URLWithString("file://other-host/share/file")), NSURL.fileURLWithPath(paths[1]))
+            host.application(app, openURLs = urls)
+            assertEquals(listOf(paths), batches)
+            host.application(app, openURLs = urls.subList(1, 3))
+            assertEquals(1, batches.size)
+            val items = urls.map { url ->
+                NSPasteboardItem().apply { assertTrue(setString(assertNotNull(url.absoluteString), NSPasteboardTypeFileURL)) }
+            }
+            assertTrue(board.writeObjects(items))
+            val move = FileDrag(host.native, board, NSDragOperationMove)
+            assertEquals(NSDragOperationNone, host.draggingEntered(move))
+            assertFalse(host.performDragOperation(move))
+            val copy = FileDrag(host.native, board, NSDragOperationCopy)
+            assertEquals(NSDragOperationCopy, host.draggingEntered(copy))
+            assertTrue(host.prepareForDragOperation(copy))
+            assertEquals(1, batches.size)
+            assertTrue(host.performDragOperation(copy))
+            assertEquals(listOf(paths, paths), batches)
+            board.clearContents()
+            assertTrue(board.setString("file:///tmp/text-only", NSPasteboardTypeString))
+            assertEquals(NSDragOperationNone, host.draggingEntered(copy))
+            assertFalse(host.performDragOperation(copy))
+            host.application(app, openURLs = listOf(urls.last()))
+            assertEquals(listOf(paths, paths, listOf(paths.last())), batches)
+        } finally {
+            board.releaseGlobally()
+            host.native.close()
+        }
+    }
+
     @Test fun textMetricsSurvivePrePaintHitTesting() {
         NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
         val probe = TextProbe()
@@ -134,6 +207,86 @@ class MacWindowTest {
             assertNull(host.editor)
             assertEquals(host.surface, window.firstResponder)
         }
+    }
+
+    @Test fun modalPageFieldAcceptsImmediateTypingAndOwnsNativeCommands() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val page = TextField("page", "Page", "128")
+        val body = TextField("search", "Search", "unchanged")
+        val box = Rect(12.0, 16.0, 180.0, 32.0)
+        val commands = mutableListOf<String>()
+        var visible = false
+        val host = MacWindow(options) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    window.field(scene, body, box)
+                    if (!visible) return
+                    scene.modal()
+                    scene.shield("shade", bounds)
+                    window.field(scene, page, box)
+                }
+                override fun key(event: Key): Boolean {
+                    if (event.name != "j") return false
+                    visible = true
+                    window.invalidate()
+                    window.focus(page, selectAll = true)
+                    return true
+                }
+                override fun fieldKey(field: TextField, event: Key): Boolean {
+                    assertSame(page, field)
+                    commands += event.name + " " + field.text
+                    visible = false
+                    window.finishText()
+                    window.invalidate()
+                    return true
+                }
+            }
+        }
+        val native = host.native
+        fun send(code: UShort, text: String) {
+            native.sendEvent(assertNotNull(NSEvent.keyEventWithType(NSEventTypeKeyDown, NSMakePoint(0.0, 0.0),
+                0uL, NSProcessInfo.processInfo.systemUptime, native.windowNumber, null, text, text, false, code)))
+        }
+        try {
+            native.alphaValue = 0.0
+            native.ignoresMouseEvents = true
+            native.animationBehavior = NSWindowAnimationBehaviorNone
+            native.orderFront(null)
+            if (!native.keyWindow) native.becomeKeyWindow()
+            native.makeFirstResponder(host.surface)
+            host.surface.accessibilityChildren()
+            host.drawFields()
+            send(38u, "j")
+            assertTrue(visible)
+            val editor = assertNotNull(host.editor, "the opening key must focus the modal field before repaint")
+            assertEquals(editor, native.firstResponder)
+            assertEquals(3uL, editor.selectedRange.useContents { length })
+            send(26u, "7")
+            assertEquals("7", page.text)
+            host.drawFields()
+            assertEquals(editor, host.surface.accessibilityFocusedUIElement())
+            assertEquals(listOf<Any>(editor), host.surface.accessibilityChildren())
+            editor.setMarkedText("pin", NSMakeRange(3u, 0u), NSMakeRange(NSNotFound.toULong(), 0u))
+            assertTrue(editor.hasMarkedText())
+            val range = editor.selectedRange
+            host.owner.focus(page, selectAll = true)
+            assertTrue(NSEqualRanges(range, editor.selectedRange))
+            assertFalse(host.owner.surface.key(Key("enter")))
+            assertFalse(host.owner.surface.key(Key("escape")))
+            assertTrue(commands.isEmpty())
+            editor.type("2")
+            assertEquals("72", page.text)
+            send(36u, "\r")
+            assertNull(host.editor)
+            assertEquals(host.surface, native.firstResponder)
+            host.drawFields()
+            send(38u, "j")
+            assertEquals(2uL, assertNotNull(host.editor).selectedRange.useContents { length })
+            send(53u, "\u001b")
+            assertNull(host.editor)
+            assertEquals(listOf("enter 72", "escape 72"), commands)
+            assertEquals("unchanged", body.text)
+        } finally { native.close() }
     }
 
     @Test fun tabImmediatelyAfterSwitchingContentEditsTheNewField() {

@@ -82,9 +82,9 @@ class SplitPane(
                 scene.adjustable(id, name, at, Role.SPLITTER, range, null, { value }, ::resize)
             }
             var start: Double? = null
-            scene.drag(id, at, name, cancel = {
+            scene.previewDrag(id, at, name, cancel = {
                 if (changed && value != preferred) onResize(preferred)
-            }, accessible = false) { point ->
+            }, finish = {}) { point ->
                 val current = axis.coordinate(point)
                 val initial = start
                 if (initial == null) start = current

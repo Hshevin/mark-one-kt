@@ -70,6 +70,10 @@ typedef void (*KitPointer)(void *owner, int kind, double x, double y, double dx,
 typedef int (*KitContext)(void *owner, double x, double y);
 void marki_context_bind(void *window, KitContext callback);
 
+// Standalone windows opt in separately. Local UTF-8 paths are borrowed only for this call.
+typedef int (*KitOpenFiles)(void *owner, const char *const *paths, int count);
+void marki_files_bind(void *window, KitOpenFiles callback);
+
 typedef struct {
     void *owner;
     void (*paint)(void *, void *, double, double, double, int);
@@ -98,6 +102,20 @@ void marki_run(void *window);
 void marki_destroy(void *window);
 void marki_close(void *window);
 void marki_invalidate(void *window);
+// View-local logical units. A zero result requires a complete draw, including after target loss.
+void marki_invalidate_area(void *window, double x, double y, double w, double h);
+// -1 is unwritable, 0 requires a full frame, 1 is one writable rectangle, 2 may contain holes.
+int marki_paint_area(void *canvas, double *xywh);
+// Native child planes are kept separate from EDIT and the borrowed paint context.
+void *marki_child_open(void *window, void *hwnd);
+void *marki_child_parent(void *plane);
+int marki_child_win32(void);
+int marki_child_focused(void *plane);
+void marki_child_return_focus(void *plane);
+void marki_child_place(void *plane, double x, double y, double w, double h,
+                       double left, double top, double right, double bottom, double density);
+void marki_child_visible(void *plane, int visible);
+void marki_child_close(void *plane);
 int marki_composing(void *window);
 int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password);
@@ -119,6 +137,8 @@ void marki_fill(void *canvas, double x, double y, double w, double h, int argb);
 void marki_circle(void *canvas, double x, double y, double radius, int argb);
 void marki_curve(void *canvas, double x, double y, double cx, double cy, double dx, double dy,
                double ex, double ey, double width, int argb);
+// Thread-local font revision for this context. Zero means input must be measured directly.
+unsigned long long marki_text_epoch(void *window, void *drawing);
 // Exactly one of window (pre-paint input) or canvas (drawing) is supplied. Negative on failure.
 double marki_measure(void *window, void *canvas, const char *text, double size, int strong, int fixed);
 void marki_text(void *canvas, double x, double y, double w, double h, const char *words,

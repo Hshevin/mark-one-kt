@@ -8,17 +8,60 @@ import platform.CoreGraphics.*
 import platform.Foundation.*
 import platform.darwin.NSObject
 import kotlin.math.round
+import kotlin.native.concurrent.ThreadLocal
 
 internal fun Rect.native() = NSMakeRect(x, y, w, h)
 internal fun Rgba.native() = NSColor.colorWithSRGBRed(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
 
-private fun labelFont(size: Double, strong: Boolean) =
-    if (strong) NSFont.boldSystemFontOfSize(size) else NSFont.systemFontOfSize(size)
-private fun fixedFont(size: Double) = NSFont.monospacedSystemFontOfSize(size, NSFontWeightRegular)
+// Keep the exact system faces alive across offscreen autorelease pools. Repeatedly releasing
+// the last reference can give a subsequent lookup a default font at a different point size.
+@ThreadLocal
+private object MacFonts {
+    private class Entry(val size: Double, val font: NSFont)
 
-private object MacLayout : Canvas by LayoutCanvas {
-    override fun labelWidth(words: String, size: Double, strong: Boolean) = width(words, labelFont(size, strong))
-    override fun fixedWidth(words: String, size: Double) = width(words, fixedFont(size))
+    private class Face(val create: (Double) -> NSFont) {
+        private val fonts = ArrayList<Entry>(8)
+        private var revision: Any? = null
+
+        fun get(size: Double): NSFont {
+            val current = MacTextMeasurement.currentRevision
+            if (revision !== current) {
+                fonts.clear()
+                revision = current
+            }
+            for (i in fonts.indices) {
+                val cached = fonts[i]
+                if (cached.size != size) continue
+                if (i > 0) {
+                    fonts[i] = fonts[0]
+                    fonts[0] = cached
+                }
+                return cached.font
+            }
+            val requested = create(size)
+            if (size <= 0.0 || !size.isFinite()) return requested
+            val font = if (requested.pointSize == size) requested else {
+                // Derive the requested size from this same system face. Never cache a failed lookup.
+                val base = fonts.firstOrNull()?.font ?: create(NSFont.systemFontSize)
+                NSFont.fontWithDescriptor(base.fontDescriptor, size) ?: return requested
+            }
+            if (font.pointSize != size) return font
+            if (fonts.size == 8) fonts.removeAt(7)
+            fonts.add(0, Entry(size, font))
+            return font
+        }
+    }
+
+    private val regular = Face { NSFont.systemFontOfSize(it) }
+    private val bold = Face { NSFont.boldSystemFontOfSize(it) }
+    private val mono = Face { NSFont.monospacedSystemFontOfSize(it, NSFontWeightRegular) }
+    fun label(size: Double, strong: Boolean) = (if (strong) bold else regular).get(size)
+    fun fixed(size: Double) = mono.get(size)
+}
+
+private object MacLayout : Canvas by LayoutCanvas, TextMeasurementCanvas by MacTextMeasurement {
+    override fun labelWidth(words: String, size: Double, strong: Boolean) = width(words, MacFonts.label(size, strong))
+    override fun fixedWidth(words: String, size: Double) = width(words, MacFonts.fixed(size))
     private fun width(words: String, font: NSFont): Double =
         NSAttributedString.create(string = words, attributes = mapOf<Any?, Any?>(NSFontAttributeName to font))
             .size().useContents { width }
@@ -29,7 +72,60 @@ private object MacLayout : Canvas by LayoutCanvas {
 @ExperimentalForeignApi
 fun macCanvas(context: CGContextRef): Canvas = MacCanvas(context)
 
-private class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout {
+internal class MacCanvas(private val context: CGContextRef) :
+    Canvas by MacLayout, TextMeasurementCanvas by MacLayout, DrawingCanvas, VectorPath.Sink {
+    override fun concat(transform: Affine) = with(transform) {
+        CGContextConcatCTM(context, CGAffineTransformMake(a, b, c, d, tx, ty))
+    }
+
+    // Quartz does not include the current path in save/restore. An embedding host may be
+    // partway through its own path when it asks MarkI to draw.
+    private inline fun isolatedPath(clip: Boolean = false, draw: () -> Unit) {
+        val pending = if (CGContextIsPathEmpty(context)) null else CGContextCopyPath(context)
+        if (!clip) save()
+        try {
+            CGContextBeginPath(context)
+            draw()
+        } finally {
+            if (!clip) restore()
+            if (pending != null) {
+                CGContextBeginPath(context)
+                CGContextAddPath(context, pending)
+                CGPathRelease(pending)
+            }
+        }
+    }
+
+    override fun drawImage(image: RasterImage, region: ImageRegion) = isolatedPath {
+        context.image(image, region)
+    }
+
+    override fun moveTo(point: Pt) = CGContextMoveToPoint(context, point.x, point.y)
+    override fun lineTo(point: Pt) = CGContextAddLineToPoint(context, point.x, point.y)
+    override fun cubicTo(first: Pt, second: Pt, end: Pt) =
+        CGContextAddCurveToPoint(context, first.x, first.y, second.x, second.y, end.x, end.y)
+    override fun close() = CGContextClosePath(context)
+
+    override fun clipPath(path: VectorPath) = isolatedPath(clip = true) {
+        path.replay(this)
+        if (path.fillRule == FillRule.EVEN_ODD) CGContextEOClip(context) else CGContextClip(context)
+    }
+
+    override fun fillPath(path: VectorPath, color: Rgba) = isolatedPath {
+        path.replay(this)
+        CGContextSetFillColorWithColor(context, color.native().CGColor)
+        if (path.fillRule == FillRule.EVEN_ODD) CGContextEOFillPath(context) else CGContextFillPath(context)
+    }
+
+    override fun strokePath(path: VectorPath, color: Rgba, width: Double) = isolatedPath {
+        path.replay(this)
+        CGContextSetLineJoin(context, CGLineJoin.kCGLineJoinRound)
+        CGContextSetLineCap(context, CGLineCap.kCGLineCapRound)
+        CGContextSetLineWidth(context, width)
+        CGContextSetStrokeColorWithColor(context, color.native().CGColor)
+        CGContextStrokePath(context)
+    }
+
     override fun save() = CGContextSaveGState(context)
     override fun restore() = CGContextRestoreGState(context)
     override fun translate(x: Double, y: Double) = CGContextTranslateCTM(context, x, y)
@@ -42,8 +138,7 @@ private class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout
         CGContextSetFillColorWithColor(context, color.native().CGColor)
         CGContextFillEllipseInRect(context, NSMakeRect(center.x - radius, center.y - radius, 2 * radius, 2 * radius))
     }
-    override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) {
-        CGContextBeginPath(context)
+    override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) = isolatedPath {
         CGContextMoveToPoint(context, from.x, from.y)
         CGContextAddCurveToPoint(context, c1.x, c1.y, c2.x, c2.y, to.x, to.y)
         CGContextSetLineCap(context, CGLineCap.kCGLineCapRound)
@@ -52,10 +147,10 @@ private class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout
         CGContextStrokePath(context)
     }
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
-        glyphs(words, box, color, center, labelFont(size, strong))
+        glyphs(words, box, color, center, MacFonts.label(size, strong))
 
     override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
-        glyphs(words, box, color, center, fixedFont(size))
+        glyphs(words, box, color, center, MacFonts.fixed(size))
 
     private fun glyphs(words: String, box: Rect, color: Rgba, center: Boolean, font: NSFont) {
         val style = NSMutableParagraphStyle().apply {
@@ -70,13 +165,14 @@ private class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout
 }
 
 internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowContent) :
-    NSObject(), NSWindowDelegateProtocol, NSApplicationDelegateProtocol {
+    NSObject(), NSWindowDelegateProtocol, NSApplicationDelegateProtocol, NSDraggingDestinationProtocol {
     private val frame = NSMakeRect(0.0, 0.0, options.width.toDouble(), options.height.toDouble())
     val native = NSWindow(frame, NSWindowStyleMaskTitled or NSWindowStyleMaskClosable or
         NSWindowStyleMaskResizable or NSWindowStyleMaskMiniaturizable, NSBackingStoreBuffered, false)
     val surface = MacView(frame)
     val editor get() = surface.editor
     private var running = false
+    private var launched = false
     internal val desktop = MacDesktop(this)
     private val peer = object : WindowPeer, SurfacePeer by surface.peer {
         override val desktop get() = this@MacWindow.desktop
@@ -114,6 +210,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         native.contentMinSize = NSMakeSize(options.minWidth.toDouble(), options.minHeight.toDouble())
         native.contentView = surface
         native.delegate = this
+        if (owner.acceptsFiles) native.registerForDraggedTypes(listOf(NSPasteboardTypeFileURL))
         native.initialFirstResponder = surface
         native.acceptsMouseMovedEvents = true
         native.center()
@@ -122,6 +219,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     override fun windowDidResignKey(notification: NSNotification) = owner.surface.blur()
     override fun windowShouldClose(sender: NSWindow) = owner.mayClose(CloseReason.WINDOW)
     override fun windowWillClose(notification: NSNotification) {
+        native.unregisterDraggedTypes()
         owner.closed()
         desktop.didClose()
         surface.detach()
@@ -141,7 +239,39 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         if (owner.mayClose(CloseReason.QUIT)) native.close()
         return NSTerminateCancel
     }
+
+    // The delegate is installed before NSApplication.run. Finder can send the initial batch
+    // between willFinishLaunching and didFinishLaunching, before the content view has drawn.
+    override fun application(application: NSApplication, openURLs: List<*>) {
+        if (!owner.acceptsFiles) return
+        val paths = openURLs.mapNotNull { (it as? NSURL)?.localFile() }
+        if (owner.receiveFiles(paths) && launched && owner.acceptsFiles) native.makeKeyAndOrderFront(null)
+    }
+
+    private fun NSURL.localFile(): String? {
+        if (!isFileURL() || !host.isNullOrEmpty() && !host.equals("localhost", ignoreCase = true)) return null
+        return filePathURL?.path?.takeIf { it.startsWith("/") && !it.startsWith("//") && '\u0000' !in it }
+    }
+
+    private fun localFiles(board: NSPasteboard) = board.pasteboardItems.orEmpty().mapNotNull { item ->
+        val value = (item as? NSPasteboardItem)?.stringForType(NSPasteboardTypeFileURL) ?: return@mapNotNull null
+        NSURL.URLWithString(value)?.localFile()
+    }
+
+    private fun acceptsDrop(sender: NSDraggingInfoProtocol) = owner.acceptsFiles &&
+        sender.draggingSourceOperationMask and NSDragOperationCopy != 0uL
+
+    override fun draggingEntered(sender: NSDraggingInfoProtocol): NSDragOperation =
+        if (acceptsDrop(sender) && localFiles(sender.draggingPasteboard).isNotEmpty()) NSDragOperationCopy
+        else NSDragOperationNone
+
+    override fun prepareForDragOperation(sender: NSDraggingInfoProtocol) = acceptsDrop(sender)
+    override fun performDragOperation(sender: NSDraggingInfoProtocol) =
+        acceptsDrop(sender) && owner.receiveFiles(localFiles(sender.draggingPasteboard))
+
     override fun applicationDidFinishLaunching(notification: NSNotification) {
+        launched = true
+        if (owner.surface.closed) return
         native.makeKeyAndOrderFront(null)
         NSApplication.sharedApplication.activateIgnoringOtherApps(true)
     }

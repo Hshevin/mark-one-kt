@@ -15,7 +15,8 @@ fun Ui.textField(field: TextField, size: Size = Size.Natural) {
 }
 
 private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Size) {
-    val id = field.id
+    val id = ids[field.id]
+    registry.field(field, id)
     val face = theme.type.body
     val sizes = theme.sizes
     add(Node(id, component, theme, size, measure = {
@@ -34,10 +35,10 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
             (at.h - 2 * inset).coerceAtLeast(0.0))
         val style = FieldStyle(theme.dark, colors.surface, colors.text)
         if (host != null) {
-            val visible = host.field(scene, field, edit, style)
+            val visible = host.namedField(scene, field, edit, style, id)
             if (visible != null && host.editing !== field) {
                 scene.shield("$id.focus", at) { host.focus(field) }
-                scene.fieldHit(field, visible) { host.focus(field) }
+                scene.fieldHit(field, visible, id) { host.focus(field) }
             }
         } else if (scene.describing) {
             scene.describe(ControlInfo(id, edit, field.label, Role.FIELD, readOnly = field.readOnly, password = field.password))
@@ -52,7 +53,7 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
             label(id, display, edit.outset(-1.0), face,
                 if (placeholder) colors.muted else colors.text, colors.surface, Overflow.ELLIPSIS)
         }
-    }))
+    }).also { it.field = field })
 }
 
 /** 等高虚拟列表。按内容给行分配稳定 ID，不能用排序后可能改变的下标作身份。 */
@@ -62,23 +63,32 @@ fun Ui.list(
 ) {
     require(count >= 0)
     val rowHeight = maxOf(theme.sizes.row, theme.type.body.lineHeight)
-    add(Node(id, "List", theme, size, measure = {
+    val listId = ids[id]
+    val itemIds = if (ids === UiIds.Root) null else ids.scope(id)
+    add(Node(listId, "List", theme, size, measure = {
         Extent(theme.sizes.field, rowHeight * minOf(5, count.coerceAtLeast(1)), theme.sizes.minField)
     }, draw = { _, at, background ->
         val owner = state
-        val view = owner.bindList(id, absolute(at), count, rowHeight, selected, row)
+        val view = owner.bindList(listId, absolute(at), count, rowHeight, selected, row, scene.layer)
         val frame = this
         var current: ListRow? = null
-        view.paint(scene, id, name, at, count, rowHeight, selected, row = { index ->
-            val entry = row(index)
+        val seen = itemIds?.let { mutableMapOf<String, Int>() }
+        view.paint(scene, listId, name, at, count, rowHeight, selected, row = { index ->
+            val raw = row(index)
+            val entry = if (itemIds == null) raw else {
+                val qualified = itemIds[raw.id]
+                val first = seen?.put(qualified, index)
+                require(first == null || first == index) { "Duplicate row '$qualified' at indices $first and $index" }
+                ListRow(qualified, raw.name, raw.enabled, raw.hint, raw.subject, raw.choose)
+            }
             current = entry
             ListRow(entry.id, entry.name, entry.enabled, entry.hint ?: entry.name, entry.subject) {
-                owner.choose(id, entry.choose)
+                owner.choose(listId, entry.choose)
             }
         }, invalidate = owner::invalidate) { index, box ->
             val entry = checkNotNull(current)
             val paint = frame.animatedPaint(entry.id, theme, ButtonStyle.QUIET,
-                frame.control(entry.id, entry.enabled, index == selected, Role.ITEM, entry.subject, id), background)
+                frame.control(entry.id, entry.enabled, index == selected, Role.ITEM, entry.subject, listId), background)
             val fill = paint.fill ?: background
             if (paint.fill != null || paint.focus != null) {
                 outlined(box.outset(-1.0), fill, paint.focus, theme.shape.corner, theme.shape.focus)
@@ -87,7 +97,7 @@ fun Ui.list(
             val words = Rect(box.x + inset, box.y, (box.w - 2 * inset).coerceAtLeast(0.0), box.h)
             if (frame.observer != null) {
                 val bounds = frame.absolute(box.translate(at.x, at.y))
-                frame.observer.placed(Placement(entry.id, id, "ListRow", bounds, frame.absolute(at),
+                frame.observer.placed(Placement(entry.id, listId, "ListRow", bounds, frame.absolute(at),
                     0.0, rowHeight, Layer.SCROLL))
             }
             frame.label(entry.id, entry.name, words, theme.type.body, paint.ink, fill, Overflow.ELLIPSIS,

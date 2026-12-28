@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <shobjidl.h>
 #include <commctrl.h>
 #include <imm.h>
@@ -51,9 +52,12 @@ static char *utf8(const wchar_t *text) {
 }
 void marki_dispose(char *value) { free(value); }
 
+#include "winTarget.h"
+
 struct Kit {
     KitEvents events;
     KitContext context;
+    KitOpenFiles files;
     void (*childClosed)(void *);
     HWND window, editor;
     bool editorHidden, firstPlacement;
@@ -62,12 +66,16 @@ struct Kit {
     ATOM kind;
     int minWidth, minHeight;
     double scale;
-    bool ended, retry;
+    bool ended;
     UINT releaseMessage;
     WinCanvas drawing;
+    WinTarget target;
 };
 
 #include "winDesktop.h"
+#include "winChild.h"
+#include "winDamage.h"
+#include "winFrame.h"
 
 static bool systemDark() {
     DWORD light = 1, size = sizeof(light);
@@ -83,10 +91,78 @@ static ID2D1SolidColorBrush *ink(WinCanvas *k, unsigned argb) {
     k->brush->SetColor(D2D1::ColorF(argb & 0xffffff, (argb >> 24) / 255.f));
     return k->brush;
 }
+static void popMask(WinCanvas *k, Mask *entry);
+
+static void popClips(WinCanvas *k, int depth) {
+    while (k->clips > depth) {
+        Mask *mask = k->masks;
+        if (mask && mask->depth == k->clips) {
+            popMask(k, mask);
+            k->masks = mask->previous;
+            free(mask);
+        } else k->target->PopAxisAlignedClip();
+        --k->clips;
+    }
+}
+
+static void finishClips(WinCanvas *canvas) {
+    canvas->failedSaves = 0;
+    while (canvas->top) marki_restore(canvas);
+    popClips(canvas, 0);
+}
+
+#include "winDrawing.h"
+
+struct BorrowedCanvas {
+    WinCanvas drawing;
+    D2D1_MATRIX_3X2_F original;
+};
+
+static void releaseBorrow(BorrowedCanvas *frame) {
+    release(frame->drawing.brush);
+    release(frame->drawing.write);
+    release(frame->drawing.d2d);
+    // The host keeps the target alive throughout this synchronous scope.
+    free(frame);
+}
+
+void *marki_win_borrow_canvas(void *target) {
+    if (!target) return nullptr;
+    auto *frame = (BorrowedCanvas *)calloc(1, sizeof(BorrowedCanvas));
+    if (!frame) return nullptr;
+    WinCanvas &k = frame->drawing;
+    k.target = static_cast<ID2D1RenderTarget *>(target);
+    k.target->GetFactory(&k.d2d);
+    if (!GetUserDefaultLocaleName(k.locale, LOCALE_NAME_MAX_LENGTH)) wcscpy(k.locale, L"en-US");
+    if (!k.d2d || FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+            __uuidof(IDWriteFactory), (IUnknown **)&k.write)) ||
+        FAILED(k.target->CreateSolidColorBrush(D2D1::ColorF(0u), &k.brush))) {
+        releaseBorrow(frame);
+        return nullptr;
+    }
+    k.target->GetTransform(&frame->original);
+    return &k;
+}
+
+int marki_win_return_canvas(void *context) {
+    auto *frame = (BorrowedCanvas *)context;
+    WinCanvas &k = frame->drawing;
+    // Depth zero here means the host's existing clip stack, not an empty D2D stack.
+    finishClips(&k);
+    k.target->SetTransform(frame->original);
+    const bool ok = !k.failed;
+    releaseBorrow(frame);
+    return ok;
+}
+
 void marki_save(void *canvas) {
     WinCanvas *k = (WinCanvas *)canvas;
-    Saved *item = (Saved *)malloc(sizeof(Saved));
-    if (!item) abort();
+    Saved *item = k->failedSaves ? nullptr : (Saved *)malloc(sizeof(Saved));
+    if (!item) {
+        ++k->failedSaves;
+        k->failed = true;
+        return;
+    }
     k->target->GetTransform(&item->transform);
     item->clips = k->clips;
     item->previous = k->top;
@@ -94,27 +170,52 @@ void marki_save(void *canvas) {
 }
 void marki_restore(void *canvas) {
     WinCanvas *k = (WinCanvas *)canvas;
+    if (k->failedSaves) {
+        --k->failedSaves;
+        return;
+    }
     Saved *item = k->top;
     if (!item) return;
-    while (k->clips > item->clips) {
-        k->target->PopAxisAlignedClip();
-        --k->clips;
-    }
+    popClips(k, item->clips);
     k->target->SetTransform(item->transform);
     k->top = item->previous;
     free(item);
 }
 void marki_translate(void *canvas, double x, double y) {
-    WinCanvas *k = (WinCanvas *)canvas;
-    D2D1_MATRIX_3X2_F matrix;
-    k->target->GetTransform(&matrix);
-    matrix._31 += (float)x;
-    matrix._32 += (float)y;
-    k->target->SetTransform(matrix);
+    marki_concat(canvas, 1, 0, 0, 1, x, y);
 }
 void marki_clip(void *canvas, double x, double y, double w, double h) {
     WinCanvas *k = (WinCanvas *)canvas;
-    k->target->PushAxisAlignedClip(rect(x, y, w, h), D2D1_ANTIALIAS_MODE_ALIASED);
+    D2D1_MATRIX_3X2_F transform;
+    k->target->GetTransform(&transform);
+    if (transform._12 != 0 || transform._21 != 0) {
+        // An axis-aligned clip would only clip to the rotated rectangle's bounding box.
+        ID2D1RectangleGeometry *mask = nullptr;
+        if (SUCCEEDED(k->d2d->CreateRectangleGeometry(rect(x, y, w, h), &mask))) {
+            const bool ok = pushMask(k, mask);
+            release(mask);
+            if (ok) return;
+        }
+        failedCommand(k, true);
+        return;
+    }
+    // Freeze the clip in target DIPs. Some renderers apply DPI to the rectangle
+    // before adding the transform's (still logical) translation. Mapping both
+    // corners here also handles reflections and negative dirty-region offsets.
+    auto clip = rect(x, y, w, h);
+    const bool mapped = transform._31 != 0 || transform._32 != 0 ||
+        transform._11 != 1 || transform._22 != 1;
+    if (w <= 0 || h <= 0) clip = D2D1::RectF();
+    else if (mapped) {
+        const float x0 = clip.left * transform._11 + transform._31;
+        const float x1 = clip.right * transform._11 + transform._31;
+        const float y0 = clip.top * transform._22 + transform._32;
+        const float y1 = clip.bottom * transform._22 + transform._32;
+        clip = D2D1::RectF(fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1), fmaxf(y0, y1));
+    }
+    if (mapped) k->target->SetTransform(D2D1::Matrix3x2F::Identity());
+    k->target->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+    if (mapped) k->target->SetTransform(transform);
     ++k->clips;
 }
 void marki_fill(void *canvas, double x, double y, double w, double h, int color) {
@@ -154,6 +255,33 @@ static IDWriteTextFormat *textFormat(WinCanvas *k, double size, int strong, int 
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     return format;
 }
+
+// DirectWrite measures in DIPs with the shared system collection, including on WIC targets.
+// Keep one reference for identity comparison, never a drawing target, layout or user text.
+static volatile LONG64 fontChanges = 0;
+unsigned long long marki_text_epoch(void *window, void *canvas) {
+    WinCanvas *k = canvas ? (WinCanvas *)canvas : &((Kit *)window)->drawing;
+    struct Fonts {
+        IDWriteFontCollection *collection;
+        LONG64 changes;
+        unsigned long long epoch;
+        wchar_t locale[LOCALE_NAME_MAX_LENGTH];
+        ~Fonts() { release(collection); }
+    };
+    static thread_local Fonts last = {};
+    IDWriteFontCollection *current = nullptr;
+    if (!k->write || FAILED(k->write->GetSystemFontCollection(&current, FALSE)) || !current) return 0;
+    LONG64 changes = InterlockedCompareExchange64(&fontChanges, 0, 0);
+    if (last.collection != current || last.changes != changes || wcscmp(last.locale, k->locale)) {
+        release(last.collection);
+        last.collection = current;
+        last.changes = changes;
+        wcscpy(last.locale, k->locale);
+        ++last.epoch;
+    } else current->Release();
+    return last.epoch;
+}
+
 double marki_measure(void *window, void *canvas, const char *words, double size, int strong, int fixed) {
     WinCanvas *k = canvas ? (WinCanvas *)canvas : &((Kit *)window)->drawing;
     IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
@@ -182,47 +310,56 @@ void marki_text(void *canvas, double x, double y, double w, double h, const char
         dots->Release();
     }
     Wide line(words);
+    // A WIC update has a smaller target and an integral device-pixel translation.
+    // DirectWrite can snap the baseline differently if the offset lives in the
+    // transform. Put pure translations in the layout rectangle on both paths.
+    D2D1_MATRIX_3X2_F transform;
+    bool translated = false;
+    if (k->bitmap) {
+        k->target->GetTransform(&transform);
+        translated = transform._11 == 1 && transform._22 == 1 && transform._12 == 0 &&
+            transform._21 == 0 && (transform._31 != 0 || transform._32 != 0);
+        if (translated) {
+            k->target->SetTransform(D2D1::Matrix3x2F::Identity());
+            x += transform._31;
+            y += transform._32;
+        }
+    }
     k->target->DrawText(line.text, (UINT32)wcslen(line.text), format, rect(x, y, w, h), ink(k, color), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    if (translated) k->target->SetTransform(transform);
     format->Release();
 }
 
-static void discardTarget(Kit *k) {
-    release(k->drawing.brush);
-    release(k->drawing.target);
+static void failedDraw(Kit *k, HRESULT error) {
+    if (error == DXGI_ERROR_WAS_STILL_DRAWING &&
+        (k->target.timer || k->target.reset || k->target.repaint ||
+         !k->window || !IsWindowVisible(k->window) || IsIconic(k->window))) return;
+    if (k->target.failed(k->drawing, error)) marki_invalidate(k);
 }
 
-static void failedDraw(Kit *k) {
-    discardTarget(k);
-    // Recreate a lost surface on the next paint without spinning on a persistent failure.
-    if (!k->retry) marki_invalidate(k);
-    k->retry = true;
-}
-
-static void draw(Kit *k) {
+static void draw(Kit *k, const RECT &update) {
     RECT box;
-    GetClientRect(k->window, &box);
-    if (box.right <= 0 || box.bottom <= 0 || IsIconic(k->window)) return;
+    if (!GetClientRect(k->window, &box) || box.right <= 0 || box.bottom <= 0 || IsIconic(k->window)) return;
     D2D1_SIZE_U pixels = D2D1::SizeU(box.right, box.bottom);
     WinCanvas &canvas = k->drawing;
-    if (canvas.target) {
-        D2D1_SIZE_U old = canvas.target->GetPixelSize();
-        auto target = static_cast<ID2D1HwndRenderTarget *>(canvas.target);
-        if ((old.width != pixels.width || old.height != pixels.height) && FAILED(target->Resize(pixels))) discardTarget(k);
-    }
-    if (!canvas.target) {
-        ID2D1HwndRenderTarget *target = nullptr;
-        if (FAILED(canvas.d2d->CreateHwndRenderTarget(D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE),
-            D2D1::HwndRenderTargetProperties(k->window, pixels), &target))) return failedDraw(k);
-        canvas.target = target;
-        if (FAILED(canvas.target->CreateSolidColorBrush(D2D1::ColorF(0u), &canvas.brush))) return failedDraw(k);
-    }
+    WinTarget &target = k->target;
+    HRESULT hr = target.prepare(canvas, k->window, pixels);
+    if (FAILED(hr)) return failedDraw(k, hr);
+    // Full exposures may include applications drawing translucent primitives directly.
+    // Preserve destination pixels only when the host has a real subrectangle to repair.
+    const bool retained = target.valid && !IsRectEmpty(&update) &&
+        (update.left > box.left || update.top > box.top || update.right < box.right || update.bottom < box.bottom);
     canvas.target->SetDpi((float)(96 * k->scale), (float)(96 * k->scale));
+    canvas.inWindow = true;
+    canvas.failed = false;
     canvas.target->BeginDraw();
     canvas.target->SetTransform(D2D1::Matrix3x2F::Identity());
+    if (!retained) canvas.target->Clear(D2D1::ColorF(0u));
+    WinDamageScope damage(&canvas, update, k->scale, retained);
     k->events.paint(k->events.owner, &canvas, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
-    while (canvas.top) marki_restore(&canvas);
-    if (FAILED(canvas.target->EndDraw())) return failedDraw(k);
-    k->retry = false;
+    finishClips(&canvas);
+    target.lastResult = target.finish(canvas);
+    if (FAILED(target.lastResult)) failedDraw(k, target.lastResult);
 }
 
 static char *contents(HWND editor) {
@@ -258,6 +395,44 @@ int marki_win_composing(void *handle) {
 }
 int marki_composing(void *window) { return marki_win_composing(((Kit *)window)->editor); }
 void marki_context_bind(void *window, KitContext callback) { ((Kit *)window)->context = callback; }
+
+void marki_files_bind(void *window, KitOpenFiles callback) {
+    Kit *k = (Kit *)window;
+    k->files = callback;
+    DragAcceptFiles(k->window, callback != nullptr);
+}
+
+static bool localDrivePath(const wchar_t *path) {
+    // Accept an absolute drive path, including its extended-length spelling. Reject UNC,
+    // device names, drive-relative paths and drive letters mapped to a network share.
+    if (wcsncmp(path, L"\\\\?\\", 4) == 0) path += 4;
+    wchar_t letter = path[0];
+    if (!((letter >= L'A' && letter <= L'Z') || (letter >= L'a' && letter <= L'z')) ||
+        path[1] != L':' || (path[2] != L'\\' && path[2] != L'/')) return false;
+    wchar_t root[] = {letter, L':', L'\\', 0};
+    return GetDriveTypeW(root) != DRIVE_REMOTE;
+}
+
+static void receiveFiles(Kit *k, HDROP drop) {
+    UINT count = k->files ? DragQueryFileW(drop, 0xffffffff, nullptr, 0) : 0;
+    char **paths = count > 0 && count <= INT_MAX ? (char **)calloc(count, sizeof(char *)) : nullptr;
+    int accepted = 0;
+    if (paths) for (UINT i = 0; i < count; ++i) {
+        UINT length = DragQueryFileW(drop, i, nullptr, 0);
+        if (!length || length >= INT_MAX) continue;
+        wchar_t *path = (wchar_t *)calloc((size_t)length + 1, sizeof(wchar_t));
+        if (!path) break;
+        if (DragQueryFileW(drop, i, path, length + 1) == length && localDrivePath(path)) {
+            char *text = utf8(path);
+            if (text) paths[accepted++] = text;
+        }
+        free(path);
+    }
+    DragFinish(drop);
+    if (accepted) k->files(k->events.owner, paths, accepted);
+    for (int i = 0; i < accepted; ++i) free(paths[i]);
+    free(paths);
+}
 void marki_win_changed(void *handle) {
     Edit *edit = editor(handle);
     if (!edit || !edit->change || edit->composing || edit->readOnly) return;
@@ -562,16 +737,39 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         events.pointer(events.owner, kind, GET_X_LPARAM(lp) / k->scale, GET_Y_LPARAM(lp) / k->scale, 0, 0, flags);
     };
     switch (msg) {
+        case WM_DROPFILES:
+            receiveFiles(k, (HDROP)wp);
+            return 0;
         case WM_GETOBJECT: {
             if (!k->accessAction || !marki_win_access_request(lp)) break;
             if (auto result = marki_win_access_object(accessBinding(k), wp, lp)) return result;
             break;
         }
+        case WM_TIMER:
+            if (!k->target.timer || wp != k->target.timer || lp) break;
+            [[fallthrough]];
+        case WinTarget::resumeMessage:
+            if (msg == WinTarget::resumeMessage && !k->target.watch) return 0;
+            [[fallthrough]];
         case WM_PAINT: {
             PAINTSTRUCT ps;
-            BeginPaint(window, &ps);
-            draw(k);
-            EndPaint(window, &ps);
+            if (msg == WM_PAINT) BeginPaint(window, &ps);
+            // Native child placement and modal calls can dispatch another WM_PAINT.
+            if (k->target.painting) k->target.repaint = true;
+            else {
+                k->target.painting = true;
+                if (msg == WM_PAINT) draw(k, ps.rcPaint);
+                else {
+                    const HRESULT hr = k->target.resume();
+                    if (FAILED(hr)) failedDraw(k, hr);
+                }
+                k->target.painting = false;
+                if (k->target.repaint) {
+                    k->target.repaint = false;
+                    marki_invalidate(k);
+                }
+            }
+            if (msg == WM_PAINT) EndPaint(window, &ps);
             return 0;
         }
         case WM_ERASEBKGND: return 1;
@@ -582,11 +780,29 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             area->ptMinTrackSize = {box.right - box.left, box.bottom - box.top};
             return 0;
         }
-        case WM_SIZE: case WM_SETTINGCHANGE: case WM_THEMECHANGED:
+        case WM_SHOWWINDOW:
+            k->target.invalidate();
+            if (wp) marki_invalidate(k);
+            break;
+        case WM_MOVE:
+            if (!k->target.monitor ||
+                MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == k->target.monitor) break;
+            // Moving between outputs need not cause a DPI or client size change.
+            [[fallthrough]];
+        case WM_DISPLAYCHANGE:
+            k->target.displayChanged();
+            marki_invalidate(k);
+            break;
+        case WM_FONTCHANGE: case WM_SETTINGCHANGE:
+            InterlockedIncrement64(&fontChanges);
+            [[fallthrough]];
+        case WM_SIZE: case WM_THEMECHANGED:
+            k->target.invalidate();
             if (msg == WM_SIZE && wp == SIZE_MINIMIZED) cancelPointer(k);
             marki_invalidate(k);
             return 0;
         case WM_DPICHANGED: {
+            k->target.displayChanged();
             k->scale = LOWORD(wp) / 96.;
             marki_win_access_place(k->access, 0, 0, 0, 0, k->scale);
             auto next = (RECT *)lp;
@@ -676,6 +892,8 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ENDSESSION: if (wp) DestroyWindow(window); return 0;
         case WM_DESTROY:
             k->ended = true;
+            k->target.cancelWait();
+            k->target.owner = nullptr;
             marki_access_bind(k, nullptr, nullptr);
             return 0;
         case WM_NCDESTROY:
@@ -701,6 +919,7 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     Kit *k = (Kit *)calloc(1, sizeof(Kit));
     if (!k) return nullptr;
     k->events = *events;
+    k->target.forced = forceSoftwareRendering();
     if (!GetUserDefaultLocaleName(k->drawing.locale, LOCALE_NAME_MAX_LENGTH)) wcscpy(k->drawing.locale, L"en-US");
     k->scale = systemDpi ? systemDpi() / 96. : 1.;
     k->minWidth = min_w;
@@ -718,13 +937,23 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     bool shared = !k->kind && GetLastError() == ERROR_CLASS_ALREADY_EXISTS &&
         GetClassInfoW(cls.hInstance, name.text, &existing) && existing.lpfnWndProc == message;
     RECT frame = {0, 0, (LONG)round(width * k->scale), (LONG)round(height * k->scale)};
-    AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+    desktopDecorations(&frame, (UINT)round(k->scale * 96.));
     if ((!k->kind && !shared) || FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &k->drawing.d2d)) ||
         FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)&k->drawing.write)) ||
         !CreateWindowExW(0, name.text, caption.text, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
             frame.right - frame.left, frame.bottom - frame.top, nullptr, nullptr, cls.hInstance, k)) {
         marki_destroy(k);
         return nullptr;
+    }
+    auto windowDpi = (UINT (WINAPI *)(HWND))(void *)GetProcAddress(user, "GetDpiForWindow");
+    // CW_USEDEFAULT may choose a different monitor from the system DPI source.
+    UINT dpi = windowDpi ? windowDpi(k->window) : 0;
+    if (dpi && k->scale != dpi / 96.) {
+        k->scale = dpi / 96.;
+        RECT actual = {0, 0, (LONG)round(width * k->scale), (LONG)round(height * k->scale)};
+        desktopDecorations(&actual, dpi);
+        SetWindowPos(k->window, nullptr, 0, 0, actual.right - actual.left, actual.bottom - actual.top,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     return k;
 }
@@ -753,7 +982,7 @@ void marki_destroy(void *window) {
     marki_access_bind(k, nullptr, nullptr);
     if (k->window) DestroyWindow(k->window);
     if (k->kind) UnregisterClassW(MAKEINTATOM(k->kind), GetModuleHandleW(nullptr));
-    discardTarget(k);
+    k->target.discard(k->drawing);
     release(k->drawing.d2d);
     release(k->drawing.write);
     free(k);

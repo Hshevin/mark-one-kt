@@ -4,6 +4,7 @@ package io.github.hshevin.marki
 
 import io.github.hshevin.marki.mac.KitAccessViewProtocol
 import io.github.hshevin.marki.mac.KitTabObserverProtocol
+import io.github.hshevin.marki.mac.marki_mac_rectangular
 import kotlinx.cinterop.*
 import platform.AppKit.*
 import platform.CoreGraphics.*
@@ -57,6 +58,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     private var access: MacAccess? = null
     internal val editor get() = active?.view
     private var direct = backing != null
+    internal val childViews = mutableListOf<MacNativeContainer>()
 
     internal val peer = object : SurfacePeer {
         override val composing get() = editor?.hasMarkedText() == true
@@ -66,6 +68,10 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
             access = null
         }
         override fun redraw() { needsDisplay = true }
+        override fun redrawArea(area: Rect) {
+            // An application-provided IOSurface can be a different allocation on every update.
+            if (direct) redraw() else setNeedsDisplayInRect(area.native())
+        }
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
             val target = host ?: return false
             if (active != null || window == null) return false
@@ -112,13 +118,18 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     internal fun attach(surface: Surface, draw: MacPaint) {
         check(host == null)
         host = surface
+        surface.installFrameClock(MacFrameClock(this))
+        surface.installNativeViews { MacNativeContainer(this) }
         access = MacAccess(this, surface)
         paint = draw
         needsDisplay = true
     }
 
     /** While a modal child is up, assistive tools must not interact with controls behind it. */
-    fun accessibilityOverlay(child: NSView?) { access?.overlay = child }
+    fun accessibilityOverlay(child: NSView?) {
+        host?.nativeViews?.external(child != null)
+        access?.overlay = child
+    }
 
     override fun isAccessibilityElement() = access != null
     override fun accessibilityRole() = NSAccessibilityGroupRole
@@ -157,6 +168,9 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     override fun acceptsFirstResponder() = active?.container?.hidden != false
     override fun viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
     override fun viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true }
+    override fun viewDidMoveToWindow() { super.viewDidMoveToWindow(); host?.frames?.changed() }
+    override fun viewDidHide() { super.viewDidHide(); host?.frames?.changed() }
+    override fun viewDidUnhide() { super.viewDidUnhide(); host?.frames?.changed() }
 
     private val box get() = bounds.useContents { Rect(0.0, 0.0, size.width, size.height) }
     private val density get() = window?.backingScaleFactor ?: 1.0
@@ -171,9 +185,12 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
 
     override fun drawRect(dirtyRect: CValue<NSRect>) {
         val draw = paint ?: return
+        val surface = host ?: return
         val context = NSGraphicsContext.currentContext?.CGContext ?: return
+        val area = dirtyRect.useContents { Rect(origin.x, origin.y, size.width, size.height) }
         CGContextSaveGState(context)
-        try { draw(context, box, density) } finally { CGContextRestoreGState(context) }
+        try { surface.exposing(area, marki_mac_rectangular(this, dirtyRect) != 0) { draw(context, box, density) } }
+        finally { CGContextRestoreGState(context) }
     }
 
     private fun point(event: NSEvent) = convertPoint(event.locationInWindow, fromView = null).useContents { Pt(x, y) }

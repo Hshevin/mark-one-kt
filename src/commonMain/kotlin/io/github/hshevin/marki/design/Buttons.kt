@@ -23,46 +23,54 @@ fun Ui.menuButton(
     null, null, size, {}, entries)
 
 private fun Ui.actionButton(
-    id: String, component: String, label: String, name: String, icon: Icon?, style: ButtonStyle,
+    local: String, component: String, label: String, name: String, icon: Icon?, style: ButtonStyle,
     enabled: Boolean, selected: Boolean, hint: String?, subject: String?, size: Size, action: () -> Unit,
     menu: (() -> List<MenuEntry>)? = null,
 ) {
+    val id = ids[local]
     val face = theme.type.label
     val glyph = if (icon == null) 0.0 else theme.icons.size
     val pad = if (label.isEmpty()) 0.0 else theme.space.md
     val gap = if (icon != null && label.isNotEmpty()) theme.space.sm else 0.0
     var advance = 0.0
-    add(Node(id, component, theme, size, measure = { scene ->
+    val saved = rememberInk()
+    add(Node(id, component, theme, size, unboundedInk = label.hasUnboundedInk(), measure = { scene ->
         advance = scene.measure(label, face)
         Extent(maxOf(theme.sizes.control, advance + 2 * pad + glyph + gap),
             maxOf(theme.sizes.control, face.lineHeight, glyph))
     }, draw = { _, at, background ->
         val owner = state
         val open = menu != null && owner.popup?.id == id
-        if (open && enabled) owner.popup?.anchor = at
+        if (open && enabled) {
+            val projection = scene.layer
+            owner.popup?.anchor = if (projection == null) at
+                else projection.project(absolute(at))?.translate(-area.x, -area.y)
+        }
         val control = control(id, enabled, selected || open, Role.BUTTON, subject)
         val paint = animatedPaint(id, theme, style, control, background)
-        val fill = paint.fill ?: background
-        if (paint.fill != null || paint.border != null || paint.focus != null) {
-            val shape = theme.shape
-            scene.outlined(at, fill, paint.border, shape.corner, shape.border)
-            if (paint.focus != null) {
-                // Leave room for the existing Controls ring, even on an accent-filled button.
-                val inset = maxOf(1.0, shape.focus)
-                scene.outlined(at.outset(-inset), fill, paint.focus, (shape.corner - inset).coerceAtLeast(0.0), shape.focus)
+        visual(saved, at, background, paint, advance) {
+            val fill = paint.fill ?: background
+            if (paint.fill != null || paint.border != null || paint.focus != null) {
+                val shape = theme.shape
+                scene.outlined(at, fill, paint.border, shape.corner, shape.border)
+                if (paint.focus != null) {
+                    // Leave room for the existing Controls ring, even on an accent-filled button.
+                    val inset = maxOf(1.0, shape.focus)
+                    scene.outlined(at.outset(-inset), fill, paint.focus, (shape.corner - inset).coerceAtLeast(0.0), shape.focus)
+                }
             }
-        }
-        val width = (at.w - 2 * pad - glyph - gap).coerceAtLeast(0.0)
-        val textWidth = minOf(advance, width)
-        val start = at.centerX - (textWidth + glyph + gap) / 2
-        val trailing = menu != null
-        if (icon != null) {
-            val left = if (trailing) start + textWidth + gap else start
-            scene.icon(icon, Rect(left, at.y, glyph, at.h), paint.ink, theme.icons)
-        }
-        if (label.isNotEmpty()) {
-            val left = if (trailing) start else start + glyph + gap
-            label(id, label, Rect(left, at.y, textWidth, at.h), face, paint.ink, fill, enabled = enabled, center = true)
+            val width = (at.w - 2 * pad - glyph - gap).coerceAtLeast(0.0)
+            val textWidth = minOf(advance, width)
+            val start = at.centerX - (textWidth + glyph + gap) / 2
+            val trailing = menu != null
+            if (icon != null) {
+                val left = if (trailing) start + textWidth + gap else start
+                scene.icon(icon, Rect(left, at.y, glyph, at.h), paint.ink, theme.icons)
+            }
+            if (label.isNotEmpty()) {
+                val left = if (trailing) start else start + glyph + gap
+                label(id, label, Rect(left, at.y, textWidth, at.h), face, paint.ink, fill, enabled = enabled, center = true)
+            }
         }
         scene.item(id, at, name, selected, enabled, role = Role.BUTTON, hint = hint, subject = subject) {
             if (menu != null) owner.open(id, name, menu())
@@ -79,34 +87,38 @@ fun Ui.switch(
     id: String, label: String, checked: Boolean, enabled: Boolean = true, subject: String? = null,
     size: Size = Size.Natural, onChange: (Boolean) -> Unit,
 ) {
+    val key = ids[id]
     val sizes = theme.sizes
     val face = theme.type.body
     val gap = theme.space.md
     val pad = theme.space.sm
     val reserve = 2 * pad + sizes.track + gap
-    add(Node(id, "Switch", theme, size, measure = { scene ->
+    val saved = rememberInk()
+    add(Node(key, "Switch", theme, size, unboundedInk = label.hasUnboundedInk(), measure = { scene ->
         Extent(scene.measure(label, face) + reserve, maxOf(sizes.row, face.lineHeight), reserve + face.size * 3)
     }, draw = { _, at, background ->
         val owner = state
-        val control = control(id, enabled, checked, Role.CHECK_BOX, subject)
+        val control = control(key, enabled, checked, Role.CHECK_BOX, subject)
         val colors = theme.palette
-        val paint = animatedPaint(id, theme, ButtonStyle.QUIET, control.copy(selected = false), background)
-        val fill = paint.fill ?: background
-        if (paint.fill != null || paint.focus != null) {
-            scene.outlined(at, fill, paint.focus, theme.shape.corner, theme.shape.focus)
-        }
-        val box = Rect(at.x + pad, at.y, (at.w - reserve).coerceAtLeast(0.0), at.h)
-        label(id, label, box, face, paint.ink, fill, Overflow.ELLIPSIS, enabled)
-        val h = sizes.thumb + 4
-        val track = Rect(at.right - pad - sizes.track, at.centerY - h / 2, sizes.track, h)
+        val paint = animatedPaint(key, theme, ButtonStyle.QUIET, control.copy(selected = false), background)
         val duration = if (theme.motion.reduced || !enabled) 0 else theme.motion.toggleMs
-        val progress = owner.transitions?.fraction("$id/toggle", checked, duration) ?: if (checked) 1.0 else 0.0
-        val rail = if (enabled) colors.muted.mix(colors.accent, progress) else colors.divider
-        val knob = if (enabled) colors.surface.mix(colors.onAccent, progress) else colors.surface
-        scene.rounded(track, rail, h / 2)
-        val x = track.x + 2 + (track.w - sizes.thumb - 4) * progress
-        scene.rounded(Rect(x, track.y + 2, sizes.thumb, sizes.thumb), knob, sizes.thumb / 2)
-        scene.item(id, at, label, checked, enabled, role = Role.CHECK_BOX, subject = subject, hint = label) {
+        val progress = owner.transitions?.fraction("$key/toggle", checked, duration) ?: if (checked) 1.0 else 0.0
+        visual(saved, at, background, paint, progress) {
+            val fill = paint.fill ?: background
+            if (paint.fill != null || paint.focus != null) {
+                scene.outlined(at, fill, paint.focus, theme.shape.corner, theme.shape.focus)
+            }
+            val box = Rect(at.x + pad, at.y, (at.w - reserve).coerceAtLeast(0.0), at.h)
+            label(key, label, box, face, paint.ink, fill, Overflow.ELLIPSIS, enabled)
+            val h = sizes.thumb + 4
+            val track = Rect(at.right - pad - sizes.track, at.centerY - h / 2, sizes.track, h)
+            val rail = if (enabled) colors.muted.mix(colors.accent, progress) else colors.divider
+            val knob = if (enabled) colors.surface.mix(colors.onAccent, progress) else colors.surface
+            scene.rounded(track, rail, h / 2)
+            val x = track.x + 2 + (track.w - sizes.thumb - 4) * progress
+            scene.rounded(Rect(x, track.y + 2, sizes.thumb, sizes.thumb), knob, sizes.thumb / 2)
+        }
+        scene.item(key, at, label, checked, enabled, role = Role.CHECK_BOX, subject = subject, hint = label) {
             onChange(!checked)
             owner.invalidate()
         }

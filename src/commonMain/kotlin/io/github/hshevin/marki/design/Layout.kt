@@ -58,15 +58,64 @@ internal class Group(
     val panel: Boolean = false,
 )
 
-/** A declaration belongs only to the current paint. Row breaks are computed from measured minima
- * before distributing width. Height is resolved afterwards, including wrapped text. */
+/** Only explicit regions have a memo. A scrollbar probe needs aggregate sizes only. The live
+ * children (including wrapped lines in text declarations) belong to exactly one width. */
+internal class RegionLayout(private val nested: List<RegionLayout>) {
+    class Flow(val width: Double, val height: Double, val minHeight: Double, val reads: StateReads)
+
+    val intrinsic = StateReads()
+    var measured = false
+    var current: Flow? = null
+    var probe: Flow? = null
+    var arranged: Rect? = null
+    var changed = false
+
+    fun valid() = intrinsic.current() && current?.reads?.current() != false &&
+        (probe === current || probe?.reads?.current() != false)
+
+    /** The previous content width can become the next full width. Reuse the corresponding
+     * subtree reads before the narrower pass replaces them, even across ordinary containers. */
+    fun probeCurrent() {
+        if (probe === current) return
+        changed = true
+        probe = current
+        for (child in nested) child.probeCurrent()
+    }
+
+    fun subscribe(area: Rect?) {
+        intrinsic.subscribe(area)
+        current?.reads?.subscribe(area)
+        if (probe !== current) probe?.reads?.subscribe(area)
+    }
+
+    fun discardFlow() {
+        changed = true
+        current = null
+        arranged = null
+    }
+}
+
+/** Row breaks are computed from measured minima before distributing width. Height is resolved
+ * afterwards, including wrapped text. Only an explicit [Ui.region] can outlive a paint. */
 internal class Node(
     val id: String, val component: String, val theme: Theme, val size: Size,
     val group: Group? = null, val measure: (Scene) -> Extent = { Extent(0.0, 0.0) },
     val heightAt: ((Scene, Double) -> Double)? = null,
+    val unboundedInk: Boolean = false,
     val draw: Frame.(Node, Rect, Rgba) -> Unit = { _, _, _ -> },
 ) {
     val children = mutableListOf<Node>()
+    var layoutMotion: LayoutMotion? = null
+    var layer: GroupLayer? = null
+    var field: TextField? = null
+    var form: FormAction? = null
+    var regionLayout: RegionLayout? = null
+
+    fun fieldBox(target: TextField): Rect? = if (field === target) bounds
+        else children.firstNotNullOfOrNull { it.fieldBox(target) }
+
+    fun ownsEditor(editor: TextField, state: UiState): Boolean =
+        field === editor || state.data[id]?.owns(editor) == true || children.any { it.ownsEditor(editor, state) }
     var preferred = 0.0
         private set
     var minimum = 0.0
@@ -76,6 +125,7 @@ internal class Node(
     var minHeight = 0.0
         private set
     private var measured = 0.0
+    private var contentHeight = 0.0
     private var x = 0.0
     private var y = 0.0
     private var width = 0.0
@@ -83,8 +133,17 @@ internal class Node(
     private var vertical = false
     var bounds = Rect(0.0, 0.0, 0.0, 0.0)
         private set
+    var paintBounds: Rect? = null
+    var paintIndex: PaintIndex? = null
 
     fun measureTree(scene: Scene) {
+        val layout = regionLayout ?: return measureContent(scene)
+        if (layout.measured) return
+        layout.intrinsic.collect { measureContent(scene) }
+        layout.measured = true
+    }
+
+    private fun measureContent(scene: Scene) {
         val g = group
         if (g == null) {
             val content = measure(scene)
@@ -106,11 +165,46 @@ internal class Node(
 
     private fun gaps(gap: Double) = (children.size - 1).coerceAtLeast(0) * gap
 
-    fun reflow(scene: Scene, available: Double) {
+    /** Each scroll owner chooses its final width independently. Only nodes that borrowed
+     * aggregate heights from a different width can need materialization after that choice. */
+    fun measurePage(scene: Scene, available: Double, viewport: Double): Double {
+        measureTree(scene)
+        val deferred = mutableListOf<Node>()
+        reflow(scene, available, deferred)
+        val bar = if (minHeight > viewport) minOf(10.0, available / 4) else 0.0
+        if (bar > 0) reflow(scene, available - bar)
+        for (node in deferred) {
+            if (node.regionLayout?.current?.width != node.width) node.reflow(scene, node.width)
+        }
+        return bar
+    }
+
+    fun reflow(scene: Scene, available: Double) = reflow(scene, available, null)
+
+    private fun reflow(scene: Scene, available: Double, probe: MutableList<Node>?) {
         width = available
+        val layout = regionLayout ?: return flowContent(scene, probe)
+        val known = if (layout.current?.width == available) layout.current else if (probe != null) layout.probe else null
+        if (known?.width == available) {
+            height = known.height
+            minHeight = known.minHeight
+            if (probe != null) {
+                if (known === layout.current) layout.probeCurrent() else probe.add(this)
+            }
+            return
+        }
+        layout.discardFlow()
+        val reads = StateReads()
+        reads.collect { flowContent(scene, probe) }
+        layout.current = RegionLayout.Flow(width, height, minHeight, reads)
+        if (probe != null || layout.probe?.width == available) layout.probe = layout.current
+    }
+
+    private fun flowContent(scene: Scene, probe: MutableList<Node>?) {
         val g = group
         if (g == null) {
-            height = size.height(heightAt?.invoke(scene, width) ?: measured)
+            contentHeight = heightAt?.invoke(scene, width) ?: measured
+            height = size.height(contentHeight)
             minHeight = if (size.weight > 0) size.height(0.0) else height
             return
         }
@@ -121,7 +215,7 @@ internal class Node(
                 val stretch = g.align == Align.STRETCH || g.stackBelow > 0
                 val w = minOf(inner, if (stretch) child.size.width(inner) else child.preferred)
                 child.x = g.padding + g.align.offset(inner - w)
-                child.reflow(scene, w)
+                child.reflow(scene, w, probe)
             }
             val space = gaps(g.gap) + 2 * g.padding
             height = size.height(space + children.sumOf { it.height })
@@ -155,7 +249,7 @@ internal class Node(
                 for ((i, child) in line.withIndex()) {
                     child.x = left
                     child.y = top
-                    child.reflow(scene, widths[i])
+                    child.reflow(scene, widths[i], probe)
                     left += widths[i] + gap
                 }
                 val tall = line.maxOf { it.height }
@@ -170,7 +264,16 @@ internal class Node(
     }
 
     fun arrange(at: Rect) {
+        if (regionLayout?.arranged == at) return
+        regionLayout?.changed = true
+        regionLayout?.arranged = null
         bounds = at
+        arrangeChildren(at)
+        indexPaint(measured, contentHeight)
+        regionLayout?.arranged = at
+    }
+
+    private fun arrangeChildren(at: Rect) {
         val g = group ?: return
         if (children.isEmpty()) return
         if (vertical) {

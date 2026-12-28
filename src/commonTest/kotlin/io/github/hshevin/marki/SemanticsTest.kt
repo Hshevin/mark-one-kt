@@ -154,6 +154,14 @@ class SemanticsTest {
         view.cover(null)
         draw("b", "covered")
         drain()
+        frame {
+            modal()
+            button("remove", "Remove", box, subject = "b") { fail("dismissed modal") }
+        }
+        queue()
+        draw("b", "under the modal")
+        drain()
+        assertEquals(listOf("activate", "fresh", "activate", "replacement"), events)
         // The same surface and the same local button can be reused for another document.
         // Even if no native sync happened in between, a pending press belongs to the old mount.
         val merged = AccessRegions()
@@ -269,6 +277,30 @@ class SemanticsTest {
         assertEquals("label", label.info.id)
         assertEquals(Rect(110.0, 22.0, 20.0, 28.0), label.info.at)
         assertFalse(view.perform(label.serial, Act.PRESS))
+    }
+
+    @Test fun theSameIdCannotTransferAReaderActionOrMousePressAcrossModalLayers() {
+        view.enableSemantics()
+        fun draw(depth: Int) = frame {
+            repeat(depth) { modal() }
+            button("confirm", "Confirm", box) { events += "layer $depth" }
+        }
+        draw(0)
+        for (depth in listOf(1, 2, 1, 0)) {
+            val previous = node("confirm").serial
+            view.press(box.center)
+            draw(depth)
+            view.release(box.center)
+            val live = node("confirm").serial
+            assertNotEquals(previous, live)
+            assertFalse(view.perform(previous, Act.PRESS))
+            draw(depth)
+            assertEquals(live, node("confirm").serial)
+            assertTrue(events.isEmpty())
+        }
+        assertTrue(view.perform(node("confirm").serial, Act.PRESS))
+        assertEquals(listOf("activate", "layer 0"), events)
+        view.close()
     }
 
     @Test fun aPopupReplacesAllFieldsAndTabCannotReopenTheEditorBelow() {

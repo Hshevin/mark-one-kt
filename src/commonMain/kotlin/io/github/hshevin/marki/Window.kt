@@ -36,6 +36,16 @@ interface WindowContent : SurfaceContent {
     fun closed() {}
 }
 
+/**
+ * Opt into local file drops in a standalone window and Finder open events on macOS.
+ * Called on the UI thread, possibly before the first paint. The list contains absolute
+ * local paths in source order. Return true when the application accepts the batch.
+ * The host decides which files it can open and performs any expensive I/O separately.
+ */
+interface FileWindowContent : WindowContent {
+    fun openFiles(paths: List<String>): Boolean
+}
+
 /** Call on the main thread. The system event loop runs until this window closes. */
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
@@ -117,9 +127,28 @@ class Window internal constructor(
     }
 
     private val open get() = state == State.OPEN
+    private var openingFiles = false
+    internal val acceptsFiles get() = open && content is FileWindowContent && !openingFiles
+
+    internal fun receiveFiles(paths: List<String>): Boolean {
+        if (!acceptsFiles || paths.isEmpty()) return false
+        openingFiles = true
+        return try {
+            val accepted = (content as FileWindowContent).openFiles(paths)
+            if (accepted) invalidate()
+            accepted
+        } catch (_: Exception) {
+            // Never unwind a file handler through the native event loop.
+            false
+        } finally {
+            openingFiles = false
+        }
+    }
 
     /** Request a frame and stop using the previous content's controls for new input. */
     fun invalidate() { if (open) surface.invalidate() }
+    /** Include the old and new logical bounds of changed content. The host may enlarge this area. */
+    fun invalidateArea(area: Rect) { if (open) surface.invalidateArea(area) }
     fun copy(text: String) = open && surface.copy(text)
     fun paste(): String? = if (open) peer.paste() else null
     private var picking = false
@@ -161,11 +190,13 @@ class Window internal constructor(
         // Native modal loops can expose the parent while close approval is still pending.
         if (!open && state != State.ASKING) return
         if (bounds.w <= 0 || bounds.h <= 0) return
-        dark = when (appearance) {
+        val nextDark = when (appearance) {
             Appearance.SYSTEM -> systemDark
             Appearance.LIGHT -> false
             Appearance.DARK -> true
         }
+        if (nextDark != dark || lastBounds != bounds || scale != density) surface.expandDamage()
+        dark = nextDark
         scale = density
         lastBounds = bounds
         render(canvas, bounds, layoutOnly = false)
@@ -174,6 +205,7 @@ class Window internal constructor(
     private fun render(canvas: Canvas, bounds: Rect, layoutOnly: Boolean) {
         val draw = { hits: MutableList<Hit>, hover: String?, pressed: String? ->
             val scene = Scene(canvas, options.colors(dark), scale, hits, hover, pressed)
+            scene.layoutOnly = layoutOnly
             surface.describe(scene, bounds) { content.paint(scene, bounds) }
         }
         if (layoutOnly) surface.layout(draw) else surface.frame(scale, draw)
@@ -217,7 +249,11 @@ class Window internal constructor(
             cancelPointer()
             if (!content.mayClose(reason)) return false
             // A Windows session-end query may be cancelled by another application.
-            if (reason != CloseReason.SESSION_END) state = State.ACCEPTED
+            if (reason != CloseReason.SESSION_END) {
+                state = State.ACCEPTED
+                // Release native descendants while the embedding parent is still valid.
+                surface.nativeViews?.clear()
+            }
             return true
         } finally {
             if (state == State.ASKING) {

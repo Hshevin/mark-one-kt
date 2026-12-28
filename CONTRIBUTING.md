@@ -6,7 +6,8 @@
 | --- | --- |
 | 选择文件夹、绘图、测量文字、分栏、滚动、焦点和系统读屏 | 改 MarkI。公共规则放在 commonMain，平台只连接系统 API。补对应的公共测试或平台测试，并让示例或独立接入检查覆盖公开入口 |
 | Git 查询、提交图的排布、差异解析、搜索结果和历史导航 | 改 Git 查看器。把能独立复现的通用能力需求交给 MarkI |
-| PDF、画布、批注、命令、保存和文档锁 | 改 Rhenium。应用自己核实操作对象和数据生命周期 |
+| 可复用的 PDFium 只读打开、页面尺寸和像素输出 | 改独立的 [PDFium 模块](pdfium/README.md)。Core 不链接 PDFium，宿主可传入已有页面 |
+| PDF 阅读与缓存策略、画布、批注、命令、保存和文档锁 | 改 Rhenium。应用自己核实操作对象和数据生命周期 |
 | 一个需求需要同时改框架和应用 | 先商定最小接口和一个能复现的场景。两个仓库分别提交，框架推送后应用再升级 |
 
 应用开发者可用已有版本继续开发，在应用仓库内单独提交接入修改。应用里的依赖目录只用于构建和锁定版本，框架补丁回到本仓库处理。
@@ -47,6 +48,8 @@ includeBuild(source ?: "vendor/mark-one-kt")
 
 ## 验证
 
+跨版本验收按[三端验证指南](docs/validation.md)导出基线和候选提交。使用相同的旧消费端、工具链和探针。改动图像路径时，候选构建加 `--tiles`，同时核对原生步幅、缩放和局部重绘。单次开发检查可按下文只运行相关平台与示例。
+
 构建要求和各平台命令见 [README](README.md#运行示例)。独立消费端不加入主构建的子项目，避免它在编译时意外访问内部接口。可用两种方式检查。下面以 macOS 为例，在 MarkI 根目录使用 JDK 21。
 
 ```sh
@@ -83,6 +86,43 @@ for scale in 1 2; do
         xvfb-run -a checks/consumer/build/bin/linuxX64/debugTest/test.kexe
 done
 ```
+
+### 独立窗口的模态字段
+
+构建 [Consumer](checks/consumer) 后运行 `Consumer.kexe --modal-probe` 或 `Consumer.exe --modal-probe`。依次按 J、7、Tab、Enter，再按 J、2、Esc。全程无需鼠标，窗口自动核对两次字段内容、按键归属和下层字段。Linux 可用 `checks/consumer/check-modal-linux.sh` 和 `GDK_SCALE=2 checks/consumer/check-modal-linux.sh` 在私有 Xvfb 中追加 GTK 组字提交与取消，需安装 `xdotool` 和 `xauth`。macOS 的 `MacWindowTest` 还会检查首次输入前的原生选区及系统无障碍焦点。
+
+### 独立窗口的文件接收
+
+先构建对应平台的 [Consumer](checks/consumer)。macOS 用 `checks/consumer/check-files-macos.sh` 创建临时签名的测试应用，分别向首次启动和运行中的实例发送打开请求。Linux 用 `checks/consumer/check-files-linux.sh` 和 `GDK_SCALE=2 checks/consumer/check-files-linux.sh`，两个进程在私有 Xvfb 中拖放，需 GTK 3 开发包、`pkg-config`、`xauth` 和 `xdotool`。这两个脚本都可接收已编译的消费程序路径。Windows 在 `mingwX64Test` 中通过真实窗体消息投递 Unicode 文件列表，检查未启用窗口、长路径、网络共享和列表生存期。
+
+### 绘图、表格与树
+
+按[绘图示例](docs/drawing.md#运行示例)运行独立的 MarkI Lens 并重新加载导出的 PNG。维护数据控件时，用[表格与树](docs/design/data.md)中的命令核对滚动、排序、筛选和单元格编辑。下面以 macOS 为例。独立应用跳到百万行表格末尾，切换原生编辑器，再跳到十万节点树末尾。
+
+```sh
+./gradlew -p gallery macosArm64Test
+./gradlew -p checks/design linkDebugExecutableMacosArm64
+checks/design/build/bin/macosArm64/debugExecutable/MarkIStarter.kexe --data --smoke
+./marki check Table --row 100000 --width 340 --height 440 --theme dark --scale 1.25
+./marki inspect Tree --row 50550 --width 720 --height 540 --scale 2 --json
+python3 -B -m unittest discover -s tools/design
+```
+
+在 Linux 上构建 Gallery 后，运行 `gallery/check-data-linux.sh` 和 `GDK_SCALE=2 gallery/check-data-linux.sh`，从外部 AT-SPI 客户端操作表格和树。检查布局计数时，区分读屏预读的邻行和实际绘制的单元格。前后至多各一条邻行，只提供滚动到该行的操作。
+
+### 图块和可选 PDF 渲染
+
+按 [图块示例](docs/tiles.md) 在各平台分别运行 `--check` 与 `--smoke`。该示例不依赖 PDFium。
+
+需要验证 PDF 像素接入时，另行运行[联合检查](checks/pdf-drawing/src/nativeMain/kotlin/verification/Main.kt)。只有该工程同时引用 Core 和独立的 PDFium 组合构建。准备与目标架构匹配的原生库，将 `MARKI_PDFIUM` 设为可信的绝对路径。以 macOS 为例。
+
+```sh
+./gradlew -p checks/pdf-drawing linkDebugExecutableMacosArm64
+checks/pdf-drawing/build/bin/macosArm64/debugExecutable/PdfDrawing.kexe \
+    "$MARKI_PDFIUM" "$PWD/pdfium/src/withPdfiumTest/sample.pdf"
+```
+
+Linux 用 `linkDebugExecutableLinuxX64` 和 `linuxX64/debugExecutable/PdfDrawing.kexe`，Windows 用 `linkDebugExecutableMingwX64` 和 `mingwX64/debugExecutable/PdfDrawing.exe`。传入同一份样本。检查在后台直接填充带步幅的子区域，关闭文档和库后用源矩形绘图，释放源图再局部重绘。四种旋转分别启用和关闭批注。验证子区域外的行填充及邻像素保持不变，并与独立渲染结果逐像素比对。
 
 ## 来源
 

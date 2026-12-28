@@ -42,12 +42,16 @@ kotlin {
                 extraOpts("-Xsource-compiler-option", flag)
         }
         tasks.named(bridge.interopProcessingTaskName) {
-            inputs.files(bindings.resolve("window.h"), bindings.resolve(source))
+            inputs.files(bindings.resolve("window.h"), bindings.resolve("drawing.h"), bindings.resolve(source))
+            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkDrawing.h" else "winDrawing.h"))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkView.h" else "winView.h"))
+            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkChild.h" else "winChild.h"))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkAccess.h" else "winAccess.h"))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkDesktop.h" else "winDesktop.h"))
+            if (source == "gtk.c") inputs.file(bindings.resolve("gtkTextMeasurement.h"))
+            inputs.files(bindings.resolve("frame.h"), bindings.resolve(if (source == "gtk.c") "gtkFrame.h" else "winFrame.h"))
             if (source == "gtk.c") inputs.file(publicHeaders.resolve("marki/gtk-host.h"))
-            else inputs.file(bindings.resolve("winCanvas.h"))
+            else inputs.files(bindings.resolve("winCanvas.h"), bindings.resolve("winTarget.h"), bindings.resolve("winDamage.h"))
         }
     }
     sourceSets {

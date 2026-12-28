@@ -4,6 +4,10 @@ import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
 fun main(args: Array<String>) {
+    if ("--native" in args) return nativeStarter("--smoke" in args, "--keys" in args)
+    if ("--composition" in args) return compositionStarter("--smoke" in args)
+    if ("--motion" in args) return motionStarter("--smoke" in args)
+    if ("--data" in args) return dataStarter("--smoke" in args)
     val design = DesignSystem()
     val smoke = "--smoke" in args
     val probe = if (smoke) WindowProbe() else null

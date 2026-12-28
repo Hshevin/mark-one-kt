@@ -5,29 +5,104 @@ import io.github.hshevin.marki.*
 /** The only design object that borrows a Scene. Event handlers must capture UiState instead. */
 internal class Frame(
     val scene: Scene, val state: UiState, val area: Rect, val observer: LayoutObserver?,
+    private val overlay: Rect? = null,
 ) {
     val viewport = Rect(0.0, 0.0, area.w, area.h)
     private val focus = if (state.popup == null) state.host?.focusedNode else null
+    private var clip: PaintClip? = null
+    internal val paintViewport get() = clip?.pixels
 
     fun absolute(box: Rect) = box.translate(area.x, area.y)
 
-    fun paint(node: Node, parent: String?, background: Rgba) {
+    fun paint(node: Node, parent: String?, background: Rgba) = clipped(viewport) {
+        visit(node, parent, background)
+    }
+
+    // Read the clip after inside/groupLayer, including any enclosing embedded region or dialog.
+    // Diagnostics and retained layers need the whole source. A drawing-only transform keeps
+    // the input clip in its original coordinates, so it cannot bound the transformed ink.
+    private inline fun clipped(box: Rect, draw: () -> Unit) {
+        val previous = clip
+        clip = if (observer != null || scene.layer != null || scene.capturesLayer || scene.suspendNative) null
+            else PaintClip(scene, box)
+        try { draw() } finally { clip = previous }
+    }
+
+    private fun visit(node: Node, parent: String?, background: Rgba) {
+        val limit = clip?.pixels
+        if (limit != null && node.paintBounds?.overlaps(limit) == false) return
+        val layout = node.layoutMotion
+        layout?.place(node, scene, state.scroll.offset)
+        val layer = node.layer
+        if (layer != null) composite(node, layer) {
+            clipped(node.bounds) { paintContent(node, parent, background) }
+        } else if (layout != null) {
+            val box = node.bounds
+            if (box.w <= 0 || box.h <= 0) return
+            scene.canvas.save()
+            try {
+                scene.canvas.clip(box)
+                scene.groupLayer(box, null, null) {
+                    clipped(box) { paintContent(node, parent, background) }
+                }
+            } finally { scene.canvas.restore() }
+        } else paintContent(node, parent, background)
+    }
+
+    private fun paintContent(node: Node, parent: String?, background: Rgba) {
         val box = node.bounds
+        if (scene.acceptsInput) node.form?.let { state.forms.bind(it, scene.scoped(null)) }
         if (observer != null) {
             val layer = when {
+                overlay != null -> Layer.OVERLAY
                 node.component == "Custom" -> Layer.CUSTOM
                 parent == null && state.scroll.maximum > 0 -> Layer.SCROLL
                 else -> Layer.CONTENT
             }
-            observer.placed(Placement(node.id, parent, node.component, absolute(box), area, node.minimum, node.minHeight, layer))
+            val visible = if (overlay == null) box else box.intersection(overlay)
+            if (visible != null)
+                observer.placed(Placement(node.id, parent, node.component, absolute(visible), area, node.minimum, node.minHeight, layer))
         }
         val theme = node.theme
-        val fill = if (node.group?.panel == true) {
-            scene.outlined(box, theme.palette.surface, theme.palette.divider, theme.shape.panel, theme.shape.border)
-            theme.palette.surface
-        } else background
-        node.draw(this, node, box, fill)
-        for (child in node.children) paint(child, node.id, fill)
+        val panel = node.group?.panel == true
+        val fill = if (panel) theme.palette.surface else background
+        val limit = clip?.pixels
+        if (node.group == null || paintsBox(box)) {
+            if (panel) scene.outlined(box, fill, theme.palette.divider, theme.shape.panel, theme.shape.border)
+            node.draw(this, node, box, fill)
+        }
+        val index = node.paintIndex
+        if (limit != null && index != null) {
+            index.visit(node.children, limit) { visit(it, node.id, fill) }
+        } else for (child in node.children) visit(child, node.id, fill)
+    }
+
+    fun paintsBox(box: Rect): Boolean {
+        val limit = clip?.pixels ?: return true
+        return box.overlaps(limit)
+    }
+
+    fun paintsLabel(box: Rect, style: TextStyle, origin: Pt = Pt.ZERO) =
+        clip?.containsLine(box, origin, style.size) != false
+
+    fun paragraph(
+        id: String, lines: List<String>, box: Rect, style: TextStyle, color: Rgba, background: Rgba,
+        overflow: Overflow, alwaysPaint: List<Int> = emptyList(),
+    ) {
+        val range = clip?.lines(box, style, lines.size) ?: lines.indices
+        fun line(index: Int) {
+            val at = Rect(box.x, box.y + index * style.lineHeight, box.w, style.lineHeight)
+            label(id, lines[index], at, style, color, background, overflow)
+        }
+        // Merge the exceptional indices with the ordinary slice in source order. Ink can
+        // overlap in either direction. Even a full diagnostic pass must draw each line once.
+        var next = 0
+        while (next < alwaysPaint.size && alwaysPaint[next] < range.first) line(alwaysPaint[next++])
+        for (index in range) line(index)
+        while (next < alwaysPaint.size) {
+            val index = alwaysPaint[next++]
+            if (index > range.last) line(index)
+        }
     }
 
     fun label(
@@ -35,7 +110,9 @@ internal class Frame(
         overflow: Overflow = Overflow.ERROR, enabled: Boolean = true, center: Boolean = false,
         relativeTo: Pt = Pt.ZERO,
     ) {
-        scene.label(value, at, style.size, color, style.strong, center)
+        if (paintsLabel(at, style, relativeTo) || value.hasUnboundedInk()) {
+            scene.label(value, at, style.size, color, style.strong, center)
+        }
         if (observer != null) {
             val width = scene.labelWidth(value, style.size, style.strong)
             observer.label(LabelMetrics(id, absolute(at.translate(relativeTo.x, relativeTo.y)), width, style, color,

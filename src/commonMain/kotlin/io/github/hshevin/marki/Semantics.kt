@@ -74,7 +74,7 @@ interface AccessibilitySource {
 internal class Binding(
     val info: ControlInfo, val hit: Hit? = null, val field: TextField? = null,
     val onFocus: (() -> Unit)? = null, val action: ((Act, String?) -> Boolean)? = null,
-    val identity: Any? = field,
+    val identity: Any? = field, val owner: InputOwner? = null,
 )
 
 internal class SemanticTree {
@@ -97,6 +97,12 @@ internal class SemanticTree {
         if (snapshot.nodes.isNotEmpty()) snapshot = Semantics(snapshot.revision + 1, emptyList(), null)
     }
 
+    fun retireInputs() {
+        if (bindings.values.any { it.owner?.live == false }) {
+            publish(bindings.values.filterNot { it.owner?.live == false })
+        }
+    }
+
     fun publish(entries: List<Binding>) {
         val ids = mutableMapOf<Identity, Long>()
         val parents = mutableMapOf<String, Long>()
@@ -109,7 +115,7 @@ internal class SemanticTree {
             if (info.id in duplicate) continue
             val parent = if (info.parent == null) 0L else parents[info.parent] ?: continue
             val key = Identity(info.id, info.role, parent, info.subject, entry.identity)
-            val serial = identities[key] ?: ++next
+            val serial = identities[key]?.takeUnless { bindings[it]?.owner?.live == false } ?: ++next
             ids[key] = serial
             parents[info.id] = serial
             active[serial] = entry
@@ -135,6 +141,7 @@ internal class SemanticTree {
 
     fun target(serial: Long, act: Act): Binding? {
         val entry = bindings[serial] ?: return null
+        if (entry.owner?.live == false) return null
         val info = entry.info
         if (!info.enabled || act !in info.acts || (info.offscreen && act != Act.REVEAL)) return null
         if (act == Act.SET_TEXT && (info.readOnly || info.nativeEditor)) return null

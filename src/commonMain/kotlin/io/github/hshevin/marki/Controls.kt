@@ -10,10 +10,16 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     private var interrupted = false
     val pressed get() = held != null
     internal val pressedId get() = if (interrupted) null else held?.id
+    internal val capturedLayer get() = held?.inLayer == true
+    private var updatingPreview: Hit? = null
+    internal val previewTrack get() = held?.previewTrack == true && !interrupted
+    internal val previewChange get() = updatingPreview != null && held === updatingPreview
+    internal val retiredPress get() = held?.owner?.live == false
     val hovering get() = over != null
     val hits: List<Hit> get() = targets
 
     private var tree: SemanticTree? = null
+    private var modalDepth = 0
     private var current = false
     /** A platform panel can request a fresh paint on the first system query. */
     var requestFrame: (() -> Unit)? = null
@@ -35,6 +41,14 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         val entries = if (live != null) mutableListOf<Binding>() else null
         current = false
         scene.collect(bounds, entries, draw)
+        // A modal and the underlying page can use identical IDs. Compare the final layer
+        // once per frame so repainting the same dialog preserves its live objects.
+        if (modalDepth != scene.modalDepth) {
+            modalDepth = scene.modalDepth
+            live?.clear()
+            over = null
+            if (held != null) interrupted = true
+        }
         if (live == null || entries == null || tree !== live) return
         live.publish(entries)
         current = true
@@ -107,6 +121,12 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         clear()
     }
 
+    internal fun retireInputs() {
+        targets.removeAll { it.owner?.live == false }
+        if (over != null && targets.none { it.id == over }) over = null
+        tree?.retireInputs()
+    }
+
     /** Discard a removed panel and cancel any gesture that belonged to it. */
     fun clear() {
         current = false
@@ -128,7 +148,8 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         // The previous live frame is complete here, including for hosts that draw after scene().
         // Keep capture until release, but a vanished button cannot resume an earlier click.
         val first = held
-        if (first != null && first.track == null && !interrupted && targets.none { first.matchesButton(it) }) {
+        if (first != null && !interrupted && (
+                first.track == null && targets.none { first.matchesButton(it) } || missingLayerDrag(first))) {
             interrupted = true
             if (over == first.id) over = null
         }
@@ -139,6 +160,11 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
 
     private fun Hit.matchesButton(next: Hit) = id == next.id && role == next.role &&
         subject == next.subject && next.track == null && !next.passive
+
+    // Keep the drag's initial coordinates, but a hidden layer cannot receive move or finish.
+    private fun missingLayerDrag(first: Hit) = first.inLayer && first.track != null && targets.none {
+        it.inLayer && it.id == first.id && it.role == first.role && it.subject == first.subject && it.track != null
+    }
 
     private fun highlight(previous: String?, next: Hit?) {
         val repaint = feedback ?: return invalidate()
@@ -157,7 +183,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         val previous = over
         over = target?.id
         if (capture?.track != null) {
-            capture.track.invoke(point)
+            track(capture, point)
             invalidate()
         } else if (previous != over || capture != null) highlight(previous, target)
         return capture != null
@@ -165,8 +191,19 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
 
     fun move(point: Pt) { hover(point) }
 
+    private fun track(capture: Hit, point: Pt) {
+        val move = capture.track ?: return
+        if (!capture.previewTrack) return move(point)
+        val previous = updatingPreview
+        updatingPreview = capture
+        try { move(point) } finally { updatingPreview = previous }
+    }
+
     internal fun hover(point: Pt): Hit? {
-        held?.track?.invoke(point)
+        val capture = held
+        if (capture != null && !interrupted) {
+            if (missingLayerDrag(capture)) interrupted = true else track(capture, point)
+        }
         val next = targets.hitAt(point)
         val previous = over
         over = next?.id
@@ -179,7 +216,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
 
     internal inline fun release(point: Pt, activate: (Hit) -> Unit) {
         val first = held ?: return
-        val valid = !interrupted
+        val valid = !interrupted && !missingLayerDrag(first)
         interrupted = false
         held = null
         val last = targets.hitAt(point)
@@ -187,7 +224,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         invalidate()
         // Keep the drag's initial coordinate system, but use the current button's action.
         if (first.track != null) {
-            if (targets.none { it.id == first.id && it.role == first.role && it.subject == first.subject && !it.passive }) {
+            if (!valid || targets.none { it.id == first.id && it.role == first.role && it.subject == first.subject && !it.passive }) {
                 first.cancel()
                 return
             }

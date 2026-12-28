@@ -22,6 +22,7 @@ class WorkspaceModalTest {
         var calls = 0
         var chosen = 0
         var menu: MenuState? = null
+        var modalField: TextField? = null
         var toolsPaints = 0
         var centerPaints = 0
         val field = TextField("outside-field", "Outside field")
@@ -38,6 +39,10 @@ class WorkspaceModalTest {
                     toolsPaints++
                     val anchor = box.copy(h = 32.0)
                     scene.button("actions", "Actions", anchor, action = ::show)
+                    modalField?.let {
+                        scene.modal()
+                        host.field(scene, it, anchor)
+                    }
                     menu?.paint(scene, "popup", "Options", anchor, box, { menu = null }, host::invalidate)
                 }
             }
@@ -88,6 +93,30 @@ class WorkspaceModalTest {
             click(node("actions").info.at.center)
             draw()
             assertTrue(surface.semantics.nodes.any { it.info.role == Role.MENU })
+        }
+    }
+
+    @Test fun onlyTheModalPanelReceivesItsOwnFieldCommands() {
+        for (customizable in listOf(false, true)) for (dock in listOf(Dock.left(260.0), Dock.right(260.0))) {
+            val desk = Desk(dock, customizable)
+            try {
+                with(desk) {
+                    draw()
+                    val page = TextField("page", "Page", "1")
+                    modalField = page
+                    window.invalidate()
+                    window.focus(page, selectAll = true)
+                    assertSame(page, surface.editing)
+                    window.focus(field, selectAll = true)
+                    assertSame(page, surface.editing)
+                    assertTrue(surface.key(Key("enter")))
+                    assertEquals(listOf("field tools page enter"), events)
+                    show()
+                    assertTrue(surface.key(Key("escape")))
+                    assertNull(menu)
+                    assertEquals(1, events.count { it.startsWith("field ") })
+                }
+            } finally { desk.window.closed() }
         }
     }
 

@@ -22,11 +22,19 @@ class GtkView(
     /** An overlay can consume the event before it reaches the underlying surface. */
     enum class Pointer { PRESS, MOVE, RELEASE, WHEEL, CANCEL }
 
+    /** Optional region-aware scheduler. Forward the logical area to [queueDraw] when ready.
+     * The original requestFrame callback continues to own full redraws. */
+    var requestArea: ((Rect) -> Unit)? = null
+
     private var closing = false
     private val ref = StableRef.create(this)
     private var handle: COpaquePointer? = marki_gtk_create(ref.asCPointer(),
         staticCFunction { owner, cr, width, height, density, dark ->
-            owner.view().draw(checkNotNull(cr), width, height, density, dark != 0)
+            val view = owner.view()
+            val drawing = checkNotNull(cr)
+            view.surface.exposingNative(drawing) {
+                view.draw(drawing, width, height, density, dark != 0)
+            }
         },
         staticCFunction { owner, kind, x, y, dx, dy, flags ->
             owner.view().pointer(kind, Pt(x, y), dx, dy, flags)
@@ -42,6 +50,7 @@ class GtkView(
     private val peer = object : SystemSurface() {
         override val handle get() = checkNotNull(this@GtkView.handle)
         override fun redraw() = requestFrame()
+        override fun redrawArea(area: Rect) = requestArea?.invoke(area) ?: requestFrame()
         override fun showEditor(visible: Boolean) = marki_gtk_show_editor(handle, if (visible) 1 else 0)
     }
     val surface = Surface(peer, content).also(peer::connect)
@@ -66,6 +75,7 @@ class GtkView(
     }
 
     fun queueDraw() { handle?.let { marki_invalidate(it) } }
+    fun queueDrawArea(area: Rect) { handle?.let { marki_invalidate_area(it, area.x, area.y, area.w, area.h) } }
 
     /** Restore the responder after selecting this page without restarting its editor. */
     fun resume() {
@@ -80,6 +90,7 @@ class GtkView(
             surface.close()
         } finally {
             handle = null
+            requestArea = null
             marki_destroy(view)
             ref.dispose()
         }

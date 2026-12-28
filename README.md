@@ -2,10 +2,20 @@
 
 MarkI 是一个 Kotlin/Native 桌面 UI 框架。用同一份 Kotlin 代码描述窗口内容、输入和交互，运行在 macOS ARM64、Windows x64 和 Linux x64。可以创建独立窗口，也可以在宿主窗口中嵌入 `Surface`。应用保留业务状态、文件读写和保存策略。
 
+在 MarkI 布局中嵌入已有的 AppKit、Win32 或 GTK 3 控件时，使用 [NativeViewHost](docs/native-views.md)。示例可通过 `./marki preview NativeView` 运行。
+
 - [可选设计系统](docs/design/README.md) 提供主题、声明式布局、组件与 [MarkI Gallery](gallery)。可从 [Agent 入口](AGENTS.md) 或 [公开 API 示例](checks/design) 开始，用 `./marki preview SettingsPanel` 预览，`./marki check` 检查。原有 `Colors` 与自绘方式继续可用。
+- [表格与树](docs/design/data.md) 共用可编辑的数据模型，支持排序、筛选、键盘导航和按可见行列绘制。用 `./marki preview Table --row 100000` 或 `./marki preview Tree` 试用。
+- [局部更新](docs/design/regions.md) 说明可观察状态、区域复用和保留画面的条件。用 `./marki preview Region` 操作同一页里的两组按钮。普通滚动页面会[筛选可见内容](docs/design/paint-viewport.md)，布局会[复用文字测量结果](docs/design/text-measurement.md)。
+- [宿主重画](docs/surface-damage.md)、[显示时钟](docs/frame-clock.md)和 [Windows 渲染后端](docs/windows-renderer.md) 说明原生窗口如何提交画面，以及裁剪、遮挡和软件回退的限制。可用[独立消费端](checks/ui-performance)对照实际绘制次数和画面。
+- [图像、路径和离屏绘制](docs/drawing.md) 介绍 PNG、JPEG、原生像素、路径裁剪、仿射变换和局部重绘。[MarkI Lens](checks/drawing) 从窗口和导出命令复用同一段绘制代码。
 - [MarkI Notes](sample/src/commonMain/kotlin/sample/Notes.kt) 演示列表、菜单、输入、滚动、拖动和关闭确认。便笺仅保存在内存中。文件选择和文件夹选择仅显示路径。
 - [MarkI Studio](docs/workspace.md) 演示可选的面板停靠、独立窗口、布局预设和画布智能吸附。工作区默认固定，应用传入 `DockOptions()` 才允许用户调整布局。
+- [等高线图块](docs/tiles.md) 演示按视口生成图像、后台交付、缩放预览与过期结果回收。它仅使用通用绘图接口。
+- [可选 PDFium 模块](pdfium/README.md)可独立打开 PDF，或借用宿主已有的页面绘制图块。应用按需引入，Core 和普通窗口不加载 PDFium。
+- [可选 WebView 模块](webview/README.md)用系统引擎显示静态 HTML 或明确允许的 HTTPS 页面。运行 `./marki docs WebView` 查询签名，示例使用独立构建。
 - [独立接入检查](checks/consumer) 是另一个 Gradle 构建。只通过公开 API 打开窗口、测量文字、绘制分栏并定时关窗。
+- [三端验证与性能回归](docs/validation.md) 可对照指定提交，检查公开接口、旧应用、窗口交互、首帧、滚动、图块复用和内存。实机、虚拟机和 Wine 分开记录。
 - [协作与升级](CONTRIBUTING.md) 说明如何固定依赖、联调和回退。项目保留[原始许可](LICENSE)及[上游声明](LICENSE-XNotes)，当前为私有开发版本。
 
 ## 在另一个应用里使用
@@ -47,6 +57,8 @@ open "sample/build/MarkI Notes.app"
 ### Windows x64
 
 在 Windows 10 或更新系统上用 PowerShell 执行。窗口使用 Win32、Direct2D 和 DirectWrite，界面使用 Segoe UI。
+
+已经有 Direct2D 渲染循环的宿主可用 [withWinCanvas 借用目标](docs/drawing.md#借用-windows-宿主的原生画布)，沿用原有的绘制会话、DPI、变换与裁剪。
 
 ```powershell
 .\gradlew.bat :checkMarkIBoundary :mingwX64Test :sample:linkReleaseExecutableMingwX64
@@ -150,6 +162,31 @@ override fun paint(scene: Scene, bounds: Rect) {
 
 `preferred` 是第一栏的期望宽度或高度。窗口太小时，两栏按各自最小尺寸的比例分配，恢复空间后再采用期望尺寸。需要保存比例时，在传入及回调处分别乘除可用长度。按 Esc 或丢失捕获会恢复拖动开始前的期望值。每个方向各用一个 `ScrollState`，通过 `scroll(dx)` 或 `scroll(dy)` 传递相应的滚轮位移。
 
+## 系统打开和拖入本地文件
+
+独立窗口通过 [FileWindowContent](src/commonMain/kotlin/io/github/hshevin/marki/Window.kt) 显式启用。原有 `WindowContent` 不登记文件拖入，`WindowOptions` 和嵌入式视图保持原样。
+
+```kotlin
+class Files : FileWindowContent {
+    private var files = emptyList<String>()
+
+    override fun openFiles(paths: List<String>): Boolean {
+        files = paths
+        return true
+    }
+
+    override fun paint(scene: Scene, bounds: Rect) {
+        scene.label(files.firstOrNull() ?: "拖入文件", bounds, center = true)
+    }
+}
+
+fun openFilesWindow(options: WindowOptions) = runWindow(options) { Files() }
+```
+
+- 每批在 UI 线程按来源顺序交给应用。收到的是本地绝对路径，文件名中的空格和非 ASCII 字符会保留。网页链接、远程主机和纯文本拖入不作为文件。框架不打开文件，不检查类型、可读性或目录。应用按需筛选，接收后返回 `true`，拒绝整批时返回 `false`。返回 `true` 会请求重绘。昂贵的读取应交给后台队列。
+- macOS 应用在自己的 `Info.plist` 中声明 `CFBundleDocumentTypes`、`CFBundleTypeRole` 和 `LSItemContentTypes`。Finder 首次启动时可能先交付路径再绘制窗口。保留应用自己的文档状态。已运行时同一入口也接收系统打开事件。Finder 拖入只使用文件 URL 和复制操作。
+- Windows 通过 `WM_DROPFILES` 接收本地驱动器路径，GTK 3 通过 `text/uri-list` 接收本地文件 URI。命令行启动参数仍由应用处理。嵌入已有窗口时，继续使用宿主原生的打开和拖放入口。
+
 ## 动态文档标签
 
 用 [TabStrip](src/commonMain/kotlin/io/github/hshevin/marki/TabStrip.kt) 计算一帧的只读几何。传入标签条可用的 `Rect`、按宿主顺序排列的 `List<TabItem>` 和当前文档 ID。每次增删、改名、换序、切换或调整尺寸后重新计算。ID 须非空白且唯一，标题可以相同。无需创建 `Workspace` 或启用停靠。
@@ -180,6 +217,10 @@ strip.overflow?.let { box ->
 - 宿主自管输入时，用同一逻辑坐标系调用 `strip.hit(at)`。只有 `TabHit.Body(id)` 可作为原生拖动起点。`TabHit.Close(id)` 优先于主体，`TabHit.Overflow` 打开列表，间隔和空白返回 `null`。宿主接管已按下的手势时调用 `surface.cancelPointer()` 或 `controls.cancel()`。标签条不持有指针、文档或窗口，也不会重排、拆分或关闭任何内容。
 
 ## 菜单、列表与滚动
+
+带输入框的弹层可参考[页码示例](checks/consumer/src/commonMain/kotlin/consumer/Modal.kt)。在已经显示的独立窗口里，打开事件先设置弹层状态，调用 `window.invalidate()`，再调用 `window.focus(page, selectAll = true)`。框架会同步刷新布局，首次按键即可替换文本。绘制弹层时依次调用 `scene.modal()`、覆盖背景的 `scene.shield(...)` 和 `window.field(scene, page, box)`。把 `page` 保存在绘制回调之外。
+
+只有最后一次 `modal()` 后登记的字段可以获得焦点或参与 Tab 导航。字段的 Enter 和 Esc 交给 `fieldKey`，组字期间由系统输入法处理。菜单没有活动字段时仍由 `key` 处理。在事件中关闭弹层时调用 `window.finishText()` 并重新请求绘制。切换层级会取消之前排队的读屏动作和未完成的控件按压。同层复用按钮操作不同对象时仍需传入不同的 `subject`。
 
 - 每次弹出新建一个 [MenuState](src/commonMain/kotlin/io/github/hshevin/marki/Menu.kt)，给菜单项稳定的 `id` 和 `label`。应用先结束编辑和指针操作，最后绘制菜单。菜单打开时把按键、滚轮优先转交给它。选择后先收起再执行，方向键和 Tab 跳过禁用项。自绘弹层用 `scene.modal()` 清掉底层命中、描述和字段顺序，用 `scene.shield` 拦截背景点击。
 - 在绘制前调用 `menu.frame(anchor, bounds)` 可取得弹出框的逻辑矩形。与 `paint` 传入相同的锚点和可用区域。查询不会移动焦点、改变滚动位置或登记控件。菜单已关闭或可用区域为空时返回零面积。给 `WinView.paint` 的 `overlay` 传宿主客户区坐标，只有在局部坐标中计算时才补上相应原点。没有菜单时传 `null`。
@@ -215,6 +256,8 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 
 - 使用宿主逻辑坐标的区域保留默认原点，使用局部坐标的区域只加一次 `origin`。各区域的控件可以同名，合并后控件和父项的 ID 会加区域前缀。给 `focusedRegion` 传入拥有键盘焦点的区域 ID。该区不存在或无焦点时不指定焦点。省略时优先使用最近接受读屏聚焦的区域，再选最上层有焦点的区域。
 - 移动、换序和改名会保留同一控件的编号。移除、换源或更换区域 `subject` 会使旧动作失效。切换文档时立即 `update`，撤下全部区域时调用 `clear()`。二者都不会关闭子视图。子源仍自行请求重绘，宿主在实际绘制各区后再次提交列表。
+- 弹窗接管输入时应立即切换原生读屏入口。下面三种切换都会取消等待嵌入视图绘制的旧操作。即使在同一轮事件中关闭弹窗，旧的按下、聚焦和编辑请求也不会在正文恢复后补执行。
+- macOS 用 `MacView.accessibilityOverlay(child)`，关闭弹窗时传 `null`。宿主自行创建 `MacAccess` 时设置其 `overlay`，销毁时调用 `detach()`。
 - Windows 用一个 `WinAccess(hwnd, merged)`，对完整客户区调用 `place(client, scale)`。把 `WM_GETOBJECT` 交给这个入口，每次更新后调用 `sync()`。弹窗独占时先 `hide()`，关闭后重新 `place`。不要把同一条查询继续转给正文的 `WinView`。
 - GTK 3 将 `GtkAccess.widget` 放入容器，绘制后调用 `showRegions(merged)`。状态变化时用 `invalidate()` 立即挡住旧动作，并由宿主请求下一帧。独占面板沿用 `show(controls, offset)`，关闭后再 `showRegions(merged)`。用 `show(null)` 撤下当前树，移除控件前调用 `close()`。
 

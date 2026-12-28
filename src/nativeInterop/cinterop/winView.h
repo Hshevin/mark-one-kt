@@ -8,6 +8,10 @@ extern "C" {
 // Only a standalone application chooses the process DPI mode.
 void marki_prepare_window(void);
 
+// Borrow an ID2D1RenderTarget during a host-owned BeginDraw/EndDraw pair.
+void *marki_win_borrow_canvas(void *target);
+int marki_win_return_canvas(void *context);
+
 // The embedding shell owns the parent HWND and dispatches notifications for this EDIT.
 typedef void (*KitWinChange)(void *owner, int token, const char *text);
 // Retain the host's existing EDIT and its event routing. Monitoring ends on WM_NCDESTROY.

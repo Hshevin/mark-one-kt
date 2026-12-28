@@ -1,0 +1,45 @@
+%PDF-1.4
+% MarkI test page with rectangles and an annotation
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] /Resources << >> /Contents 5 0 R /Annots [6 0 R] >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 80 90] /Resources << >> >>
+endobj
+5 0 obj
+<< /Length 51 >>
+stream
+1 0 0 rg 0 60 80 60 re f
+0 0 1 rg 120 0 40 40 re f
+endstream
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Square /NM (mark-1) /Rect [81 60 97 93] /AP << /N 7 0 R >> /F 4 >>
+endobj
+7 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 16 33] /Resources << >> /Length 24 >>
+stream
+0 1 0 rg 0 0 16 33 re f
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000061 00000 n 
+0000000110 00000 n 
+0000000173 00000 n 
+0000000293 00000 n 
+0000000379 00000 n 
+0000000479 00000 n 
+0000000587 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+725
+%%EOF

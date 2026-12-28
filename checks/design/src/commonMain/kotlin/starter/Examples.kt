@@ -5,6 +5,21 @@ import io.github.hshevin.marki.design.*
 
 // The component reference includes these complete, public-API-only functions verbatim.
 
+// 在作用域内使用局部名。只有对接外部查看器或自绘命中时才需要用 ids 查询完整标识。
+fun Ui.exampleIdScope(save: (String) -> Unit) {
+    for (section in listOf("local", "cloud")) idScope(section) {
+        button("save", "保存 $section") { save(section) }
+    }
+}
+
+// 使用不可变的业务键。下标和标题在重排或改名时会改变。
+fun Ui.exampleKeyed(records: List<Pair<String, String>>, open: (String) -> Unit) {
+    val key = StableKey<Pair<String, String>>("record") { it.first }
+    for (record in records) keyed(key, record) { item ->
+        button("open", item.second, subject = item.first) { open(item.first) }
+    }
+}
+
 // 不要用选中状态表达主要操作。删除等操作应设置 subject 并在回调中再次核对目标。
 fun Ui.exampleButton(save: () -> Unit) {
     button("save", "保存", ButtonStyle.PRIMARY, action = save)
@@ -131,4 +146,92 @@ fun Ui.exampleCustom(open: () -> Unit) {
         segment(box.topLeft, box.center, ink)
         item("edge", box, "打开连线", role = Role.BUTTON, action = open)
     }
+}
+
+// 在窗口工厂创建模型和列。由文档键决定选择，排序后不保存旧下标。名称列的 edit 返回新值或 null 拒绝提交。
+fun Ui.exampleTable(documents: DataModel<Pair<String, String>>, query: TextField) {
+    searchField(query)
+    table("documents", "文档记录", documents, emptyText = "没有匹配的文档")
+}
+
+// 在声明块外给 DataModel 传 parent，根项的父键为 null。子项键在整棵树内唯一，收起时才能正确保留身份。
+fun Ui.exampleTree(folders: DataModel<Triple<String, String?, String>>) {
+    tree("archive", "项目档案", folders, showHeader = true)
+}
+
+// 在声明块外分别创建两个 stateOf(1)。inputs 用来识别状态对象是否被替换。
+fun Ui.exampleRegion(reports: ObservableState<Int>, invoices: ObservableState<Int>) {
+    val height = Size(height = theme.sizes.row)
+    region("report", inputs = reports, size = height) {
+        button("add", "报告 · ${reports.value} 份 · 增加一份") { reports.value++ }
+    }
+    region("invoice", inputs = invoices, size = height) {
+        button("add", "发票 · ${invoices.value} 份 · 增加一份") { invoices.value++ }
+    }
+}
+
+// 在声明块外用 stateOf(0) 创建状态。只在事件中赋值。读取 value 或 by 委托也会建立订阅。
+fun Ui.exampleObserve(count: ObservableState<Int>) {
+    observe(count) { current ->
+        text("value", "共 $current 份")
+        button("add", "增加") { count.value++ }
+    }
+}
+
+// 由外部状态控制显示。隐藏时仍声明 animatedVisibility，退出期间不再调用内容。
+fun Ui.exampleAnimatedVisibility(open: ObservableState<Boolean>, name: TextField) {
+    switch("toggle", "个人设置", open.value) { open.value = it }
+    animatedVisibility("profile", open.value, enter = fadeIn(200) + slideIn(16), exit = fadeOut(150)) {
+        settingsPanel("settings", "个人设置") { textField(name) }
+    }
+}
+
+// 在声明块外创建 MotionValue(0.0)。事件控制播放，sample 负责在播放时刷新。
+fun Ui.exampleMotionLayer(progress: MotionValue) {
+    button("play", "播放") { progress.snapTo(0.0); progress.animateTo(1.0, tween(600)) }
+    val t = motion.sample(progress)
+    motionLayer("sample", MotionPose(scale = .8 + t * .2, rotationDegrees = 10.0 * (1.0 - t))) {
+        button("reset", "复位") { progress.snapTo(0.0) }
+    }
+}
+
+// 子控件使用当前过渡宽度重新排版。要让相邻项也随宽度移动，可把 motion.value 的结果传入 Size。
+fun Ui.exampleAnimatedLayout(wide: ObservableState<Boolean>) {
+    animatedLayout("summary", size = Size(width = if (wide.value) 260.0 else 156.0)) {
+        button("toggle", if (wide.value) "收窄" else "展开") { wide.value = !wide.value }
+    }
+}
+
+// 打开时传入希望聚焦的同一个字段。关闭只修改调用方状态，遮罩和退出画面由框架维护。
+fun Ui.exampleDialog(open: ObservableState<Boolean>, name: TextField) {
+    button("open", "编辑") { open.value = true }
+    dialog("editor", open.value, "编辑资料", initialFocus = name, onDismiss = { open.value = false }) {
+        textField(name)
+        button("done", "完成") { open.value = false }
+    }
+}
+
+// 校验只返回文字。在事件里保存稳定业务键指向的对象。密码提示中不要包含输入值。
+fun Ui.exampleForm(id: String, name: TextField, save: (String, String) -> Unit) {
+    form("profile", "个人资料", subject = id, onSubmit = { save(id, name.text) }) {
+        field(name) { if (it.isBlank()) "请填写名称" else null }
+    }
+}
+
+// 选择项和列表由宿主持有。详情自动跟随稳定键，使用同一局部名称即可。
+fun Ui.exampleNavigation(
+    books: List<Pair<String, String>>, selected: Pair<String, String>?, choose: (Pair<String, String>) -> Unit,
+) {
+    val key = StableKey<Pair<String, String>>("book") { it.first }
+    navigation("library", "书架", books, key, selected, label = { it.second }, onSelect = choose) { item ->
+        title("book", item.second)
+    }
+}
+
+// 宿主在窗口工厂里创建，使用同一对象跨帧声明。离屏预览会显示替代文字。
+fun Ui.exampleNativeView(host: NativeViewHost) {
+    nativeView("notes", "原生备注", host, size = Size(height = 44.0)) { reason ->
+        if (reason == NativeViewState.UNAVAILABLE) "当前环境没有此控件" else "原生备注预览"
+    }
+    button("focus", "编辑备注") { host.requestFocus() }
 }

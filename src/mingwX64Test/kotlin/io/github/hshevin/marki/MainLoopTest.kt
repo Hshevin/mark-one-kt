@@ -10,6 +10,20 @@ import kotlin.test.*
 import platform.windows.*
 
 class MainLoopTest {
+    @Test fun animationsAcrossRegionsShareATickAndStopAtRest() {
+        val window = start()
+        io.github.hshevin.marki.design.AnimationLoopTest().run { done ->
+            while (!done()) dispatch(take(window, WM_TIMER))
+        }
+    }
+
+    @Test fun observedWritesShareOneRequestAndStopAtClose() {
+        val window = start()
+        io.github.hshevin.marki.design.ObservationTest().coalesces { done ->
+            while (!done()) dispatch(take(window, WM_APP))
+        }
+    }
+
     @Test fun pickerYieldsToTheSystemAndDropsStaleRequests() {
         val window = start()
         WindowTest().pickerCallbacks { done ->
