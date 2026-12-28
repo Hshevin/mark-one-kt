@@ -152,6 +152,18 @@ class RegionDamageTest {
                     }
                 }
                 for (row in listOf(8, 105)) {
+                    if (row == 105) {
+                        // A host may have discarded every pixel inside its single exposure.
+                        // The area between two distant edits cannot be assumed to survive.
+                        val middle = page.hit("line56").at.center
+                        val erase = Rgba(251, 0, 211)
+                        fun sample() = buffer.snapshot().use { it.pixel(middle.x.toInt(), middle.y.toInt()) }
+                        val old = sample()
+                        assertTrue(next.contains(middle))
+                        assertNotEquals(erase, old)
+                        buffer.paint(next) { it.fill(next, erase) }
+                        assertEquals(erase, sample())
+                    }
                     buffer.paint(next) { canvas ->
                         page.draw(canvas, next) {
                             val frame = assertNotNull(surface.lastPaint)

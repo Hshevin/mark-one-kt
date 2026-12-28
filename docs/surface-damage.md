@@ -43,7 +43,7 @@ window.invalidateArea(before.union(badge))
 
 [公共测试](../src/commonTest/kotlin/io/github/hshevin/marki/SurfaceDamageTest.kt) 用真实离屏画布对照局部更新和从头重建的 RGBA 字节，覆盖 1、1.25、2 倍缩放、移动、删除、透明遮罩与弹窗开关。另测同几何的兄弟标签、旧点击目标、键盘、读屏、编辑器、原生子视图和失败恢复。[AppKit 测试](../src/macosArm64Test/kotlin/io/github/hshevin/marki/MacDamageTest.kt) 同时走真实窗口和嵌入视图。
 
-内部诊断 `Surface.lastPaint` 记录合并前的请求数、绘制裁剪外接矩形及其物理像素面积、实际送往画布与跳过的基本指令数、额外输入布局次数和该布局中的 Scene 文字测量次数。系统仍可对裁剪矩形内的遮挡部分进一步裁剪。这些计数不能换算为显示刷新率、GPU 传输量或整树声明次数。
+内部诊断 `Surface.lastPaint` 记录合并前的请求数、绘制裁剪外接矩形及其物理像素面积、实际送往画布与跳过的基本指令数、额外输入布局次数和该布局中的 Scene 文字测量次数。`layoutReusedVisuals` 和 `reusedVisuals` 分别记录在预布局和实绘中跳过绘制计算的内置控件数。系统仍可对裁剪矩形内的遮挡部分进一步裁剪。这些计数不能换算为显示刷新率、GPU 传输量或整树声明次数。
 
 ```sh
 ./gradlew :macosArm64Test --tests '*Damage*'

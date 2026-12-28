@@ -80,6 +80,8 @@ design.content(window) {
 | 7 和 8 | 124 | 29 | 32,928 |
 | 7 和 105 | 27 | 1,290 | 1,597,344 |
 
-当前宿主将变更合并为一个外接矩形。相隔很远的两个读取者会连带重画中间区域。覆盖像素按实际裁剪计算，不等于逐个比较后颜色发生变化的像素数。局部绘制完成后，测试逐字节对照了重新绘制的整张图。
+当前宿主将变更合并为一个外接矩形。相隔很远的两个读取者会连带重画中间区域。覆盖像素按实际裁剪计算，不等于逐个比较后颜色发生变化的像素数。
+
+测试模拟宿主在交还画布前擦掉整个更新矩形，确认第 56 行的像素已经丢失。重画后逐字节对照完整画面，包含两处改动之间的所有按钮。只有在宿主能够确认中间像素仍然有效，且本次绘制不会用背景将其覆盖时，才能安全跳过中间区域。
 
 另有[原生像素和语义对照](../../src/commonTest/kotlin/io/github/hshevin/marki/design/RegionRasterTest.kt)、[失败后的动作检查](../../src/commonTest/kotlin/io/github/hshevin/marki/design/RegionRollbackTest.kt)和[弱引用回收检查](../../src/nativeTest/kotlin/io/github/hshevin/marki/design/RegionLifetimeTest.kt)。
