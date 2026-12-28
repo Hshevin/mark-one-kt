@@ -34,6 +34,7 @@ static bool hardwareAdapter(const DXGI_ADAPTER_DESC1 &adapter) {
 }
 
 struct WinTarget {
+    enum class Failure { None, Hardware, Software };
     HMODULE runtime;
     ID3D11Device *device;
     IDXGISwapChain *swap;
@@ -41,6 +42,7 @@ struct WinTarget {
     bool forced, fallback, reset, retains, valid, painting, repaint;
     HRESULT hardwareError, maskResult, lastResult;
     unsigned generation;
+    Failure failure;
 
     void discard(WinCanvas &canvas) {
         release(canvas.brush);
@@ -61,6 +63,22 @@ struct WinTarget {
         // This can happen inside a callback. Never release an active BeginDraw target.
         reset = true;
         invalidate();
+    }
+
+    // Schedule at most one retry on each backend. A failure in the replacement
+    // GPU device must not consume the software renderer's recovery opportunity.
+    bool failed(WinCanvas &canvas, HRESULT error) {
+        lastResult = error;
+        const bool retry = canvas.hardware || failure != Failure::Software;
+        if (canvas.hardware) {
+            const bool lost = error == (HRESULT)D2DERR_RECREATE_TARGET ||
+                error == DXGI_ERROR_DEVICE_REMOVED || error == DXGI_ERROR_DEVICE_RESET;
+            hardwareError = error;
+            fallback = failure == Failure::Hardware || !lost;
+        }
+        failure = canvas.hardware ? Failure::Hardware : Failure::Software;
+        discard(canvas);
+        return retry;
     }
 
     // A one-time device check and the standalone probe use the same staging path.
@@ -212,6 +230,7 @@ struct WinTarget {
         HMONITOR current = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
         if (reset || current != monitor) {
             reset = fallback = false;
+            failure = Failure::None;
             monitor = current;
             discard(canvas);
         }
@@ -237,11 +256,16 @@ struct WinTarget {
 
     HRESULT finish(WinCanvas &canvas) {
         HRESULT hr = canvas.target->EndDraw();
-        if (SUCCEEDED(hr) && canvas.failed) hr = E_FAIL;
+        if (SUCCEEDED(hr) && canvas.failed) {
+            // Resource creation can report removal before EndDraw notices it.
+            hr = device ? device->GetDeviceRemovedReason() : E_FAIL;
+            if (SUCCEEDED(hr)) hr = E_FAIL;
+        }
         if (SUCCEEDED(hr) && swap) hr = swap->Present(0, 0);
         // DXGI_STATUS_OCCLUDED is not a submitted frame. Wait for the next real
         // invalidation instead of manufacturing paints while the HWND is covered.
         valid = hr == S_OK && retains && !reset && !repaint;
+        if (SUCCEEDED(hr)) failure = Failure::None;
         return hr;
     }
 };

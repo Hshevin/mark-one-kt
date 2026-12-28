@@ -66,7 +66,7 @@ struct Kit {
     ATOM kind;
     int minWidth, minHeight;
     double scale;
-    bool ended, retry;
+    bool ended;
     UINT releaseMessage;
     WinCanvas drawing;
     WinTarget target;
@@ -286,21 +286,7 @@ void marki_text(void *canvas, double x, double y, double w, double h, const char
 }
 
 static void failedDraw(Kit *k, HRESULT error) {
-    auto &target = k->target;
-    target.lastResult = error;
-    bool retry = !k->retry;
-    if (k->drawing.hardware) {
-        // Retry one device loss on a new GPU device. A second loss or a failing
-        // drawing command gets a full software paint without re-entering Kotlin.
-        const bool lost = error == (HRESULT)D2DERR_RECREATE_TARGET ||
-            error == DXGI_ERROR_DEVICE_REMOVED || error == DXGI_ERROR_DEVICE_RESET;
-        target.hardwareError = error;
-        target.fallback = k->retry || !lost;
-        retry = true;
-    }
-    target.discard(k->drawing);
-    if (retry) marki_invalidate(k);
-    k->retry = true;
+    if (k->target.failed(k->drawing, error)) marki_invalidate(k);
 }
 
 static void draw(Kit *k) {
@@ -321,8 +307,7 @@ static void draw(Kit *k) {
     k->events.paint(k->events.owner, &canvas, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
     finishClips(&canvas);
     target.lastResult = target.finish(canvas);
-    if (FAILED(target.lastResult)) return failedDraw(k, target.lastResult);
-    k->retry = false;
+    if (FAILED(target.lastResult)) failedDraw(k, target.lastResult);
 }
 
 static char *contents(HWND editor) {
@@ -893,7 +878,15 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
         return nullptr;
     }
     auto windowDpi = (UINT (WINAPI *)(HWND))(void *)GetProcAddress(user, "GetDpiForWindow");
-    if (UINT dpi = windowDpi ? windowDpi(k->window) : 0) k->scale = dpi / 96.;
+    // CW_USEDEFAULT may choose a different monitor from the system DPI source.
+    UINT dpi = windowDpi ? windowDpi(k->window) : 0;
+    if (dpi && k->scale != dpi / 96.) {
+        k->scale = dpi / 96.;
+        RECT actual = {0, 0, (LONG)round(width * k->scale), (LONG)round(height * k->scale)};
+        desktopDecorations(&actual, dpi);
+        SetWindowPos(k->window, nullptr, 0, 0, actual.right - actual.left, actual.bottom - actual.top,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     return k;
 }
 
