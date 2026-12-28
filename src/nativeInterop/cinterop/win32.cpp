@@ -250,6 +250,33 @@ static IDWriteTextFormat *textFormat(WinCanvas *k, double size, int strong, int 
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     return format;
 }
+
+// DirectWrite measures in DIPs with the shared system collection, including on WIC targets.
+// Keep one reference for identity comparison, never a drawing target, layout or user text.
+static volatile LONG64 fontChanges = 0;
+unsigned long long marki_text_epoch(void *window, void *canvas) {
+    WinCanvas *k = canvas ? (WinCanvas *)canvas : &((Kit *)window)->drawing;
+    struct Fonts {
+        IDWriteFontCollection *collection;
+        LONG64 changes;
+        unsigned long long epoch;
+        wchar_t locale[LOCALE_NAME_MAX_LENGTH];
+        ~Fonts() { release(collection); }
+    };
+    static thread_local Fonts last = {};
+    IDWriteFontCollection *current = nullptr;
+    if (!k->write || FAILED(k->write->GetSystemFontCollection(&current, FALSE)) || !current) return 0;
+    LONG64 changes = InterlockedCompareExchange64(&fontChanges, 0, 0);
+    if (last.collection != current || last.changes != changes || wcscmp(last.locale, k->locale)) {
+        release(last.collection);
+        last.collection = current;
+        last.changes = changes;
+        wcscpy(last.locale, k->locale);
+        ++last.epoch;
+    } else current->Release();
+    return last.epoch;
+}
+
 double marki_measure(void *window, void *canvas, const char *words, double size, int strong, int fixed) {
     WinCanvas *k = canvas ? (WinCanvas *)canvas : &((Kit *)window)->drawing;
     IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
@@ -721,7 +748,11 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             area->ptMinTrackSize = {box.right - box.left, box.bottom - box.top};
             return 0;
         }
-        case WM_SIZE: case WM_SETTINGCHANGE: case WM_THEMECHANGED:
+        case WM_FONTCHANGE: case WM_SETTINGCHANGE:
+            InterlockedIncrement64(&fontChanges);
+            marki_invalidate(k);
+            return 0;
+        case WM_SIZE: case WM_THEMECHANGED:
             if (msg == WM_SIZE && wp == SIZE_MINIMIZED) cancelPointer(k);
             marki_invalidate(k);
             return 0;
