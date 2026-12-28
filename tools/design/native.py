@@ -59,7 +59,7 @@ def check_examples(binary):
 
 def native_args(options):
     args = []
-    for key in ("theme", "density", "width", "height", "scale", "state", "target", "accent", "output"):
+    for key in ("theme", "density", "width", "height", "scale", "state", "target", "accent", "output", "row"):
         if options.get(key) is not None:
             args.extend(["--" + key, str(options[key])])
     if options.get("reduced_motion"):

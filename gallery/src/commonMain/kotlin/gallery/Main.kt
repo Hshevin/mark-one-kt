@@ -14,6 +14,7 @@ private fun options(args: List<String>): Options {
         out = when (key) {
             "--width" -> out.copy(width = next().toInt())
             "--height" -> out.copy(height = next().toInt())
+            "--row" -> out.copy(row = next().toInt())
             "--scale" -> out.copy(scale = next().toDouble())
             "--theme" -> out.copy(appearance = Appearance.valueOf(next().uppercase()))
             "--density" -> out.copy(density = Density.valueOf(next().uppercase()))
@@ -33,6 +34,15 @@ private fun options(args: List<String>): Options {
     require(out.width * out.height * out.scale * out.scale <= 32_000_000) { "Bitmap exceeds 32 million pixels" }
     require(out.page == "Local" || examples.any { it.id == out.page } || out.page in fixtures) {
         "Unknown example: ${out.page}"
+    }
+    // Reject bad input before entering a native draw callback or constructing the large tree.
+    out.row?.let { row ->
+        val count = when (out.page) {
+            "Table" -> TABLE_ROWS
+            "Tree" -> TREE_ROWS
+            else -> throw IllegalArgumentException("--row requires Table or Tree")
+        }
+        require(row in 1..count) { "--row must be in 1..$count" }
     }
     require(out.state in setOf("normal", "long", "hover", "pressed", "focus", "menu"))
     return out

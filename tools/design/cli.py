@@ -36,6 +36,7 @@ def parse(argv):
         cmd.add_argument("--density", choices=["compact", "comfortable"])
         cmd.add_argument("--width", type=int, help="逻辑宽度")
         cmd.add_argument("--height", type=int, help="逻辑高度")
+        cmd.add_argument("--row", type=int, help="Table 或 Tree 首次选中的行号，从 1 开始")
         cmd.add_argument("--scale", type=float, help="离屏像素倍率，交互窗口使用系统缩放")
         cmd.add_argument("--accent", help="不透明品牌色，例 '#187B68'")
         cmd.add_argument("--reduced-motion", action="store_true")
@@ -55,6 +56,8 @@ def parse(argv):
             quick.add_argument("--snapshot", type=Path, help="复查 inspect --json 导出的完整帧")
     args = parser.parse_args([arg for arg in argv if arg != "--json"])
     args.json = "--json" in argv
+    if getattr(args, "row", None) is not None and (args.row < 1 or (args.page or "").lower() not in {"table", "tree"}):
+        raise ValueError("--row 需要提供 Table 或 Tree，行号从 1 开始")
     if getattr(args, "target", None) and args.state not in {"hover", "pressed", "focus", "menu"}:
         raise ValueError("--target 需要 --state hover、pressed、focus 或 menu")
     if getattr(args, "smoke", False) and args.output:
@@ -88,6 +91,11 @@ def rect(box):
 def describe(frame, tree):
     yield (f'{frame["page"]}  {frame["width"]}×{frame["height"]}  @{frame["scale"]:g}  '
            f'{frame["theme"]}  {frame["density"]}  {frame["state"]}')
+    if frame.get("data"):
+        data = frame["data"]
+        yield (f'数据  第 {data["firstRow"]}–{data["lastRow"]} 行 / {data["projectedRows"]} 行  '
+               f'布局 {data["layoutRows"]} 行、{data["layoutCells"]} 格  '
+               f'单元格取值 {data["cellReads"]} 次  绘制标签 {data["labels"]} 个  读屏邻行 {data["neighbors"]} 条')
     for title, group in (("布局", "layout"), ("无障碍", "accessibility")):
         yield title
         depths = {}
@@ -109,7 +117,7 @@ def describe(frame, tree):
 def selected(args):
     return {k: v for k, v in vars(args).items()
             if v is not None and k in {"width", "height", "theme", "density", "scale",
-                                      "state", "target", "accent", "reduced_motion", "smoke", "output"}}
+                                      "state", "target", "accent", "reduced_motion", "smoke", "output", "row"}}
 
 
 def matrix(args):
@@ -130,8 +138,11 @@ def matrix(args):
                          "density": density, "scale": scale, **override}
     if not args.page and not args.recipe:
         for page, state in (("Gallery", "menu"), ("Toolbar", "long"), ("Button", "hover"),
-                            ("Button", "pressed"), ("Button", "focus"), ("Intentional", "normal")):
+                            ("Button", "pressed"), ("Button", "focus"), ("Table", "long"),
+                            ("Tree", "long"), ("Intentional", "normal")):
             yield page, {"theme": "dark", "state": state, **override}
+        for page, row in (("Table", 100_000), ("Tree", 101_100)):
+            yield page, {"width": 340, "height": 440, "scale": 1.25, "theme": "dark", "row": row, **override}
 
 
 def check(args, entries):
