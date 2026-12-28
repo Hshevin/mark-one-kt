@@ -58,8 +58,26 @@ internal class Group(
     val panel: Boolean = false,
 )
 
-/** A declaration belongs only to the current paint. Row breaks are computed from measured minima
- * before distributing width. Height is resolved afterwards, including wrapped text. */
+/** Only explicit regions have a memo. A scrollbar probe needs aggregate sizes only. The live
+ * children (including wrapped lines in text declarations) belong to exactly one width. */
+internal class RegionLayout {
+    class Flow(val width: Double, val height: Double, val minHeight: Double)
+
+    var measured = false
+    var current: Flow? = null
+    var probe: Flow? = null
+    var arranged: Rect? = null
+    var changed = false
+
+    fun discardFlow() {
+        changed = true
+        current = null
+        arranged = null
+    }
+}
+
+/** Row breaks are computed from measured minima before distributing width. Height is resolved
+ * afterwards, including wrapped text. Only an explicit [Ui.region] can outlive a paint. */
 internal class Node(
     val id: String, val component: String, val theme: Theme, val size: Size,
     val group: Group? = null, val measure: (Scene) -> Extent = { Extent(0.0, 0.0) },
@@ -71,6 +89,7 @@ internal class Node(
     var layer: GroupLayer? = null
     var field: TextField? = null
     var form: FormAction? = null
+    var regionLayout: RegionLayout? = null
 
     fun fieldBox(target: TextField): Rect? = if (field === target) bounds
         else children.firstNotNullOfOrNull { it.fieldBox(target) }
@@ -97,6 +116,7 @@ internal class Node(
     var paintIndex: PaintIndex? = null
 
     fun measureTree(scene: Scene) {
+        if (regionLayout?.measured == true) return
         val g = group
         if (g == null) {
             val content = measure(scene)
@@ -114,12 +134,23 @@ internal class Node(
             else children.maxOfOrNull { it.preferred } ?: 0.0
         minimum = size.width(min + 2 * g.padding)
         preferred = size.width(ideal + 2 * g.padding).coerceAtLeast(minimum)
+        regionLayout?.measured = true
     }
 
     private fun gaps(gap: Double) = (children.size - 1).coerceAtLeast(0) * gap
 
-    fun reflow(scene: Scene, available: Double) {
+    fun reflow(scene: Scene, available: Double, probe: Boolean = false) {
         width = available
+        val layout = regionLayout
+        if (layout != null) {
+            val known = if (layout.current?.width == available) layout.current else if (probe) layout.probe else null
+            if (known?.width == available) {
+                height = known.height
+                minHeight = known.minHeight
+                return
+            }
+            layout.discardFlow()
+        }
         val g = group
         if (g == null) {
             if (heightAt != null) measured = heightAt(scene, width)
@@ -134,7 +165,7 @@ internal class Node(
                 val stretch = g.align == Align.STRETCH || g.stackBelow > 0
                 val w = minOf(inner, if (stretch) child.size.width(inner) else child.preferred)
                 child.x = g.padding + g.align.offset(inner - w)
-                child.reflow(scene, w)
+                child.reflow(scene, w, probe)
             }
             val space = gaps(g.gap) + 2 * g.padding
             height = size.height(space + children.sumOf { it.height })
@@ -168,7 +199,7 @@ internal class Node(
                 for ((i, child) in line.withIndex()) {
                     child.x = left
                     child.y = top
-                    child.reflow(scene, widths[i])
+                    child.reflow(scene, widths[i], probe)
                     left += widths[i] + gap
                 }
                 val tall = line.maxOf { it.height }
@@ -180,12 +211,26 @@ internal class Node(
             height = size.height(top + g.padding)
             minHeight = height
         }
+        if (layout != null) {
+            layout.current = RegionLayout.Flow(width, height, minHeight)
+            if (probe) layout.probe = layout.current
+        }
+    }
+
+    /** If a scrollbar disappeared, its former probe width is now the selected width. */
+    fun finishProbe(scene: Scene) {
+        val layout = regionLayout ?: return
+        if (layout.measured && layout.current?.width != width) reflow(scene, width)
     }
 
     fun arrange(at: Rect) {
+        if (regionLayout?.arranged == at) return
+        regionLayout?.changed = true
+        regionLayout?.arranged = null
         bounds = at
         arrangeChildren(at)
         indexPaint(measured)
+        regionLayout?.arranged = at
     }
 
     private fun arrangeChildren(at: Rect) {
