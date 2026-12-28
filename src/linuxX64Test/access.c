@@ -4,7 +4,7 @@
 
 typedef struct {
     int requested, action, removed;
-    int menus, handled;
+    int menus, handled, file_batches;
     long long serial;
     char *value;
 } Probe;
@@ -40,6 +40,39 @@ static int request_menu(void *data, double x, double y) {
     g_assert_cmpfloat(y, ==, 19.25);
     ++probe->menus;
     return probe->handled;
+}
+
+static int open_files(void *data, const char *const *paths, int count) {
+    Probe *probe = data;
+    ++probe->file_batches;
+    g_assert_cmpint(count, ==, 2);
+    g_assert_cmpstr(paths[0], ==, "/tmp/文 档#1");
+    g_assert_cmpstr(paths[1], ==, "/tmp/second");
+    return probe->handled;
+}
+
+static void check_files(Kit *host, Probe *probe) {
+    gchar *local[] = { "file:///tmp/%E6%96%87%20%E6%A1%A3%231", "https://example.org/no",
+        "file://remote/share", "file://localhost/tmp/second", NULL };
+    gchar *other[] = { "file:relative", "file://remote/share", "file:////share/no",
+        "file:///tmp/bad%00name", "https://example.org/no", "plain text", NULL };
+    g_assert_false(deliver_files(host, local));
+    marki_files_bind(host, open_files);
+    if (host->hosted) {
+        g_assert_null(host->files);
+        return;
+    }
+    GtkTargetList *targets = gtk_drag_dest_get_target_list(host->window);
+    g_assert_nonnull(targets);
+    g_assert_true(gtk_target_list_find(targets, gdk_atom_intern_static_string("text/uri-list"), NULL));
+    g_assert_false(gtk_target_list_find(targets, gdk_atom_intern_static_string("text/plain"), NULL));
+    g_assert_false(deliver_files(host, other));
+    g_assert_cmpint(probe->file_batches, ==, 0);
+    probe->handled = 0;
+    g_assert_false(deliver_files(host, local));
+    probe->handled = 1;
+    g_assert_true(deliver_files(host, local));
+    g_assert_cmpint(probe->file_batches, ==, 2);
 }
 
 static gboolean secondary(Kit *host, GdkEventType type) {
@@ -156,6 +189,7 @@ static void test_area(gboolean hosted) {
     pump();
     g_assert_true(gtk_window_is_active(GTK_WINDOW(window)));
     check_context(host, &probe);
+    check_files(host, &probe);
     cairo_surface_t *image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 160, 80);
     cairo_t *context = cairo_create(image);
     for (int mode = 0; mode < 3; ++mode) {

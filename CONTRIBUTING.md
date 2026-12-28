@@ -85,6 +85,10 @@ for scale in 1 2; do
 done
 ```
 
+### 独立窗口的文件接收
+
+先构建对应平台的 [Consumer](checks/consumer)。macOS 用 `checks/consumer/check-files-macos.sh` 创建临时签名的测试应用，分别向首次启动和运行中的实例发送打开请求。Linux 用 `checks/consumer/check-files-linux.sh` 和 `GDK_SCALE=2 checks/consumer/check-files-linux.sh`，两个进程在私有 Xvfb 中拖放，需 GTK 3 开发包、`pkg-config`、`xauth` 和 `xdotool`。这两个脚本都可接收已编译的消费程序路径。Windows 在 `mingwX64Test` 中通过真实窗体消息投递 Unicode 文件列表，检查未启用窗口、长路径、网络共享和列表生存期。
+
 ### 图块和可选 PDF 渲染
 
 按 [图块示例](docs/tiles.md) 在各平台分别运行 `--check` 与 `--smoke`。该示例不依赖 PDFium。

@@ -36,6 +36,16 @@ interface WindowContent : SurfaceContent {
     fun closed() {}
 }
 
+/**
+ * Opt into local file drops in a standalone window and Finder open events on macOS.
+ * Called on the UI thread, possibly before the first paint. The list contains absolute
+ * local paths in source order. Return true when the application accepts the batch.
+ * The host decides which files it can open and performs any expensive I/O separately.
+ */
+interface FileWindowContent : WindowContent {
+    fun openFiles(paths: List<String>): Boolean
+}
+
 /** Call on the main thread. The system event loop runs until this window closes. */
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
@@ -117,6 +127,23 @@ class Window internal constructor(
     }
 
     private val open get() = state == State.OPEN
+    private var openingFiles = false
+    internal val acceptsFiles get() = open && content is FileWindowContent && !openingFiles
+
+    internal fun receiveFiles(paths: List<String>): Boolean {
+        if (!acceptsFiles || paths.isEmpty()) return false
+        openingFiles = true
+        return try {
+            val accepted = (content as FileWindowContent).openFiles(paths)
+            if (accepted) invalidate()
+            accepted
+        } catch (_: Exception) {
+            // Never unwind a file handler through the native event loop.
+            false
+        } finally {
+            openingFiles = false
+        }
+    }
 
     /** Request a frame and stop using the previous content's controls for new input. */
     fun invalidate() { if (open) surface.invalidate() }

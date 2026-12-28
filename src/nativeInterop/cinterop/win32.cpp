@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <shobjidl.h>
 #include <commctrl.h>
 #include <imm.h>
@@ -54,6 +55,7 @@ void marki_dispose(char *value) { free(value); }
 struct Kit {
     KitEvents events;
     KitContext context;
+    KitOpenFiles files;
     void (*childClosed)(void *);
     HWND window, editor;
     bool editorHidden, firstPlacement;
@@ -284,6 +286,44 @@ int marki_win_composing(void *handle) {
 }
 int marki_composing(void *window) { return marki_win_composing(((Kit *)window)->editor); }
 void marki_context_bind(void *window, KitContext callback) { ((Kit *)window)->context = callback; }
+
+void marki_files_bind(void *window, KitOpenFiles callback) {
+    Kit *k = (Kit *)window;
+    k->files = callback;
+    DragAcceptFiles(k->window, callback != nullptr);
+}
+
+static bool localDrivePath(const wchar_t *path) {
+    // Accept an absolute drive path, including its extended-length spelling. Reject UNC,
+    // device names, drive-relative paths and drive letters mapped to a network share.
+    if (wcsncmp(path, L"\\\\?\\", 4) == 0) path += 4;
+    wchar_t letter = path[0];
+    if (!((letter >= L'A' && letter <= L'Z') || (letter >= L'a' && letter <= L'z')) ||
+        path[1] != L':' || (path[2] != L'\\' && path[2] != L'/')) return false;
+    wchar_t root[] = {letter, L':', L'\\', 0};
+    return GetDriveTypeW(root) != DRIVE_REMOTE;
+}
+
+static void receiveFiles(Kit *k, HDROP drop) {
+    UINT count = k->files ? DragQueryFileW(drop, 0xffffffff, nullptr, 0) : 0;
+    char **paths = count > 0 && count <= INT_MAX ? (char **)calloc(count, sizeof(char *)) : nullptr;
+    int accepted = 0;
+    if (paths) for (UINT i = 0; i < count; ++i) {
+        UINT length = DragQueryFileW(drop, i, nullptr, 0);
+        if (!length || length >= INT_MAX) continue;
+        wchar_t *path = (wchar_t *)calloc((size_t)length + 1, sizeof(wchar_t));
+        if (!path) break;
+        if (DragQueryFileW(drop, i, path, length + 1) == length && localDrivePath(path)) {
+            char *text = utf8(path);
+            if (text) paths[accepted++] = text;
+        }
+        free(path);
+    }
+    DragFinish(drop);
+    if (accepted) k->files(k->events.owner, paths, accepted);
+    for (int i = 0; i < accepted; ++i) free(paths[i]);
+    free(paths);
+}
 void marki_win_changed(void *handle) {
     Edit *edit = editor(handle);
     if (!edit || !edit->change || edit->composing || edit->readOnly) return;
@@ -588,6 +628,9 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         events.pointer(events.owner, kind, GET_X_LPARAM(lp) / k->scale, GET_Y_LPARAM(lp) / k->scale, 0, 0, flags);
     };
     switch (msg) {
+        case WM_DROPFILES:
+            receiveFiles(k, (HDROP)wp);
+            return 0;
         case WM_GETOBJECT: {
             if (!k->accessAction || !marki_win_access_request(lp)) break;
             if (auto result = marki_win_access_object(accessBinding(k), wp, lp)) return result;

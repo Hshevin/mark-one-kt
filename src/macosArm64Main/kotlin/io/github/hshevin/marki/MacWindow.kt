@@ -107,13 +107,14 @@ internal class MacCanvas(private val context: CGContextRef) : Canvas by MacLayou
 }
 
 internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowContent) :
-    NSObject(), NSWindowDelegateProtocol, NSApplicationDelegateProtocol {
+    NSObject(), NSWindowDelegateProtocol, NSApplicationDelegateProtocol, NSDraggingDestinationProtocol {
     private val frame = NSMakeRect(0.0, 0.0, options.width.toDouble(), options.height.toDouble())
     val native = NSWindow(frame, NSWindowStyleMaskTitled or NSWindowStyleMaskClosable or
         NSWindowStyleMaskResizable or NSWindowStyleMaskMiniaturizable, NSBackingStoreBuffered, false)
     val surface = MacView(frame)
     val editor get() = surface.editor
     private var running = false
+    private var launched = false
     internal val desktop = MacDesktop(this)
     private val peer = object : WindowPeer, SurfacePeer by surface.peer {
         override val desktop get() = this@MacWindow.desktop
@@ -151,6 +152,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         native.contentMinSize = NSMakeSize(options.minWidth.toDouble(), options.minHeight.toDouble())
         native.contentView = surface
         native.delegate = this
+        if (owner.acceptsFiles) native.registerForDraggedTypes(listOf(NSPasteboardTypeFileURL))
         native.initialFirstResponder = surface
         native.acceptsMouseMovedEvents = true
         native.center()
@@ -159,6 +161,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     override fun windowDidResignKey(notification: NSNotification) = owner.surface.blur()
     override fun windowShouldClose(sender: NSWindow) = owner.mayClose(CloseReason.WINDOW)
     override fun windowWillClose(notification: NSNotification) {
+        native.unregisterDraggedTypes()
         owner.closed()
         desktop.didClose()
         surface.detach()
@@ -178,7 +181,39 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         if (owner.mayClose(CloseReason.QUIT)) native.close()
         return NSTerminateCancel
     }
+
+    // The delegate is installed before NSApplication.run. Finder can send the initial batch
+    // between willFinishLaunching and didFinishLaunching, before the content view has drawn.
+    override fun application(application: NSApplication, openURLs: List<*>) {
+        if (!owner.acceptsFiles) return
+        val paths = openURLs.mapNotNull { (it as? NSURL)?.localFile() }
+        if (owner.receiveFiles(paths) && launched && owner.acceptsFiles) native.makeKeyAndOrderFront(null)
+    }
+
+    private fun NSURL.localFile(): String? {
+        if (!isFileURL() || !host.isNullOrEmpty() && !host.equals("localhost", ignoreCase = true)) return null
+        return filePathURL?.path?.takeIf { it.startsWith("/") && !it.startsWith("//") && '\u0000' !in it }
+    }
+
+    private fun localFiles(board: NSPasteboard) = board.pasteboardItems.orEmpty().mapNotNull { item ->
+        val value = (item as? NSPasteboardItem)?.stringForType(NSPasteboardTypeFileURL) ?: return@mapNotNull null
+        NSURL.URLWithString(value)?.localFile()
+    }
+
+    private fun acceptsDrop(sender: NSDraggingInfoProtocol) = owner.acceptsFiles &&
+        sender.draggingSourceOperationMask and NSDragOperationCopy != 0uL
+
+    override fun draggingEntered(sender: NSDraggingInfoProtocol): NSDragOperation =
+        if (acceptsDrop(sender) && localFiles(sender.draggingPasteboard).isNotEmpty()) NSDragOperationCopy
+        else NSDragOperationNone
+
+    override fun prepareForDragOperation(sender: NSDraggingInfoProtocol) = acceptsDrop(sender)
+    override fun performDragOperation(sender: NSDraggingInfoProtocol) =
+        acceptsDrop(sender) && owner.receiveFiles(localFiles(sender.draggingPasteboard))
+
     override fun applicationDidFinishLaunching(notification: NSNotification) {
+        launched = true
+        if (owner.surface.closed) return
         native.makeKeyAndOrderFront(null)
         NSApplication.sharedApplication.activateIgnoringOtherApps(true)
     }

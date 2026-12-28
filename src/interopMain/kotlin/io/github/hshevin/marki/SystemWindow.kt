@@ -178,6 +178,10 @@ internal fun createSystemWindow(options: WindowOptions, create: (Window) -> Wind
         marki_context_bind(peer.handle, staticCFunction { owner, x, y ->
             owner.window().surface.context(Pt(x, y)).flag()
         })
+        if (peer.window.acceptsFiles) marki_files_bind(peer.handle, staticCFunction { owner, paths, count ->
+            val files = List(count) { index -> paths!![index]!!.toKString() }
+            owner.window().receiveFiles(files).flag()
+        })
         peer.connect(peer.window.surface)
         ready = true
         return peer

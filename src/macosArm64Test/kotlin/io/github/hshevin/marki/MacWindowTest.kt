@@ -6,11 +6,84 @@ package io.github.hshevin.marki
 import kotlinx.cinterop.*
 import platform.AppKit.*
 import platform.Foundation.*
+import platform.darwin.NSObject
 import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.GC
 import kotlin.test.*
 
 class MacWindowTest {
+    /** AppKit owns the pasteboard. No synthetic mouse input or access to the user's clipboard. */
+    private class FileDrag(
+        private val target: NSWindow, private val board: NSPasteboard, private val mask: NSDragOperation,
+    ) : NSObject(), NSDraggingInfoProtocol {
+        override fun draggingDestinationWindow() = target
+        override fun draggingPasteboard() = board
+        override fun draggingSourceOperationMask() = mask
+        override fun draggingLocation() = NSMakePoint(5.0, 10.0)
+        override fun draggedImageLocation() = draggingLocation()
+        override fun draggedImage(): NSImage? = null
+        override fun draggingSource(): Any? = null
+        override fun draggingSequenceNumber() = 1L
+        override fun slideDraggedImageTo(screenPoint: CValue<NSPoint>) {}
+        override fun namesOfPromisedFilesDroppedAtDestination(dropDestination: NSURL): List<*>? = null
+        override fun draggingFormation() = 0L
+        override fun setDraggingFormation(draggingFormation: NSDraggingFormation) {}
+        override fun animatesToDestination() = false
+        override fun setAnimatesToDestination(animatesToDestination: Boolean) {}
+        override fun numberOfValidItemsForDrop() = 0L
+        override fun setNumberOfValidItemsForDrop(numberOfValidItemsForDrop: Long) {}
+        override fun enumerateDraggingItemsWithOptions(
+            enumOpts: NSDraggingItemEnumerationOptions, forView: NSView?, classes: List<*>,
+            searchOptions: Map<Any?, *>, usingBlock: (NSDraggingItem?, Long, CPointer<BooleanVar>?) -> Unit,
+        ) {}
+        override fun springLoadingHighlight() = 0L
+        override fun resetSpringLoading() {}
+    }
+
+    @Test fun openUrlsAndDragPasteboardsAcceptOnlyLocalFilesInOrder() {
+        val app = NSApplication.sharedApplication
+        app.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val batches = mutableListOf<List<String>>()
+        val host = MacWindow(options) {
+            object : FileWindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {}
+                override fun openFiles(paths: List<String>) = batches.add(paths)
+            }
+        }
+        val board = NSPasteboard.pasteboardWithUniqueName()
+        try {
+            val paths = listOf("/tmp/带 空格#1.txt", "/tmp/two 🌊")
+            val urls = listOf(NSURL.fileURLWithPath(paths[0]), assertNotNull(NSURL.URLWithString("https://example.org/x")),
+                assertNotNull(NSURL.URLWithString("file://other-host/share/file")), NSURL.fileURLWithPath(paths[1]))
+            host.application(app, openURLs = urls)
+            assertEquals(listOf(paths), batches)
+            host.application(app, openURLs = urls.subList(1, 3))
+            assertEquals(1, batches.size)
+            val items = urls.map { url ->
+                NSPasteboardItem().apply { assertTrue(setString(assertNotNull(url.absoluteString), NSPasteboardTypeFileURL)) }
+            }
+            assertTrue(board.writeObjects(items))
+            val move = FileDrag(host.native, board, NSDragOperationMove)
+            assertEquals(NSDragOperationNone, host.draggingEntered(move))
+            assertFalse(host.performDragOperation(move))
+            val copy = FileDrag(host.native, board, NSDragOperationCopy)
+            assertEquals(NSDragOperationCopy, host.draggingEntered(copy))
+            assertTrue(host.prepareForDragOperation(copy))
+            assertEquals(1, batches.size)
+            assertTrue(host.performDragOperation(copy))
+            assertEquals(listOf(paths, paths), batches)
+            board.clearContents()
+            assertTrue(board.setString("file:///tmp/text-only", NSPasteboardTypeString))
+            assertEquals(NSDragOperationNone, host.draggingEntered(copy))
+            assertFalse(host.performDragOperation(copy))
+            host.application(app, openURLs = listOf(urls.last()))
+            assertEquals(listOf(paths, paths, listOf(paths.last())), batches)
+        } finally {
+            board.releaseGlobally()
+            host.native.close()
+        }
+    }
+
     @Test fun textMetricsSurvivePrePaintHitTesting() {
         NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
         val probe = TextProbe()

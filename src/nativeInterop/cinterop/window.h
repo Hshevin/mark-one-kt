@@ -70,6 +70,10 @@ typedef void (*KitPointer)(void *owner, int kind, double x, double y, double dx,
 typedef int (*KitContext)(void *owner, double x, double y);
 void marki_context_bind(void *window, KitContext callback);
 
+// Standalone windows opt in separately. Local UTF-8 paths are borrowed only for this call.
+typedef int (*KitOpenFiles)(void *owner, const char *const *paths, int count);
+void marki_files_bind(void *window, KitOpenFiles callback);
+
 typedef struct {
     void *owner;
     void (*paint)(void *, void *, double, double, double, int);

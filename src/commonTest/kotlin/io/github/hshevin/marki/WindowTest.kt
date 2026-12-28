@@ -66,6 +66,44 @@ class WindowTest {
         }
     }
 
+    @Test fun fileDeliveryIsOptInAndWorksBeforeFirstPaintButNotDuringCloseOrANestedOpen() {
+        val batch = listOf("/tmp/one file", "/tmp/二 🌊")
+        assertFalse(win.acceptsFiles)
+        assertFalse(win.receiveFiles(batch))
+        var calls = 0
+        val target = Window(options, peer) { window ->
+            object : FileWindowContent {
+                override fun paint(scene: Scene, bounds: Rect) { fail("unexpected paint") }
+                override fun openFiles(paths: List<String>): Boolean {
+                    assertEquals(batch, paths)
+                    assertFalse(window.receiveFiles(paths))
+                    return when (++calls) {
+                        1 -> false
+                        2 -> error("rejected by host")
+                        3 -> true
+                        else -> fail("unexpected open")
+                    }
+                }
+                override fun mayClose(reason: CloseReason): Boolean {
+                    assertFalse(window.receiveFiles(batch))
+                    return true
+                }
+            }
+        }
+        assertTrue(target.acceptsFiles)
+        assertFalse(target.receiveFiles(emptyList()))
+        assertFalse(target.receiveFiles(batch))
+        assertFalse(target.receiveFiles(batch))
+        assertEquals(0, redraws)
+        assertTrue(target.receiveFiles(batch))
+        assertEquals(1, redraws)
+        assertTrue(target.mayClose(CloseReason.WINDOW))
+        assertFalse(target.receiveFiles(batch))
+        target.closed()
+        assertFalse(target.receiveFiles(batch))
+        assertEquals(3, calls)
+    }
+
     internal fun pickerCallbacks(pump: (() -> Boolean) -> Unit) {
         val events = mutableListOf<String>()
         var nested = false

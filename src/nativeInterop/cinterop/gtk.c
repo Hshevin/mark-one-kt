@@ -14,6 +14,7 @@ int marki_gtk_iteration(void) { return g_main_context_iteration(NULL, FALSE); }
 typedef struct {
     KitEvents events;
     KitContext context;
+    KitOpenFiles files;
     void (*child_closed)(void *);
     gboolean hosted, select_all, read_only;
     KitGtkClick last;
@@ -38,6 +39,56 @@ static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
 }
 
 void marki_context_bind(void *window, KitContext callback) { ((Kit *)window)->context = callback; }
+
+// Only text/uri-list is registered. Never ask GIO to mount or resolve a remote location.
+static gboolean deliver_files(Kit *w, gchar **uris) {
+    if (!w->files || !uris) return FALSE;
+    GPtrArray *paths = g_ptr_array_new_with_free_func(g_free);
+    for (gchar **uri = uris; *uri; ++uri) {
+        gchar *host = NULL;
+        gchar *name = g_filename_from_uri(*uri, &host, NULL);
+        if (name && g_path_is_absolute(name) && !g_str_has_prefix(name, "//") &&
+            (!host || !*host || g_ascii_strcasecmp(host, "localhost") == 0)) {
+            gchar *path = g_filename_to_utf8(name, -1, NULL, NULL, NULL);
+            if (path) g_ptr_array_add(paths, path);
+        }
+        g_free(name);
+        g_free(host);
+    }
+    gboolean accepted = paths->len && w->files(w->events.owner, (const char *const *)paths->pdata, paths->len);
+    // The callback can close the window and release its owner.
+    g_ptr_array_unref(paths);
+    return accepted;
+}
+
+static gboolean drop_files(GtkWidget *widget, GdkDragContext *context, gint x, gint y, guint time, gpointer data) {
+    (void)x; (void)y; (void)data;
+    GdkAtom target = gtk_drag_dest_find_target(widget, context, NULL);
+    if (target == GDK_NONE) return FALSE;
+    gtk_drag_get_data(widget, context, target, time);
+    return TRUE;
+}
+
+static void receive_files(GtkWidget *widget, GdkDragContext *context, gint x, gint y,
+                          GtkSelectionData *selection, guint info, guint time, gpointer data) {
+    (void)widget; (void)x; (void)y; (void)info;
+    g_object_ref(context);
+    gchar **uris = gtk_selection_data_get_uris(selection);
+    gboolean accepted = deliver_files(data, uris);
+    g_strfreev(uris);
+    gtk_drag_finish(context, accepted, FALSE, time);
+    g_object_unref(context);
+}
+
+void marki_files_bind(void *window, KitOpenFiles callback) {
+    Kit *w = window;
+    if (!w->window || w->hosted || !callback) return;
+    w->files = callback;
+    GtkTargetEntry target = { "text/uri-list", 0, 0 };
+    gtk_drag_dest_set(w->window, GTK_DEST_DEFAULT_MOTION | GTK_DEST_DEFAULT_HIGHLIGHT, &target, 1, GDK_ACTION_COPY);
+    g_signal_connect(w->window, "drag-drop", G_CALLBACK(drop_files), w);
+    g_signal_connect(w->window, "drag-data-received", G_CALLBACK(receive_files), w);
+}
 
 static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
     Kit *w = data;

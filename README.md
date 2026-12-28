@@ -152,6 +152,31 @@ override fun paint(scene: Scene, bounds: Rect) {
 
 `preferred` 是第一栏的期望宽度或高度。窗口太小时，两栏按各自最小尺寸的比例分配，恢复空间后再采用期望尺寸。需要保存比例时，在传入及回调处分别乘除可用长度。按 Esc 或丢失捕获会恢复拖动开始前的期望值。每个方向各用一个 `ScrollState`，通过 `scroll(dx)` 或 `scroll(dy)` 传递相应的滚轮位移。
 
+## 系统打开和拖入本地文件
+
+独立窗口通过 [FileWindowContent](src/commonMain/kotlin/io/github/hshevin/marki/Window.kt) 显式启用。原有 `WindowContent` 不登记文件拖入，`WindowOptions` 和嵌入式视图保持原样。
+
+```kotlin
+class Files : FileWindowContent {
+    private var files = emptyList<String>()
+
+    override fun openFiles(paths: List<String>): Boolean {
+        files = paths
+        return true
+    }
+
+    override fun paint(scene: Scene, bounds: Rect) {
+        scene.label(files.firstOrNull() ?: "拖入文件", bounds, center = true)
+    }
+}
+
+fun openFilesWindow(options: WindowOptions) = runWindow(options) { Files() }
+```
+
+- 每批在 UI 线程按来源顺序交给应用。收到的是本地绝对路径，文件名中的空格和非 ASCII 字符会保留。网页链接、远程主机和纯文本拖入不作为文件。框架不打开文件，不检查类型、可读性或目录。应用按需筛选，接收后返回 `true`，拒绝整批时返回 `false`。返回 `true` 会请求重绘。昂贵的读取应交给后台队列。
+- macOS 应用在自己的 `Info.plist` 中声明 `CFBundleDocumentTypes`、`CFBundleTypeRole` 和 `LSItemContentTypes`。Finder 首次启动时可能先交付路径再绘制窗口。保留应用自己的文档状态。已运行时同一入口也接收系统打开事件。Finder 拖入只使用文件 URL 和复制操作。
+- Windows 通过 `WM_DROPFILES` 接收本地驱动器路径，GTK 3 通过 `text/uri-list` 接收本地文件 URI。命令行启动参数仍由应用处理。嵌入已有窗口时，继续使用宿主原生的打开和拖放入口。
+
 ## 动态文档标签
 
 用 [TabStrip](src/commonMain/kotlin/io/github/hshevin/marki/TabStrip.kt) 计算一帧的只读几何。传入标签条可用的 `Rect`、按宿主顺序排列的 `List<TabItem>` 和当前文档 ID。每次增删、改名、换序、切换或调整尺寸后重新计算。ID 须非空白且唯一，标题可以相同。无需创建 `Workspace` 或启用停靠。

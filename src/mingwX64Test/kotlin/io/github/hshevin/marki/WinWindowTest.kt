@@ -8,6 +8,47 @@ import platform.windows.*
 import kotlin.test.*
 
 class WinWindowTest {
+    @Test fun droppedFilesAreOptInUnicodeAndIndependentOfTheShellBuffer() {
+        val settings = WindowOptions("org.example.files.${GetCurrentProcessId()}", "Files", colors = { palette })
+        val calls = mutableListOf<List<String>>()
+        fun hwnd() = assertNotNull(FindWindowW(settings.id, settings.title))
+        withSystemWindow(settings, { object : WindowContent {
+            override fun paint(scene: Scene, bounds: Rect) {}
+        } }) { _, _ ->
+            assertEquals(0, GetWindowLongW(hwnd(), GWL_EXSTYLE) and WS_EX_ACCEPTFILES)
+        }
+        withSystemWindow(settings, { object : FileWindowContent {
+            override fun paint(scene: Scene, bounds: Rect) {}
+            override fun openFiles(paths: List<String>) = calls.add(paths)
+        } }) { _, _ ->
+            val target = hwnd()
+            assertNotEquals(0, GetWindowLongW(target, GWL_EXSTYLE) and WS_EX_ACCEPTFILES)
+            fun drop(paths: List<String>) {
+                val text = paths.joinToString("\u0000", postfix = "\u0000\u0000")
+                val size = sizeOf<DROPFILES>() + 2L * text.length
+                val handle = assertNotNull(GlobalAlloc((GMEM_MOVEABLE or GMEM_ZEROINIT).toUInt(), size.toULong()))
+                val data = assertNotNull(GlobalLock(handle))
+                val header = data.reinterpret<DROPFILES>().pointed
+                header.pFiles = sizeOf<DROPFILES>().toUInt()
+                header.fWide = 1
+                val names = checkNotNull(data.reinterpret<ByteVar>() + sizeOf<DROPFILES>()).reinterpret<UShortVar>()
+                for (i in text.indices) names[i] = text[i].code.toUShort()
+                GlobalUnlock(handle)
+                // The receiver takes ownership and calls DragFinish even when every path is rejected.
+                SendMessageW(target, WM_DROPFILES.toUInt(), handle.toLong().toULong(), 0L)
+            }
+            val first = "C:\\folder\\带 空格#1.txt"
+            val second = "C:\\folder\\" + "long".repeat(80) + "🌊.txt"
+            val remote = listOf("https://example.org/file", "relative", "C:drive-relative", "\\\\host\\share\\file",
+                "\\\\?\\UNC\\host\\share\\file", "\\\\.\\device")
+            drop(remote)
+            assertTrue(calls.isEmpty())
+            drop(listOf(first) + remote + second)
+            drop(listOf(first))
+            assertEquals(listOf(listOf(first, second), listOf(first)), calls)
+        }
+    }
+
     @Test fun textMetricsSurvivePrePaintHitTesting() {
         val settings = WindowOptions("org.example.metrics.${GetCurrentProcessId()}", "Measure", colors = { palette })
         val probe = TextProbe()
