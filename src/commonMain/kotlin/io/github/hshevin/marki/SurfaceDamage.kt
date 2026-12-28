@@ -76,6 +76,7 @@ internal class PaintTrace(
     val bounds: Rect, val density: Double, private val colors: Colors, val clip: Rect?,
 ) {
     private val ink = ArrayList<Ink>()
+    private var planes: MutableList<Rect>? = null
     private var comparable = bounds.valid() && density > 0 && density.isFinite()
     val safe get() = comparable && ink.isNotEmpty()
     private var submitted = 0
@@ -88,6 +89,14 @@ internal class PaintTrace(
     fun complex() {
         comparable = false
         ink.clear()
+        planes = null
+    }
+
+    /** A native child can expose old pixels without producing any drawing commands itself. */
+    fun placement(visible: Rect) {
+        if (!comparable) return
+        val boxes = planes ?: mutableListOf<Rect>().also { planes = it }
+        if (boxes.size >= MAX_INK || !visible.valid()) complex() else boxes += visible
     }
 
     fun paint(
@@ -115,6 +124,16 @@ internal class PaintTrace(
         if (!safe || previous == null || !previous.matches(bounds, density, colors)) {
             change.include(null)
             return
+        }
+        val oldPlanes = previous.planes.orEmpty()
+        val newPlanes = planes.orEmpty()
+        for (i in 0 until maxOf(oldPlanes.size, newPlanes.size)) {
+            val old = oldPlanes.getOrNull(i)
+            val next = newPlanes.getOrNull(i)
+            if (old != next) {
+                if (old != null) change.include(old)
+                if (next != null) change.include(next)
+            }
         }
         val before = previous.ink
         fun include(command: Ink) {
@@ -164,7 +183,9 @@ internal class SurfacePaintState {
     private var painting: SurfaceDamage? = null
     private var displayed: PaintTrace? = null
     private var candidate: PaintTrace? = null
+    private var requestedFrame = false
     private var retry = false
+    private var recovering = false
     var last: SurfacePaint? = null
         private set
 
@@ -197,6 +218,7 @@ internal class SurfacePaintState {
     }
 
     fun begin() {
+        requestedFrame = pending != null
         painting = pending ?: SurfaceDamage(null, false)
         pending = null
         candidate = null
@@ -231,7 +253,7 @@ internal class SurfacePaintState {
             trace.extend(displayed, frame)
             val required = frame.request(displayed)
             retry = required == null || !clip.outset(1e-7).covers(required)
-        } else if (exposed != null && requested != null) retry = true
+        } else if (exposed != null && requestedFrame) retry = true
         candidate = trace
     }
 
@@ -255,7 +277,11 @@ internal class SurfacePaintState {
         displayed = candidate?.takeIf { success && !retry && it.safe }
         painting = null
         candidate = null
-        return success && retry
+        // A native parent may mask part of the view indefinitely. Ask for one full repair,
+        // then stay on the full path until a complete frame is actually available.
+        val repair = success && retry && !recovering
+        recovering = success && retry
+        return repair
     }
 
     fun clear() {
@@ -263,6 +289,7 @@ internal class SurfacePaintState {
         painting = null
         candidate = null
         displayed = null
+        recovering = false
         last = null
     }
 }

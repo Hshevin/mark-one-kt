@@ -152,7 +152,7 @@ internal class SurfaceAccess(
                 }
                 if (field.update(text)) {
                     field.onEnd()
-                    surface.invalidate()
+                    surface.invalidateContent()
                 }
                 return true
             }

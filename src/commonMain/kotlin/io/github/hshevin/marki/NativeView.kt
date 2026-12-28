@@ -97,6 +97,7 @@ fun Scene.nativeView(
         }
     }
     if (status == NativeViewState.VISIBLE) {
+        paintTrace?.let { trace -> nativeClip(area)?.let(trace::placement) }
         val focusable = host.attachment?.view?.focusable == true
         shield(id, area) { host.requestFocus() }
         if (describing) describe(ControlInfo(id, area, name, Role.GROUP, subject = subject, focused = host.focused,
