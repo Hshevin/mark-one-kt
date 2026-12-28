@@ -3,6 +3,7 @@ package io.github.hshevin.marki
 import io.github.hshevin.marki.design.*
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
@@ -42,14 +43,24 @@ class FrameClockTest {
     private var delay = 0
     private var alarm: (() -> Unit)? = null
     private var redraws = 0
-    private val display = FakeFrameClock()
-    private val time = TestTimeSource()
-    private val frames = FrameQueue({ redraws++ }, time) { milliseconds, work ->
-        assertNull(alarm)
-        delay = milliseconds
-        alarm = work
-        Cancellation { alarm = null }
-    }.also { it.install(display) }
+    private lateinit var display: FakeFrameClock
+    private lateinit var time: TestTimeSource
+    private lateinit var frames: FrameQueue
+
+    // Kotlin/Native reuses the test instance when the runner repeats a suite.
+    @BeforeTest fun reset() {
+        delay = 0
+        alarm = null
+        redraws = 0
+        display = FakeFrameClock()
+        time = TestTimeSource()
+        frames = FrameQueue({ redraws++ }, time) { milliseconds, work ->
+            assertNull(alarm)
+            delay = milliseconds
+            alarm = work
+            Cancellation { alarm = null }
+        }.also { it.install(display) }
+    }
 
     @Test fun oneSignalForAllRegionsAndOneCallPerCallback() {
         val calls = mutableListOf<String>()
@@ -99,6 +110,31 @@ class FrameClockTest {
         assertEquals(2, count)
         assertEquals(2, redraws)
         assertFalse(frames.armed)
+    }
+
+    @Test fun variableRefreshFollowsTheNextSignalAndAReplacementOutputCanChangeEpoch() {
+        val intervals = listOf(2_777_778L, 8_333_333L, 16_666_667L, 41_666_667L, 6_944_444L)
+        var timestamp = 0L
+        val received = mutableListOf<Long>()
+        val callback = { received += frames.lastSignalNanos }
+        for (interval in intervals) {
+            frames.next(callback)
+            assertTrue(delay.milliseconds > interval.nanoseconds)
+            time += interval.nanoseconds
+            timestamp += interval
+            display.pulse(timestamp)
+            assertEquals(timestamp, received.last())
+        }
+        frames.next(callback)
+        val old = assertNotNull(display.pending)
+        val replacement = FakeFrameClock()
+        frames.install(replacement)
+        old(timestamp + 1L)
+        assertEquals(intervals.size, received.size)
+        replacement.pulse(1L)
+        assertEquals(1L, received.last())
+        assertEquals(intervals.size + 1, redraws)
+        assertNull(alarm)
     }
 
     @Test fun cancellingTheLastRequestDisarmsBothSourcesAndIgnoresLateSignals() {
@@ -219,6 +255,7 @@ class FrameClockTest {
     }
 
     @Test fun reducedMotionReleasesTheLastLiveRegionAndManualPlaybackNeverArmsTheDisplay() {
+        val output = FakeFrameClock()
         val surface = Surface(object : SurfacePeer {
             override fun redraw() { redraws++ }
             override fun copy(text: String) = false
@@ -226,7 +263,7 @@ class FrameClockTest {
             override fun place(box: Rect, style: FieldStyle) {}
             override fun endEdit(): String? = null
         }, object : SurfaceContent {})
-        surface.installFrameClock(display)
+        surface.installFrameClock(output)
         var now = 0L
         val clock = MotionClock { now }
         val live = listOf(UiState(surface, "left"), UiState(surface, "right"))
@@ -242,25 +279,25 @@ class FrameClockTest {
         }
         try {
             paint(false)
-            assertEquals(0, display.requests)
+            assertEquals(0, output.requests)
             paint(true)
             paint(true)
-            assertEquals(1, display.requests)
+            assertEquals(1, output.requests)
             now += 10
-            display.pulse(10_000_000L)
+            output.pulse(10_000_000L)
             assertEquals(1, redraws)
             paint(true)
-            val stale = assertNotNull(display.pending)
+            val stale = assertNotNull(output.pending)
             paint(true, reduced = true)
-            assertNull(display.pending)
+            assertNull(output.pending)
             assertFalse(surface.frames.armed)
             stale(30_000_000L)
             assertEquals(1, redraws)
             now += 20
             paint(false, reduced = true)
-            assertEquals(2, display.requests)
+            assertEquals(2, output.requests)
         } finally { surface.close() }
-        assertTrue(display.closed)
+        assertTrue(output.closed)
     }
 
     @Test fun movingTheViewAndClosingInsideACallbackRetireEveryOldTicket() {
