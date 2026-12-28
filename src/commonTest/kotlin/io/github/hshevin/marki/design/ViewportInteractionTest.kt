@@ -211,4 +211,89 @@ class ViewportInteractionTest {
             assertEquals(setOf(Act.REVEAL), node("grid.row.97").info.acts)
         }
     }
+
+    @Test fun nativeAttachmentsSurviveScrollingWithoutDrawingHiddenPlaceholders() {
+        val view = Rect(0.0, 0.0, 200.0, 112.0)
+        val views = List(512) { NativeViewHost { null } }
+        var attempts = 0
+        host.installNativeViews { attempts++; null }
+        fun show(index: Int, trace: Trace? = null) {
+            val top = index * view.h
+            val page = view.copy(y = -top, h = views.size * view.h)
+            var outside = 0
+            var fallbacks = 0
+            val recording = TestCanvas()
+            val output = object : Canvas by recording {
+                override fun fill(box: Rect, color: Rgba) {
+                    if (box.top >= top + view.h || box.bottom <= top) outside++
+                }
+                override fun circle(center: Pt, radius: Double, color: Rgba) {
+                    if (center.y - radius >= top + view.h || center.y + radius <= top) outside++
+                }
+            }
+            host.frame(1.0) { hits, hover, pressed ->
+                val scene = Scene(output, theme.palette.colors(), 1.0, hits, hover, pressed)
+                host.describe(scene, view) {
+                    ui.paint(scene, page, theme, trace) {
+                        for ((i, child) in views.withIndex()) {
+                            nativeView("v.$i", "View $i", child, Size(height = view.h)) {
+                                fallbacks++
+                                "Fallback $i"
+                            }
+                        }
+                    }
+                }
+            }
+            assertEquals("v.$index", nodes.single().info.id)
+            assertEquals("Fallback $index", nodes.single().info.value)
+            if (trace == null) {
+                assertEquals(0, outside)
+                assertEquals(1, fallbacks)
+                assertEquals(listOf("Fallback $index"), recording.labels)
+            } else {
+                assertEquals(views.size, fallbacks)
+                assertEquals(views.size, trace.labels.size)
+                assertTrue(outside > 0)
+            }
+            println("native viewport count=${views.size} index=$index diagnostics=${trace != null} " +
+                "offscreenShapes=$outside labels=${recording.labels.size} fallbacks=$fallbacks")
+        }
+        try {
+            show(0)
+            show(views.lastIndex)
+            // Losing the offscreen registration would detach the first host and cause a retry.
+            assertEquals(NativeViewState.UNAVAILABLE, views.first().state)
+            show(0)
+            show(0, Trace())
+            assertEquals(2, attempts)
+        } finally { views.forEach { it.close() } }
+    }
+
+    @Test fun offscreenExitCaptureStillIncludesTheNativeFallback() {
+        val page = UiState(MotionClock { 0L })
+        val child = NativeViewHost { fail("A preview must not attach a native child") }
+        val view = Rect(0.0, 0.0, 180.0, 80.0)
+        var fallbacks = 0
+        fun draw(show: Boolean) = offscreen(180, 80) { canvas ->
+            val scene = Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+            page.paint(scene, view, theme) {
+                custom("before", Size(height = 160.0)) {}
+                animatedVisibility("group", show, exit = fadeOut(100)) {
+                    nativeView("child", "Child", child, Size(height = 80.0)) {
+                        fallbacks++
+                        "Preview"
+                    }
+                }
+            }
+        }.use { it.pixel(12, 40) }
+        try {
+            assertEquals(theme.palette.background, draw(true))
+            assertTrue(page.scroll.scrollTo(page.scroll.maximum))
+            assertEquals(theme.palette.surface, draw(false))
+            assertEquals(1, fallbacks)
+        } finally {
+            page.clear()
+            child.close()
+        }
+    }
 }

@@ -13,13 +13,15 @@ fun Ui.nativeView(
     add(Node(key, "NativeView", theme, size, measure = {
         Extent(theme.sizes.field, theme.sizes.control, theme.sizes.minField)
     }, draw = { _, box, _ ->
+        // Always offer the native attachment, including when it becomes COVERED. Only the
+        // placeholder is optional. A retained exit image still needs its full fallback.
         val result = scene.nativeView(key, name, host, box, subject)
-        // The retained exit image must never capture pixels from an independent native child.
-        if (result != NativeViewState.VISIBLE || scene.capturesLayer) {
+        val fill = paintsBox(box)
+        if ((result != NativeViewState.VISIBLE || scene.capturesLayer) && (fill || paintsLabel(box, face))) {
             val state = if (result == NativeViewState.VISIBLE) NativeViewState.PREVIEW else result
             val description = fallback(state).ifBlank { name }
             val palette = theme.palette
-            scene.outlined(box, palette.surface, palette.outline, theme.shape.corner, theme.shape.border)
+            if (fill) scene.outlined(box, palette.surface, palette.outline, theme.shape.corner, theme.shape.border)
             label(key, description, box.outset(-theme.space.sm), face, palette.muted,
                 palette.surface, Overflow.ELLIPSIS, center = true)
             if (result != NativeViewState.VISIBLE && scene.describing) {

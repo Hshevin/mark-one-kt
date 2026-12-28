@@ -66,7 +66,7 @@ internal class Frame(
         val panel = node.group?.panel == true
         val fill = if (panel) theme.palette.surface else background
         val limit = clip?.pixels
-        if (limit == null || node.group == null || box.overlaps(limit)) {
+        if (node.group == null || paintsBox(box)) {
             if (panel) scene.outlined(box, fill, theme.palette.divider, theme.shape.panel, theme.shape.border)
             node.draw(this, node, box, fill)
         }
@@ -75,6 +75,14 @@ internal class Frame(
             index.visit(node.children, limit) { visit(it, node.id, fill) }
         } else for (child in node.children) visit(child, node.id, fill)
     }
+
+    fun paintsBox(box: Rect): Boolean {
+        val limit = clip?.pixels ?: return true
+        return box.overlaps(limit)
+    }
+
+    fun paintsLabel(box: Rect, style: TextStyle, origin: Pt = Pt.ZERO) =
+        clip?.containsLine(box, origin, style.size) != false
 
     fun paragraph(
         id: String, lines: List<String>, box: Rect, style: TextStyle, color: Rgba, background: Rgba,
@@ -92,8 +100,7 @@ internal class Frame(
         overflow: Overflow = Overflow.ERROR, enabled: Boolean = true, center: Boolean = false,
         relativeTo: Pt = Pt.ZERO,
     ) {
-        val limit = clip
-        if (limit == null || limit.containsLine(at, relativeTo, style.size)) {
+        if (paintsLabel(at, style, relativeTo)) {
             scene.label(value, at, style.size, color, style.strong, center)
         }
         if (observer != null) {
