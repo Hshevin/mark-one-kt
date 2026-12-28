@@ -28,12 +28,19 @@ typedef struct {
 #include "gtkAccess.h"
 #include "gtkDesktop.h"
 
+// GTK traverses overlay children after drawing the main canvas. A draw callback
+// can detach an editor or even close its host. Track the GTK thread's draw scope
+// independently of the Kit lifetime.
+static unsigned draw_depth;
+
 static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     Kit *w = data;
     cairo_save(cr);
+    ++draw_depth;
     w->events.paint(w->events.owner, cr, gtk_widget_get_allocated_width(canvas),
                     gtk_widget_get_allocated_height(canvas), gtk_widget_get_scale_factor(canvas),
                     marki_system_dark(gtk_widget_get_toplevel(canvas)));
+    --draw_depth;
     cairo_restore(cr);
     return TRUE;
 }
@@ -415,6 +422,22 @@ void marki_show_editor(void *window, int visible) {
     marki_gtk_show_editor(window, visible);
 }
 
+static gboolean destroy_detached_widget(gpointer widget) {
+    gtk_widget_destroy(GTK_WIDGET(widget));
+    return G_SOURCE_REMOVE;
+}
+
+static void retire_widget(GtkWidget *widget) {
+    if (!draw_depth) {
+        gtk_widget_destroy(widget);
+        return;
+    }
+    // Detach input and ATK immediately. The idle owns no window or Kotlin pointer.
+    gtk_widget_hide(widget);
+    gtk_widget_set_sensitive(widget, FALSE);
+    g_idle_add_full(G_PRIORITY_HIGH_IDLE, destroy_detached_widget, g_object_ref(widget), g_object_unref);
+}
+
 char *marki_end_edit(void *window) {
     Kit *w = window;
     if (!w->editor || w->ending) return NULL;
@@ -426,7 +449,7 @@ char *marki_end_edit(void *window) {
     else gtk_text_view_reset_im_context(GTK_TEXT_VIEW(w->editor));
     char *result = contents(w);
     detached(w->editor, w);
-    gtk_widget_destroy(field);
+    retire_widget(field);
     return result;
 }
 
