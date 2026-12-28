@@ -377,8 +377,8 @@ open class Scene(
     private fun textVisible(line: String, box: Rect, size: Double, color: Rgba, kind: Int,
                             strong: Boolean, center: Boolean): Boolean {
         val trace = paintTrace ?: return true
-        // AppKit centres a full font line even in a short box. Include possible glyph overhang.
-        return trace.paint(absolute(box).outset(size), limit, color,
+        // Retain the exact line box for comparisons. PaintTrace expands it for visibility.
+        return trace.paint(absolute(box), limit, color,
             kind + (if (strong) 2 else 0) + (if (center) 1 else 0), size, line)
     }
 

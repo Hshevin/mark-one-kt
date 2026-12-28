@@ -69,6 +69,17 @@ internal class SurfaceDamage(
     }
 }
 
+// Both the layout viewport and the damage clip must admit the same overhanging glyphs.
+// Include fallback fonts and stacked marks even in very short line boxes.
+internal fun verticalOverhang(font: Double, lineHeight: Double) =
+    (2 * font + 1 - lineHeight / 2).coerceAtLeast(0.0)
+
+private fun Rect.inkBounds(kind: Int, size: Double): Rect {
+    if (kind < PaintTrace.TEXT) return this
+    val vertical = verticalOverhang(size, h)
+    return Rect(x - size, y - vertical, w + 2 * size, h + 2 * vertical)
+}
+
 // A bounded comparison of geometry and ink, never a replay list. In particular we cannot keep a
 // Scene, an action, a native context, images or a field's text alive for the following frame.
 private class Ink(
@@ -156,7 +167,8 @@ internal class PaintTrace(
                 else Ink(box, limit, color, kind, size, words, curve)
             }
         }
-        if (comparable && clip != null && (!clip.intersects(box) || limit?.intersects(clip) == false)) {
+        if (comparable && clip != null && (!clip.intersects(box.inkBounds(kind, size)) ||
+                limit?.intersects(clip) == false)) {
             skipped++
             return false
         }
@@ -182,7 +194,8 @@ internal class PaintTrace(
         }
         val before = previous.ink
         fun include(command: Ink) {
-            val visible = command.clip?.let { it.intersection(command.area) ?: return } ?: command.area
+            val area = command.area.inkBounds(command.kind, command.size)
+            val visible = command.clip?.let { it.intersection(area) ?: return } ?: area
             change.include(visible)
         }
         if (before.size == ink.size) {

@@ -4,12 +4,6 @@ import io.github.hshevin.marki.*
 import kotlin.math.ceil
 import kotlin.math.floor
 
-// Canvas gives us an advance, not the glyphs' ink bounds. Fallback fonts and stacked
-// marks can cross either end of a line and can extend far above or below its centre.
-// Keep one em at each side, two em from the centre vertically, plus native rounding.
-private fun verticalOverhang(font: Double, lineHeight: Double) =
-    (2 * font + 1 - lineHeight / 2).coerceAtLeast(0.0)
-
 private fun Rect.withLabel(font: Double, lineHeight: Double = h, contentHeight: Double = h): Rect {
     val extra = verticalOverhang(font, lineHeight)
     return Rect(x - font, y - extra, w + 2 * font, maxOf(h, contentHeight) + 2 * extra)

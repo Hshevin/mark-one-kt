@@ -93,6 +93,22 @@ class SurfaceDamageTest {
         }
     }
 
+    @Test fun glyphOverhangSurvivesBothAnExposedEdgeAndTheDamageComparison() {
+        val box = Rect(40.0, 64.0, 48.0, 4.0)
+        var text = "A"
+        body = { label(text, box, 12.0, red); fixed("B", box, 12.0, blue) }
+        paint()
+        for (edge in listOf(Rect(41.0, 41.0, 1.0, 1.0), Rect(41.0, 90.0, 1.0, 1.0),
+                Rect(28.0, 65.0, 1.0, 1.0), Rect(99.0, 65.0, 1.0, 1.0))) {
+            val output = TestCanvas()
+            paint(edge, output)
+            assertEquals(listOf("A", "B"), output.labels, edge.toString())
+        }
+        text = "C"
+        surface.invalidateObserved(box)
+        assertNotNull(issued()).includes(Rect(28.0, 41.0, 72.0, 50.0))
+    }
+
     @Test fun exposureWithoutAPendingRequestStillChecksThemeAndFontVersion() {
         var fonts = Any()
         val canvas = object : Canvas by TestCanvas(), TextMeasurementCanvas {
