@@ -117,6 +117,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     internal fun attach(surface: Surface, draw: MacPaint) {
         check(host == null)
         host = surface
+        surface.installFrameClock(MacFrameClock(this))
         surface.installNativeViews { MacNativeContainer(this) }
         access = MacAccess(this, surface)
         paint = draw
@@ -166,6 +167,9 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     override fun acceptsFirstResponder() = active?.container?.hidden != false
     override fun viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
     override fun viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true }
+    override fun viewDidMoveToWindow() { super.viewDidMoveToWindow(); host?.frames?.changed() }
+    override fun viewDidHide() { super.viewDidHide(); host?.frames?.changed() }
+    override fun viewDidUnhide() { super.viewDidUnhide(); host?.frames?.changed() }
 
     private val box get() = bounds.useContents { Rect(0.0, 0.0, size.width, size.height) }
     private val density get() = window?.backingScaleFactor ?: 1.0

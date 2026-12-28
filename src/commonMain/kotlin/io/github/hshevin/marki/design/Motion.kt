@@ -4,7 +4,7 @@ import io.github.hshevin.marki.*
 
 /** Hover, toggles and explicitly animated content request the same one-shot tick. */
 internal class Transitions(
-    private val schedule: (Int, () -> Unit) -> Cancellation,
+    private val schedule: (() -> Unit) -> Cancellation,
     private val redraw: () -> Unit,
 ) {
     private class Track(var from: Double, var to: Double, var start: Long, var frame: Int) {
@@ -18,7 +18,7 @@ internal class Transitions(
 
     var clock = MotionClock.System
     private val tracks = mutableMapOf<String, Track>()
-    private var timer: Cancellation? = null
+    private var pending: Cancellation? = null
     private var frame = 0
     var now = 0L
         private set
@@ -50,19 +50,19 @@ internal class Transitions(
     fun end(running: Boolean = false) {
         tracks.values.removeAll { it.frame != frame }
         if (reduced || !moving && !running) {
-            timer?.cancel()
-            timer = null
-        } else if (timer == null) {
-            timer = schedule(16) {
-                timer = null
+            pending?.cancel()
+            pending = null
+        } else if (pending == null) {
+            pending = schedule {
+                pending = null
                 redraw()
             }
         }
     }
 
     fun clear() {
-        timer?.cancel()
-        timer = null
+        pending?.cancel()
+        pending = null
         tracks.clear()
     }
 }

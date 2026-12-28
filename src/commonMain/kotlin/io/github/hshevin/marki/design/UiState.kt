@@ -33,10 +33,10 @@ class UiState(
     constructor(window: Window, regionId: String = "ui", animate: Boolean = true) :
         this(window.surface, regionId, animate)
 
-    /** Manual playback. Advance [clock] and paint explicitly. No automatic frame timer. */
+    /** Manual playback. Advance [clock] and paint explicitly. No automatic frame requests. */
     constructor(clock: MotionClock, host: Surface? = null, regionId: String = "ui") :
         this(host, regionId, animate = false) {
-        transitions = Transitions({ _, _ -> Cancellation {} }) {}.also { it.clock = clock }
+        transitions = Transitions({ Cancellation {} }) {}.also { it.clock = clock }
         if (timeline == null) timeline = Timeline {}
     }
 
@@ -47,7 +47,7 @@ class UiState(
     internal val textMeasurements = TextMeasurements()
     private val dialogs = Dialogs(this)
     private val observation = host?.let(::UiObservation)
-    internal var transitions = if (host != null && animate) Transitions({ _, ready -> host.nextFrame(ready) }) {} else null
+    internal var transitions = if (host != null && animate) Transitions(host::nextFrame) {} else null
         private set
     private var timeline = host?.let { Timeline(it::invalidateObserved) }
     private var lifetime: Cancellation? = null

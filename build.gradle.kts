@@ -49,6 +49,7 @@ kotlin {
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkAccess.h" else "winAccess.h"))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkDesktop.h" else "winDesktop.h"))
             if (source == "gtk.c") inputs.file(bindings.resolve("gtkTextMeasurement.h"))
+            inputs.files(bindings.resolve("frame.h"), bindings.resolve(if (source == "gtk.c") "gtkFrame.h" else "winFrame.h"))
             if (source == "gtk.c") inputs.file(publicHeaders.resolve("marki/gtk-host.h"))
             else inputs.files(bindings.resolve("winCanvas.h"), bindings.resolve("winTarget.h"), bindings.resolve("winDamage.h"))
         }

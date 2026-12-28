@@ -6,8 +6,7 @@ import kotlin.test.*
 class MotionTest {
     private var redraws = 0
     private var timer: (() -> Unit)? = null
-    private val transitions = Transitions({ delay, action ->
-        assertEquals(16, delay)
+    private val transitions = Transitions({ action ->
         assertNull(timer)
         timer = action
         Cancellation { timer = null }

@@ -97,7 +97,10 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     val surface: Surface = Surface(peer, content)
     val access: WinAccess = WinAccess(window, surface)
 
-    init { surface.installNativeViews { systemNativeContainer(hwnd = window) { origin } } }
+    init {
+        surface.installFrameClock(SystemFrameClock(hwnd = window))
+        surface.installNativeViews { systemNativeContainer(hwnd = window) { origin } }
+    }
 
     /** A tab can migrate after its old shell has ended editing and cancelled input. */
     fun attach(parent: HWND) {
@@ -105,6 +108,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         surface.nativeViews?.clear()
         access.attach(parent)
         window = parent
+        surface.installFrameClock(SystemFrameClock(hwnd = window))
         region = null
     }
 

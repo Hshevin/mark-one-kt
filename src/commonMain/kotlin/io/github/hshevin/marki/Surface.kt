@@ -62,8 +62,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val hint = Hint(this)
     private var drawing = false
     private val timers = mutableSetOf<ViewTimer>()
-    private var frameTimer: Cancellation? = null
-    private var frameWaiters: MutableSet<() -> Unit>? = null
+    internal val frames = FrameQueue(::redraw)
     private var closeHandlers: MutableSet<() -> Unit>? = null
     private var observedRedraw = false
     private val fields = linkedMapOf<TextField, Placement>()
@@ -270,24 +269,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     }
 
     /** Share one native tick across regions. Removing the final requester stops it immediately. */
-    internal fun nextFrame(ready: () -> Unit): Cancellation {
-        if (closed) return Cancellation {}
-        val group = frameWaiters ?: mutableSetOf<() -> Unit>().also { frameWaiters = it }
-        group += ready
-        if (frameTimer == null) frameTimer = after(16) {
-            frameTimer = null
-            frameWaiters = null
-            for (callback in group) callback()
-            redraw()
-        }
-        return Cancellation {
-            if (group === frameWaiters && group.remove(ready) && group.isEmpty()) {
-                frameTimer?.cancel()
-                frameTimer = null
-                frameWaiters = null
-            }
-        }
-    }
+    internal fun nextFrame(ready: () -> Unit) = frames.next(ready)
+
+    internal fun installFrameClock(clock: FrameClock) = frames.install(clock)
 
     fun copy(text: String) = open && peer.copy(text)
 
@@ -641,9 +625,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (closed) return
         closed = true
         try {
+            frames.close()
             timers.toList().forEach { it.cancel() }
-            frameTimer = null
-            frameWaiters = null
             cancelPointer()
             finishText()
         } finally {
