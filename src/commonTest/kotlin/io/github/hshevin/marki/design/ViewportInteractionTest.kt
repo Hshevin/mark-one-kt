@@ -10,7 +10,7 @@ class ViewportInteractionTest {
     private var starts = 0
     private var ends = 0
     private var body: Ui.() -> Unit = {}
-    private val host = Surface(object : SurfacePeer {
+    private val peer = object : SurfacePeer {
         override fun redraw() {}
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
             this@ViewportInteractionTest.token = token
@@ -20,13 +20,19 @@ class ViewportInteractionTest {
         override fun place(box: Rect, style: FieldStyle) {}
         override fun endEdit(): String? { ends++; return null }
         override fun copy(text: String) = false
-    })
-    private val ui = UiState(host, animate = false)
+    }
+    private lateinit var host: Surface
+    private lateinit var ui: UiState
     private val nodes get() = host.semantics.nodes
     private fun node(id: String) = nodes.single { it.info.id == id }
     private fun key(name: String) = assertTrue(host.key(Key(name)), name)
 
-    init {
+    @BeforeTest fun mount() {
+        token = 0
+        starts = 0
+        ends = 0
+        host = Surface(peer)
+        ui = UiState(host, animate = false)
         host.attach(ui)
         host.enableSemantics()
         host.relayout = { paint(layout = true) }
@@ -47,6 +53,7 @@ class ViewportInteractionTest {
     @AfterTest fun close() {
         ui.clear()
         host.close()
+        body = {}
     }
 
     @Test fun tabEditorAndReaderFollowOnlyVisibleRowsThroughScrollAndInputRefresh() {
