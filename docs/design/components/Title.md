@@ -36,4 +36,4 @@ fun Ui.exampleTitle(name: String) {
 ./marki inspect Title --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Text.kt#L13) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L49) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Text.kt#L13) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L64) · [组件索引](README.md) · [接入指南](../README.md)

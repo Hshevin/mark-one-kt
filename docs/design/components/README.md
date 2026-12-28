@@ -9,6 +9,8 @@
 | [SettingsPanel · 设置页](SettingsPanel.md) | 设置区域自动添加标题。注入开关与操作，应用保留每个值和保存策略。 |
 | [MasterDetail · 主从布局](MasterDetail.md) | 宽窗显示两列，窄窗按声明顺序纵向堆叠。用稳定行 ID 保存选择。 |
 | [Button · 按钮](Button.md) | 普通操作默认次按钮。主要操作用 PRIMARY，破坏性操作用 DANGER 并传 subject 绑定目标。 |
+| [IdScope · 局部标识](IdScope.md) | 给一组控件添加可嵌套的局部名称，不引入布局容器。子项仍用局部 ID。 |
+| [Keyed · 稳定键](Keyed.md) | 用类型明确的业务键标识重复内容。插入或调整顺序后仍绑定同一对象。 |
 | [IconButton · 图标按钮](IconButton.md) | 纯图标操作必须有可读名称，默认也将名称用作悬停提示。 |
 | [Switch · 开关](Switch.md) | 开关使用 CHECK_BOX 语义。checked 由宿主提供，回调只提交下一值。 |
 | [MenuButton · 菜单](MenuButton.md) | 每次打开时创建菜单项。菜单沿用 MenuState 的方向键、Esc、焦点与滚动。 |
