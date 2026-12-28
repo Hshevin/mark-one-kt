@@ -152,7 +152,11 @@ struct WinTarget {
     HRESULT hardware(WinCanvas &canvas, HWND window, D2D1_SIZE_U size) {
         // A missing D3D11 runtime must not prevent starting the software renderer.
         runtime = LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!runtime) return HRESULT_FROM_WIN32(GetLastError());
+        if (!runtime) {
+            const DWORD error = GetLastError();
+            const HRESULT hr = HRESULT_FROM_WIN32(error);
+            return FAILED(hr) ? hr : E_FAIL;
+        }
         auto create = (PFN_D3D11_CREATE_DEVICE_AND_SWAP_CHAIN)(void *)
             GetProcAddress(runtime, "D3D11CreateDeviceAndSwapChain");
         if (!create) return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
