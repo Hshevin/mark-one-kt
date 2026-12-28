@@ -49,10 +49,22 @@ static void image_size(GdkPixbufLoader *loader, int w, int h, gpointer data) {
 KitImage *marki_image_decode(const char *path, const void *bytes, int count, int max_side, int max_pixels) {
     FILE *stream = path ? g_fopen(path, "rb") : NULL;
     if (path && !stream) return NULL;
-    GdkPixbufLoader *loader = gdk_pixbuf_loader_new();
+    // Minimal/headless installs may lack the shared MIME database. Select the built-in
+    // PNG and JPEG loaders from the header without trusting the filename extension.
+    guchar header[8];
+    const guchar *start = stream ? header : bytes;
+    const size_t length = stream ? fread(header, 1, sizeof header, stream) : (size_t)count;
+    const char *type = NULL;
+    if (length >= 8 && !memcmp(start, "\x89PNG\r\n\x1a\n", 8)) type = "png";
+    if (length >= 3 && start[0] == 0xff && start[1] == 0xd8 && start[2] == 0xff) type = "jpeg";
+    GdkPixbufLoader *loader = type ? gdk_pixbuf_loader_new_with_type(type, NULL) : gdk_pixbuf_loader_new();
+    if (!loader) {
+        if (stream) fclose(stream);
+        return NULL;
+    }
     ImageLimit limit = {max_side, max_pixels, FALSE};
     g_signal_connect(loader, "size-prepared", G_CALLBACK(image_size), &limit);
-    gboolean ok = TRUE;
+    gboolean ok = length && gdk_pixbuf_loader_write(loader, start, length, NULL);
     if (stream) {
         guchar buffer[16384];
         size_t n;
@@ -60,8 +72,6 @@ KitImage *marki_image_decode(const char *path, const void *bytes, int count, int
             ok = gdk_pixbuf_loader_write(loader, buffer, n, NULL);
         ok = ok && !ferror(stream);
         fclose(stream);
-    } else {
-        ok = gdk_pixbuf_loader_write(loader, bytes, count, NULL);
     }
     ok = gdk_pixbuf_loader_close(loader, NULL) && ok && !limit.rejected;
     GdkPixbuf *buf = ok ? gdk_pixbuf_loader_get_pixbuf(loader) : NULL;

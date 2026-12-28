@@ -83,12 +83,13 @@ static ID2D1SolidColorBrush *ink(WinCanvas *k, unsigned argb) {
     k->brush->SetColor(D2D1::ColorF(argb & 0xffffff, (argb >> 24) / 255.f));
     return k->brush;
 }
+static void popMask(WinCanvas *k, Mask *entry);
+
 static void popClips(WinCanvas *k, int depth) {
     while (k->clips > depth) {
         Mask *mask = k->masks;
         if (mask && mask->depth == k->clips) {
-            k->target->PopLayer();
-            release(mask->layer);
+            popMask(k, mask);
             k->masks = mask->previous;
             free(mask);
         } else k->target->PopAxisAlignedClip();
@@ -241,11 +242,12 @@ static void draw(Kit *k) {
         if (FAILED(canvas.target->CreateSolidColorBrush(D2D1::ColorF(0u), &canvas.brush))) return failedDraw(k);
     }
     canvas.target->SetDpi((float)(96 * k->scale), (float)(96 * k->scale));
+    canvas.failed = false;
     canvas.target->BeginDraw();
     canvas.target->SetTransform(D2D1::Matrix3x2F::Identity());
     k->events.paint(k->events.owner, &canvas, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
     finishClips(&canvas);
-    if (FAILED(canvas.target->EndDraw())) return failedDraw(k);
+    if (FAILED(canvas.target->EndDraw()) || canvas.failed) return failedDraw(k);
     k->retry = false;
 }
 

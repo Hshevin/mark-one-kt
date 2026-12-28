@@ -147,7 +147,7 @@ int marki_bitmap_end(void *canvas, KitImage *image, int keep) {
     Offscreen *frame = (Offscreen *)canvas;
     finishClips(&frame->canvas);
     const UINT pitch = image->stride * 4;
-    const bool ok = SUCCEEDED(frame->canvas.target->EndDraw()) &&
+    const bool ok = SUCCEEDED(frame->canvas.target->EndDraw()) && !frame->canvas.failed &&
         (!keep || SUCCEEDED(frame->bitmap->CopyPixels(nullptr, pitch, pitch * image->height, (BYTE *)image->pixels)));
     dropOffscreen(frame);
     return ok;
@@ -181,14 +181,105 @@ void marki_concat(void *canvas, double a, double b, double c, double d, double t
     k->target->SetTransform(D2D1::Matrix3x2F((float)a, (float)b, (float)c, (float)d, (float)tx, (float)ty) * parent);
 }
 
+// Some software drawing providers accept PushLayer and then ignore its mask. Check the
+// pixels once. All window and bitmap targets here use the same software Direct2D provider.
+static bool layersClip() {
+    static volatile LONG supported;
+    const LONG known = InterlockedCompareExchange(&supported, 0, 0);
+    if (known) return known > 0;
+    int pixels[2] = {};
+    KitImage probe = {2, 1, 2, 0, pixels, nullptr};
+    WinCanvas *canvas = (WinCanvas *)marki_bitmap_begin(&probe, 1);
+    if (!canvas) return false;
+    ID2D1RectangleGeometry *left = nullptr;
+    ID2D1Layer *layer = nullptr;
+    if (SUCCEEDED(canvas->d2d->CreateRectangleGeometry(rect(0, 0, 1, 1), &left)) &&
+        SUCCEEDED(canvas->target->CreateLayer(&layer))) {
+        canvas->target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), left), layer);
+        canvas->target->FillRectangle(rect(0, 0, 2, 1), ink(canvas, 0xffff0000));
+        canvas->target->PopLayer();
+    }
+    release(layer);
+    release(left);
+    const bool ok = marki_bitmap_end(canvas, &probe, 1) && (unsigned)pixels[0] == 0xffff0000 && pixels[1] == 0;
+    InterlockedCompareExchange(&supported, ok ? 1 : -1, 0);
+    return ok;
+}
+
+// Render a clipped group to a compatible target, then paint the mask with its bitmap.
+// Its origin is aligned to physical pixels and its allocation is bounded by the parent.
+static bool beginMaskBitmap(WinCanvas *k, Mask *entry, ID2D1Geometry *mask) {
+    D2D1::Matrix3x2F local;
+    k->target->GetTransform(&local);
+    D2D1_RECT_F bounds;
+    if (FAILED(mask->GetBounds(&local, &bounds))) return false;
+    float dx, dy;
+    k->target->GetDpi(&dx, &dy);
+    D2D1_SIZE_U size = k->target->GetPixelSize();
+    float x = fmaxf(0, fminf((float)size.width, floorf(bounds.left * dx / 96)));
+    float y = fmaxf(0, fminf((float)size.height, floorf(bounds.top * dy / 96)));
+    size.width = (UINT)fmaxf(1, fminf(size.width, ceilf(bounds.right * dx / 96)) - x);
+    size.height = (UINT)fmaxf(1, fminf(size.height, ceilf(bounds.bottom * dy / 96)) - y);
+    local._31 -= x * 96 / dx;
+    local._32 -= y * 96 / dy;
+    entry->brushTransform = local;
+    if (!D2D1InvertMatrix(&entry->brushTransform)) return false;
+
+    ID2D1BitmapRenderTarget *child = nullptr;
+    ID2D1SolidColorBrush *brush = nullptr;
+    auto format = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+    if (FAILED(k->target->CreateCompatibleRenderTarget(nullptr, &size, &format,
+            D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, &child))) return false;
+    if (FAILED(child->CreateSolidColorBrush(D2D1::ColorF(0u), &brush))) {
+        release(child);
+        return false;
+    }
+    entry->parent = k->target;
+    entry->parentBrush = k->brush;
+    mask->AddRef();
+    entry->geometry = mask;
+    k->target = child;
+    k->brush = brush;
+    child->SetDpi(dx, dy);
+    child->BeginDraw();
+    child->Clear(D2D1::ColorF(0u, 0.f));
+    child->SetTransform(local);
+    return true;
+}
+
+static void popMask(WinCanvas *k, Mask *entry) {
+    if (entry->layer) {
+        k->target->PopLayer();
+        release(entry->layer);
+        return;
+    }
+    auto *child = static_cast<ID2D1BitmapRenderTarget *>(k->target);
+    ID2D1Bitmap *bitmap = nullptr;
+    ID2D1BitmapBrush *brush = nullptr;
+    if (SUCCEEDED(child->EndDraw()) && SUCCEEDED(child->GetBitmap(&bitmap)) &&
+        SUCCEEDED(entry->parent->CreateBitmapBrush(bitmap, &brush))) {
+        brush->SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+        brush->SetTransform(entry->brushTransform);
+        entry->parent->FillGeometry(entry->geometry, brush);
+    } else k->failed = true;
+    release(brush);
+    release(bitmap);
+    release(entry->geometry);
+    release(k->brush);
+    release(child);
+    k->target = entry->parent;
+    k->brush = entry->parentBrush;
+}
+
 static bool pushMask(WinCanvas *k, ID2D1Geometry *mask) {
-    auto *entry = (Mask *)malloc(sizeof(Mask));
+    auto *entry = (Mask *)calloc(1, sizeof(Mask));
     if (!entry) return false;
-    if (FAILED(k->target->CreateLayer(nullptr, &entry->layer))) {
+    if (layersClip() && SUCCEEDED(k->target->CreateLayer(&entry->layer))) {
+        k->target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), mask), entry->layer);
+    } else if (!beginMaskBitmap(k, entry, mask)) {
         free(entry);
         return false;
     }
-    k->target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), mask), entry->layer);
     entry->depth = ++k->clips;
     entry->previous = k->masks;
     k->masks = entry;

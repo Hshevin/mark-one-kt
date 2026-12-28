@@ -13,6 +13,10 @@ struct Saved {
 // Axis-aligned clips and mask layers must be popped in strict reverse order.
 struct Mask {
     ID2D1Layer *layer;
+    ID2D1RenderTarget *parent;
+    ID2D1SolidColorBrush *parentBrush;
+    ID2D1Geometry *geometry;
+    D2D1_MATRIX_3X2_F brushTransform;
     int depth;
     Mask *previous;
 };
@@ -26,4 +30,5 @@ struct WinCanvas {
     int clips;
     Saved *top;
     Mask *masks;
+    bool failed;
 };
