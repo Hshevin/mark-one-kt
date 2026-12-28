@@ -132,3 +132,14 @@ fun Ui.exampleCustom(open: () -> Unit) {
         item("edge", box, "打开连线", role = Role.BUTTON, action = open)
     }
 }
+
+// 在窗口工厂创建模型和列。由文档键决定选择，排序后不保存旧下标。名称列的 edit 返回新值或 null 拒绝提交。
+fun Ui.exampleTable(documents: DataModel<Pair<String, String>>, query: TextField) {
+    searchField(query)
+    table("documents", "文档记录", documents, emptyText = "没有匹配的文档")
+}
+
+// 在声明块外给 DataModel 传 parent，根项的父键为 null。子项键在整棵树内唯一，收起时才能正确保留身份。
+fun Ui.exampleTree(folders: DataModel<Triple<String, String?, String>>) {
+    tree("archive", "项目档案", folders, showHeader = true)
+}

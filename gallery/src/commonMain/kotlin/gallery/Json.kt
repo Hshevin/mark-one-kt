@@ -52,4 +52,4 @@ internal fun Snapshot.json(): String = json(mapOf(
             "range" to item.range?.let { listOf(it.minimum, it.current, it.maximum) })
     },
     "hits" to hits.map { (id, box) -> mapOf("id" to id, "bounds" to box) },
-))
+) + data?.let { mapOf("data" to it) }.orEmpty())

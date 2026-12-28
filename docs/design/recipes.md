@@ -68,6 +68,10 @@ column("page", padding = Space.LG) {
 
 列表行用内容的稳定键，不能把当前下标作为可重排对象的身份。列表只查询可见行，读屏时多查询相邻行用于滚入视区。每次选中新对象后，窗口原有的输入布局机制会刷新目标。异步替换整页前，调用 `window.finishText()` 和 `window.cancelPointer()`，更新状态后 `window.invalidate()`。
 
+## 多列与层级数据
+
+[表格与树](data.md)共用跨帧的 `DataModel`。用稳定键处理选择、排序和数据刷新。树的 `parent` 给出上级键，筛选会保留匹配路径。列可以附带比较器和原生编辑的转换函数。运行 `./marki preview Table` 或 `./marki preview Tree`，用 `./marki inspect Table --row 100000 --tree` 检查末行和实际布局数。
+
 ## 应用品牌和局部覆盖
 
 ```kotlin

@@ -20,6 +20,19 @@ internal class Snapshot(val options: Options) : LayoutObserver {
     val labels = mutableListOf<LabelMetrics>()
     var nodes = emptyList<ControlInfo>()
     var hits = emptyList<Pair<String, Rect>>()
+    var data: Map<String, Int>? = null
+
+    fun dataCounts(sample: DataExample, reads: DataExample.Reads) {
+        val rows = nodes.filter { it.role == Role.ITEM && !it.offscreen }
+        val cells = placements.filter { it.component == "DataCell" }.mapTo(mutableSetOf()) { it.id }
+        data = mapOf(
+            "totalRows" to sample.model.totalCount, "projectedRows" to sample.model.count,
+            "firstRow" to ((rows.firstOrNull()?.index ?: -1) + 1), "lastRow" to ((rows.lastOrNull()?.index ?: -1) + 1),
+            "rowReads" to reads.rows, "cellReads" to reads.cells, "neighbors" to nodes.count { it.offscreen },
+            "layoutRows" to placements.count { it.component == "TableRow" || it.component == "TreeRow" },
+            "layoutCells" to cells.size, "labels" to labels.count { it.id in cells },
+        )
+    }
     override fun placed(item: Placement) { placements += item }
     override fun label(item: LabelMetrics) { labels += item }
 }
@@ -34,8 +47,15 @@ internal fun render(options: Options): Snapshot {
     bitmap(width, height, options.scale, options.output) { canvas ->
         val surface = Surface(PreviewPeer, object : SurfaceContent {})
         val state = UiState(surface, animate = false)
+        val sample = when (model.page) {
+            "Table" -> model.tableData
+            "Tree" -> model.treeData
+            else -> null
+        }
         fun frame() {
             snapshot = Snapshot(options)
+            val reads = DataExample.Reads()
+            sample?.reads = reads
             surface.frame(options.scale) { targets, over, down ->
                 val scene = Scene(canvas, theme.palette.colors(), options.scale, targets, over, down)
                 surface.describe(scene, bounds) {
@@ -45,6 +65,10 @@ internal fun render(options: Options): Snapshot {
             }
             snapshot.nodes = surface.semantics.nodes.map { it.info }
             snapshot.hits = surface.targets.map { it.id to it.at }
+            if (sample != null) {
+                sample.reads = null
+                snapshot.dataCounts(sample, reads)
+            }
             // MenuState is a Core control. Its published rectangles are the visible modal layer.
             if (snapshot.nodes.any { it.role == Role.MENU }) {
                 for (item in snapshot.nodes.filterNot { it.offscreen }) {
@@ -59,7 +83,8 @@ internal fun render(options: Options): Snapshot {
             if (options.state !in listOf("normal", "long")) {
                 val candidates = snapshot.placements.filter { item ->
                     val action = if (options.state == "menu") item.component == "MenuButton"
-                        else item.component in listOf("Button", "IconButton", "Switch", "MenuButton", "ListRow")
+                        else item.component in listOf("Button", "IconButton", "Switch", "MenuButton", "ListRow",
+                            "ColumnHeader", "Disclosure", "DataCell")
                     action && (item.id == options.target || item.parent != "header" && item.parent != "catalog.list")
                 }
                 val id = options.target ?: candidates.firstOrNull { p ->

@@ -7,7 +7,7 @@ internal data class Options(
     val page: String = "Gallery", val width: Int = 1080, val height: Int = 760, val scale: Double = 1.0,
     val appearance: Appearance = Appearance.SYSTEM, val density: Density = Density.COMFORTABLE,
     val reduced: Boolean = false, val accent: Rgba? = null, val state: String = "normal", val target: String? = null,
-    val output: String? = null, val smoke: Boolean = false,
+    val output: String? = null, val smoke: Boolean = false, val row: Int? = null,
 )
 
 internal class GalleryModel(private val options: Options) {
@@ -35,6 +35,8 @@ internal class GalleryModel(private val options: Options) {
     var appearanceChanged: (Appearance) -> Unit = {}
     var copy: (String) -> Boolean = { false }
     val longText = options.state == "long"
+    val tableData by lazy { DataExample(false, longText, options.row) }
+    val treeData by lazy { DataExample(true, longText, options.row) }
     val displayName get() = if (longText) "一个需要在很窄的窗口下仍可操作的项目名称".repeat(3) else "工作文件"
     val files = listOf("调研记录", "周会提纲", "界面规范", "发布清单", "阅读笔记", "路线图", "讨论纪要", "问题跟踪")
 

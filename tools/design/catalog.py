@@ -131,7 +131,7 @@ def components():
     for path in sorted(DESIGN.glob("*.kt")):
         src = path.read_text(encoding="utf-8")
         mask = code_only(src)
-        pattern = r"^    fun (\w+)\(" if path.name == "Ui.kt" else r"^fun Ui\.(\w+)\("
+        pattern = r"^    fun (\w+)\(" if path.name == "Ui.kt" else r"^fun (?:<[^>\n]+> )?Ui\.(\w+)\("
         for match in re.finditer(pattern, mask, re.M):
             name = match[1]
             key = name[0].upper() + name[1:]
@@ -172,6 +172,8 @@ def reference(entry):
     for p in entry["parameters"]:
         default = quote + p["default"] + quote if p["default"] is not None else "必填"
         rows.append(f'| {quote}{p["name"]}{quote} | {quote}{p["type"]}{quote} | {default} |')
+    if entry["id"] in {"Table", "Tree"}:
+        rows += ["", "[数据模型、原生编辑与大数据示例](../data.md)"]
     rows += ["", "## 可编译用例", "", f"{fence}kotlin",
              "import io.github.hshevin.marki.*", "import io.github.hshevin.marki.design.*", "",
              entry["example"], fence, "", entry["tip"], "",

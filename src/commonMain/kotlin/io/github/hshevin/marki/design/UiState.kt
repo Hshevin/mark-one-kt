@@ -37,8 +37,9 @@ class UiState(
     val scroll = ScrollState()
     internal val transitions = if (host != null && animate) Transitions(host::after, host::redraw) else null
     private val lists = mutableMapOf<String, ListBinding>()
+    internal val data = mutableMapOf<String, DataBinding<*>>()
     private val visible = mutableSetOf<String>()
-    private var activeList: String? = null
+    private var activeCollection: String? = null
     private var region: Rect? = null
     internal var popup: Popup? = null
         private set
@@ -78,20 +79,41 @@ class UiState(
         }
         transitions?.end()
         lists.keys.retainAll(visible)
-        if (activeList !in visible) activeList = null
+        data.keys.retainAll(visible)
+        if (activeCollection !in visible) activeCollection = null
     }
 
     internal fun bindList(
         id: String, at: Rect, count: Int, height: Double, selected: Int, row: (Int) -> ListRow,
     ): ListView {
         visible.add(id)
+        data.remove(id)
         val view = lists[id]?.view ?: ListView()
         lists[id] = ListBinding(view, at, count, height, selected, row)
         return view
     }
 
+    internal fun <T : Any> bindData(id: String, model: DataModel<T>, tree: Boolean, scope: String?): DataBinding<T> {
+        visible.add(id)
+        lists.remove(id)
+        val previous = data[id]
+        // A binding has exactly the generic type of its immutable model reference.
+        @Suppress("UNCHECKED_CAST")
+        if (previous?.model === model && previous.tree == tree && previous.scope == scope)
+            return previous as DataBinding<T>
+        return DataBinding(this, id, model, tree, scope).also { data[id] = it }
+    }
+
+    internal fun useData(id: String) { activeCollection = id }
+
+    internal fun revealData(top: Double, bottom: Double) {
+        val origin = region?.y ?: return
+        val delta = scroll.offset - origin
+        scroll.reveal(top + delta, bottom + delta)
+    }
+
     internal fun choose(id: String, action: () -> Unit) {
-        activeList = id
+        activeCollection = id
         action()
         invalidate()
     }
@@ -109,11 +131,18 @@ class UiState(
         // Consecutive keys can arrive before a paint. Use the current selection and live row provider.
         if (host?.relayout != null) host.refreshActions()
         popup?.let { return it.menu.key(event, ::dismiss, ::invalidate) }
-        if (event.command || event.alt || event.control || event.shift) return false
+        if (event.command || event.alt || event.control) return false
         val focus = host?.semantics?.let { tree -> tree.nodes.firstOrNull { it.serial == tree.focus }?.info }
-        val target = focus?.parent?.takeIf { it in lists } ?: activeList ?: lists.keys.singleOrNull()
+        val target = focus?.parent?.takeIf { it in lists || it in data } ?: activeCollection ?: when {
+            lists.isEmpty() -> data.keys.singleOrNull()
+            data.isEmpty() -> lists.keys.singleOrNull()
+            else -> null
+        }
         val list = lists[target]
         val page = event.name == "pageUp" || event.name == "pageDown"
+        val grid = data[target]
+        if (grid != null && (!page || scroll.maximum <= 0 || activeCollection == target) && grid.key(event)) return true
+        if (event.shift) return false
         if (list != null && !(page && scroll.maximum > 0 && target != focus?.parent)) {
             if (list.view.key(event, list.count, list.height, list.selected, list.row)) {
                 if (scroll.maximum > 0) {
@@ -144,9 +173,14 @@ class UiState(
             if (it.menu.scroll(dy)) invalidate()
             return
         }
+        val grid = data.values.lastOrNull { it.viewport.bounds.contains(at) }
+        if (grid != null && grid.scroll(dx, dy)) {
+            invalidate()
+            return
+        }
         val list = lists.entries.lastOrNull { it.value.bounds.contains(at) }
         if (list != null && list.value.view.scroll.scroll(dy)) {
-            activeList = list.key
+            activeCollection = list.key
             invalidate()
         } else if (scroll.scroll(dy)) invalidate()
     }
@@ -163,8 +197,9 @@ class UiState(
         dismiss()
         transitions?.clear()
         lists.clear()
+        data.clear()
         visible.clear()
-        activeList = null
+        activeCollection = null
         region = null
         scroll.layout(0.0, 0.0)
     }

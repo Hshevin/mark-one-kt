@@ -7,11 +7,11 @@ import re
 from catalog import GALLERY, STARTER, closing, code_only, location, relative
 
 
-CHECK_SOURCES = (GALLERY / "Gallery.kt", GALLERY / "Pages.kt", GALLERY / "Recipes.kt", STARTER)
+CHECK_SOURCES = (GALLERY / "Gallery.kt", GALLERY / "Pages.kt", GALLERY / "Recipes.kt", GALLERY / "DataRecipes.kt", STARTER)
 FIXTURES = ("Broken", "Intentional", "Subpixel")
 ACTIONABLE = {"BUTTON", "FIELD", "ITEM", "MENU_ITEM", "CHECK_BOX", "SCROLL_BAR", "SPLITTER"}
 NAMED = ACTIONABLE | {"LIST", "MENU", "DRAG_HANDLE"}
-INTERACTIVE = {"Button", "IconButton", "MenuButton", "SearchField", "TextField", "List", "Switch"}
+INTERACTIVE = {"Button", "IconButton", "MenuButton", "SearchField", "TextField", "List", "Switch", "Table", "Tree"}
 EPS = 0.001
 
 
@@ -64,7 +64,7 @@ def source_issues(paths):
 
 @lru_cache(maxsize=None)
 def source_at(key, page):
-    for name in ("Snapshot", "Recipes", "Pages", "Gallery", "Model"):
+    for name in ("Snapshot", "DataRecipes", "Recipes", "Pages", "Gallery", "Model"):
         path = GALLERY / (name + ".kt")
         source = path.read_text(encoding="utf-8")
         # Prefer the story itself when short ids such as 'save' are reused between examples.
@@ -75,7 +75,7 @@ def source_at(key, page):
             offset = source.find(token)
         if offset >= 0:
             return location(path, source, offset)
-    for name in ("Recipes", "Pages"):
+    for name in ("DataRecipes", "Recipes", "Pages"):
         path = GALLERY / (name + ".kt")
         source = path.read_text(encoding="utf-8")
         offset = source.find("fun Ui.example" + page + "(")
@@ -117,6 +117,14 @@ def check_frame(frame, recipe=None):
                            "message": message, "width": frame["width"], "height": frame["height"],
                            "scale": scale, "theme": frame["theme"], "density": frame["density"],
                            "state": frame["state"]})
+
+    data = frame.get("data")
+    if data:
+        key = "archive" if page == "Tree" else "documents"
+        if data["cellReads"] != data["layoutCells"] or data["labels"] != data["layoutCells"]:
+            report("data.cells", key, "可见单元格的取值、布局和标签数不一致，检查重复取值或漏绘")
+        if data["neighbors"] > 2 or data["rowReads"] > data["layoutRows"] + 2:
+            report("data.rows", key, "单帧取行超过可见行与首尾两条读屏邻行，检查额外遍历")
 
     for node in frame["layout"]:
         key, parent, box = node["id"], node["parent"], node["bounds"]

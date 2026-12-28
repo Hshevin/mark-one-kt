@@ -45,6 +45,16 @@ class ToolsTest(CommandTest):
         self.assertFalse(self.run_command("docs", "Unknown", code=2)["ok"])
         self.assertFalse(self.run_command("inspect", "--scale", "large", code=2)["ok"])
 
+    def test_data_signatures_and_row_arguments(self):
+        for key in ("Table", "Tree"):
+            item = self.run_command("docs", key)
+            self.assertIn("fun <T : Any> Ui." + key.lower(), item["signature"])
+            types = {p["name"]: p["type"] for p in item["parameters"]}
+            self.assertEqual("DataModel<T>", types["model"])
+            self.assertEqual("((T) -> Unit)?", types["onActivate"])
+        for page, row in (("Table", "0"), ("Tree", "-3"), ("List", "2")):
+            self.assertIn("--row", self.run_command("inspect", page, "--row", row, code=2)["error"])
+
     def test_broken_or_missing_docs_fail_before_rebuilding(self):
         entries = catalog.components()
         with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp, patch.object(catalog, "DOCS", Path(tmp)):
@@ -106,6 +116,24 @@ class NativeCliTest(CommandTest):
             frame = native.render(self.binary, page, width=360, height=480, state=state)
             self.assertFalse(audit.check_frame(frame), page)
 
+    def test_the_end_of_each_large_example_is_real_and_counted(self):
+        for page, count in (("Table", 100_000), ("Tree", 101_100)):
+            with self.assertRaisesRegex(RuntimeError, "--row must be in"):
+                native.render(self.binary, page, row=count + 1)
+            frame = self.run_command("inspect", page, "--width", "340", "--height", "440",
+                                     "--theme", "dark", "--scale", "1.25", "--row", str(count))
+            self.assertFalse(audit.check_frame(frame))
+            totals = frame["data"]
+            self.assertEqual(count, totals["lastRow"])
+            self.assertEqual(count, totals["totalRows"])
+            self.assertLessEqual(totals["layoutRows"], 6)
+            self.assertEqual(totals["rowReads"], totals["layoutRows"] + totals["neighbors"])
+            self.assertEqual(totals["layoutCells"], totals["cellReads"])
+            self.assertEqual(totals["layoutCells"], totals["labels"])
+            totals["cellReads"] += 1
+            totals["rowReads"] = count
+            self.assertEqual({"data.cells", "data.rows"}, {e["code"] for e in audit.check_frame(frame)})
+
     def test_repeatable_pixels_and_effective_pressed_state(self):
         with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp:
             def image(state):
@@ -121,21 +149,43 @@ class NativeCliTest(CommandTest):
             self.assertEqual(normal, image("normal"))
             self.assertNotEqual(normal, image("pressed"))
 
-    def test_guide_snippets_still_compile_with_the_public_artifact(self):
-        def blocks(page):
-            source = (catalog.ROOT / "docs/design" / page).read_text(encoding="utf-8")
-            return re.findall(r"```kotlin\n(.*?)```", source, re.S)
+    def guide_sections(self, page, *expected):
+        """Group every Kotlin fence under its heading, independent of guide order."""
+        source = (catalog.ROOT / "docs/design" / page).read_text(encoding="utf-8")
+        sections = {}
+        heading = None
+        for match in re.finditer(r"^## ([^\n]+)$|^```kotlin[ \t]*\n(.*?)^```[ \t]*$", source, re.M | re.S):
+            if match[1]:
+                heading = match[1].strip()
+            else:
+                self.assertIsNotNone(heading, f"{page} 中的 Kotlin 示例需要章节标题")
+                sections.setdefault(heading, []).append(match[2])
+        self.assertEqual(len(re.findall(r"^```kotlin\b", source, re.M)), sum(map(len, sections.values())), page)
+        self.assertEqual(set(expected), set(sections), f"{page} 的每个 Kotlin 示例章节都需要编译用例")
+        return {title: "\n".join(parts) for title, parts in sections.items()}
 
-        quick, = blocks("README.md")
-        settings, theme = blocks("recipes.md")
+    def test_guide_snippets_still_compile_with_the_public_artifact(self):
+        quick = self.guide_sections("README.md", "在自己的窗口中使用")["在自己的窗口中使用"]
+        recipes = self.guide_sections("recipes.md", "查找与重复全选", "设置页", "应用品牌和局部覆盖")
         with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp:
-            # Supply the window and two state variables described immediately above the fragment.
+            # Supply the enclosing state and application callbacks named by each section.
             source = Path(tmp) / "Guide.kt"
-            source.write_text("package preview\n" + quick + "\n" + theme +
+            source.write_text("package preview\n" + quick + "\n" + recipes["应用品牌和局部覆盖"] +
                               "\nfun Ui.settings(window: Window) {\nvar sync = true\nvar alerts = false\n" +
-                              settings + "\n}\nfun preview(): Ui.() -> Unit = { title(\"doc\", \"OK\") }\n",
+                              recipes["设置页"] + "\n}\n" +
+                              "class Search(val window: Window, val ui: UiState, val query: TextField): SurfaceContent {\n"
+                              "fun find(text: String, backwards: Boolean) {}\nfun cancelFind() {}\n" +
+                              recipes["查找与重复全选"] +
+                              "\n}\nfun preview(): Ui.() -> Unit = { title(\"doc\", \"OK\") }\n",
                               encoding="utf-8")
             self.assertTrue(native.gallery(source).is_file())
+
+    def test_data_guide_is_a_standalone_recipe(self):
+        code = self.guide_sections("data.md", "从一个可运行的配方开始")["从一个可运行的配方开始"]
+        with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp:
+            source = Path(tmp) / "Library.kt"
+            source.write_text(code, encoding="utf-8")
+            self.assertTrue(self.run_command("check", "--recipe", str(source))["ok"])
 
     def test_recipe_builds_only_the_named_file_and_points_back_to_it(self):
         with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp:

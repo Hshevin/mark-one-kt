@@ -4,6 +4,7 @@ import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
 fun main(args: Array<String>) {
+    if ("--data" in args) return dataStarter("--smoke" in args)
     val design = DesignSystem()
     val smoke = "--smoke" in args
     val probe = if (smoke) WindowProbe() else null
