@@ -1,0 +1,101 @@
+package io.github.hshevin.marki.design
+
+import io.github.hshevin.marki.*
+import kotlin.test.*
+
+class RegionRollbackTest {
+    private val page = UiState()
+    private val events = mutableListOf<String>()
+    private val theme = Theme(false)
+    private val hits = mutableListOf<Hit>()
+
+    private fun paint(width: Double = 460.0, content: Ui.() -> Unit) {
+        hits.clear()
+        val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.0, hits, null, null)
+        page.paint(scene, Rect(0.0, 0.0, width, 570.0), theme, body = content)
+    }
+
+    private fun Ui.tail(abort: Boolean) {
+        custom("last", Size(height = 20.0)) { if (abort) error("failed after registration") }
+    }
+
+    @Test fun aLateFailureKeepsListAndFormActionsUntilTheNextCompleteFrame() {
+        val name = TextField("name", "Name")
+        fun draw(label: String, abort: Boolean = false) = paint {
+            region("list", label) {
+                list("files", "Files", 1, selected = 0, size = Size(height = 60.0)) {
+                    ListRow("one", "One") { events += "row $label" }
+                }
+            }
+            region("form", label) {
+                form("save", "Name", onSubmit = { events += "submit $label" }) {
+                    field(name)
+                }
+            }
+            tail(abort)
+        }
+        draw("old")
+        assertFailsWith<IllegalStateException> { draw("bad", true) }
+        assertTrue(page.key(Key("space")))
+        assertTrue(page.fieldKey(name, Key("enter")))
+        draw("new")
+        assertTrue(page.key(Key("space")))
+        assertTrue(page.fieldKey(name, Key("enter")))
+        assertEquals(listOf("row old", "submit old", "row new", "submit new"), events)
+    }
+
+    @Test fun reusedDataBindingsRestoreViewportAndActivationAfterFailure() {
+        val model = DataModel(List(60) { "key$it" }, listOf(DataColumn<String>("name", "Item") { it }), { it })
+        model.select("key3", "name")
+        fun draw(label: String, width: Double, abort: Boolean = false) = paint(width) {
+            region("parent", label) {
+                table("grid", "Items", model, Size(height = 180.0)) { events += "$label $it" }
+            }
+            tail(abort)
+        }
+        draw("old", 460.0)
+        val binding = page.data.getValue("parent/grid")
+        val original = binding.viewport.bounds
+        assertFailsWith<IllegalStateException> { draw("bad", 160.0, true) }
+        assertSame(binding, page.data.getValue("parent/grid"))
+        assertEquals(original, binding.viewport.bounds)
+        assertTrue(page.key(Key("enter")))
+        draw("new", 160.0)
+        assertTrue(page.key(Key("enter")))
+        assertEquals(listOf("old key3", "new key3"), events)
+    }
+
+    @Test fun failedModalCannotTakeEscapeOrReplaceTheLastDismissHandler() {
+        fun draw(label: String, abort: Boolean = false) = paint {
+            region("confirm", label) {
+                dialog("dialog", true, "Close?", onDismiss = { events += label }) { tail(abort) }
+            }
+        }
+        assertFailsWith<IllegalStateException> { draw("unpublished", true) }
+        assertFalse(page.key(Key("escape")))
+        draw("original")
+        assertFailsWith<IllegalStateException> { draw("bad", true) }
+        assertTrue(page.key(Key("escape")))
+        draw("replacement")
+        assertTrue(page.key(Key("escape")))
+        assertEquals(listOf("original", "replacement"), events)
+    }
+
+    @Test fun formValidationIsLiveEvenWhenTheEnclosingInputsAreStable() {
+        val name = TextField("name", "Name", "Ada")
+        fun draw() = paint {
+            region("editor", name) {
+                form("profile", "Profile", onSubmit = { events += name.text }) {
+                    field(name) { if (it.isBlank()) "Required" else null }
+                }
+            }
+        }
+        draw()
+        assertTrue(hits.any { it.id == "editor/profile/submit" })
+        name.update("")
+        draw()
+        assertFalse(hits.any { it.id == "editor/profile/submit" })
+        assertTrue(page.fieldKey(name, Key("enter")))
+        assertTrue(events.isEmpty())
+    }
+}

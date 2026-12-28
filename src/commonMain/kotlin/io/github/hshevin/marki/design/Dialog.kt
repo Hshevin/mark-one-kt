@@ -56,6 +56,23 @@ internal class Dialogs(private val state: UiState) {
     val present get() = active != null
     val exiting get() = active?.open == false
 
+    fun checkpoint(): () -> Unit {
+        val old = active
+        val request = pending
+        val restoreField = previous
+        val restoreAction = previousAction
+        val restoreScroll = scroll.checkpoint()
+        return {
+            generation++ // Revoke focus requests posted by the failed pass.
+            if (active !== old) active?.owner = null
+            active = old
+            pending = request
+            previous = restoreField
+            previousAction = restoreAction
+            restoreScroll()
+        }
+    }
+
     fun paint(plan: DialogPlan?, page: Frame) {
         if (plan == null) {
             if (present) finish()
