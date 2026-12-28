@@ -210,6 +210,10 @@ strip.overflow?.let { box ->
 
 ## 菜单、列表与滚动
 
+带输入框的弹层可参考[页码示例](checks/consumer/src/commonMain/kotlin/consumer/Modal.kt)。在已经显示的独立窗口里，打开事件先设置弹层状态，调用 `window.invalidate()`，再调用 `window.focus(page, selectAll = true)`。框架会同步刷新布局，首次按键即可替换文本。绘制弹层时依次调用 `scene.modal()`、覆盖背景的 `scene.shield(...)` 和 `window.field(scene, page, box)`。把 `page` 保存在绘制回调之外。
+
+只有最后一次 `modal()` 后登记的字段可以获得焦点或参与 Tab 导航。字段的 Enter 和 Esc 交给 `fieldKey`，组字期间由系统输入法处理。菜单没有活动字段时仍由 `key` 处理。在事件中关闭弹层时调用 `window.finishText()` 并重新请求绘制。切换层级会取消之前排队的读屏动作和未完成的控件按压。同层复用按钮操作不同对象时仍需传入不同的 `subject`。
+
 - 每次弹出新建一个 [MenuState](src/commonMain/kotlin/io/github/hshevin/marki/Menu.kt)，给菜单项稳定的 `id` 和 `label`。应用先结束编辑和指针操作，最后绘制菜单。菜单打开时把按键、滚轮优先转交给它。选择后先收起再执行，方向键和 Tab 跳过禁用项。自绘弹层用 `scene.modal()` 清掉底层命中、描述和字段顺序，用 `scene.shield` 拦截背景点击。
 - 在绘制前调用 `menu.frame(anchor, bounds)` 可取得弹出框的逻辑矩形。与 `paint` 传入相同的锚点和可用区域。查询不会移动焦点、改变滚动位置或登记控件。菜单已关闭或可用区域为空时返回零面积。给 `WinView.paint` 的 `overlay` 传宿主客户区坐标，只有在局部坐标中计算时才补上相应原点。没有菜单时传 `null`。
 - 色板可用 `MenuEntry("ink", "靛蓝", checked = selected, swatch = Rgba(62, 78, 160)) { chooseInk() }`。色点与勾选标记分开绘制，空间不足时优先保留文字。为颜色提供明确名称，读屏仍使用 `label`、`detail` 和 `checked`。

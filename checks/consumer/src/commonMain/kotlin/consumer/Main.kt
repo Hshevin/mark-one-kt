@@ -9,6 +9,7 @@ fun main(args: Array<String>) {
     val ink = Rgba(32, 32, 32)
     val colors = Colors(paper, ink, ink, ink, ink, ink, ink, ink, ink, paper, ink)
     if ("--file-probe" in args) return fileProbe(colors)
+    if ("--modal-probe" in args) return modalProbe(colors, "--compose" in args)
     checkAccessRegions(colors)
     val options = WindowOptions("io.github.hshevin.marki.consumer", "MarkI consumer", 480, 320) { colors }
     var drawn = false

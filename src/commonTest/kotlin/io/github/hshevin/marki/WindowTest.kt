@@ -163,6 +163,74 @@ class WindowTest {
         host.closed()
     }
 
+    @Test fun openingAModalFocusesOnlyItsOwnFieldsAndRestoresTheUnderlyingOrderAfterDismissal() {
+        val calls = mutableListOf<String>()
+        val jump = TextField("jump", "Page", "128", onSubmit = { calls += "submit" })
+        val other = TextField("second", "Second")
+        var visible = false
+        val host = Window(options, peer) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    window.field(scene, title, at)
+                    if (!visible) return
+                    scene.modal()
+                    scene.shield("sheet", bounds)
+                    window.field(scene, jump, at)
+                    window.field(scene, other, at.translate(0.0, 42.0))
+                }
+                override fun key(event: Key): Boolean {
+                    if (event.name != "j") return false
+                    visible = true
+                    window.invalidate()
+                    window.focus(jump, selectAll = true)
+                    return true
+                }
+                override fun fieldKey(field: TextField, event: Key): Boolean {
+                    calls += field.id + " " + event.name
+                    return event.shift
+                }
+            }
+        }
+        val surface = host.surface
+        fun draw() = host.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 320.0), 1.5, false)
+        try {
+            surface.enableSemantics()
+            draw()
+            val oldTitle = surface.semantics.nodes.single().serial
+            host.focus(title)
+            assertTrue(surface.key(Key("j", command = true)))
+            assertSame(jump, surface.editing)
+            assertTrue(assertNotNull(editorStyle).selectAll)
+            assertEquals(2, edits)
+            assertFalse(surface.perform(oldTitle, Act.SET_TEXT, "stale"))
+            host.focus(title, selectAll = true)
+            host.focus(title)
+            assertSame(jump, surface.editing)
+            assertFalse(surface.key(Key("enter"), composing = true))
+            assertTrue(surface.key(Key("enter", shift = true)))
+            assertSame(jump, surface.editing)
+            assertTrue(surface.key(Key("tab")))
+            assertSame(other, surface.editing)
+            assertTrue(surface.key(Key("tab", shift = true)))
+            assertSame(jump, surface.editing)
+            assertTrue(surface.key(Key("enter")))
+            assertNull(surface.editing)
+            assertTrue(surface.key(Key("tab")))
+            assertSame(jump, surface.editing)
+            assertTrue(surface.key(Key("escape")))
+            assertNull(surface.editing)
+            assertEquals(listOf("jump enter", "jump enter", "submit", "jump escape"), calls)
+            draw()
+            val oldJump = surface.semantics.nodes.single { it.info.id == jump.id }
+            visible = false
+            host.invalidate()
+            assertFalse(surface.perform(oldJump.serial, Act.SET_TEXT, "stale"))
+            assertTrue(surface.key(Key("tab")))
+            assertSame(title, surface.editing)
+            assertEquals("128", jump.text)
+        } finally { host.closed() }
+    }
+
     @Test fun fieldCommandsRefreshTheModalAndNeverSubmitARemovedField() {
         var modal = false
         var visible = true

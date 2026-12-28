@@ -200,7 +200,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private fun canFocus(field: TextField, selectAll: Boolean): Boolean {
         if (selectAll && peer.composing) return false
         refresh()
-        return open && (relayout == null || field in fields) && (!selectAll || !access.blocksContent)
+        // Scene.modal() clears earlier registrations. Only its own fields remain.
+        // A separate host overlay owns input outside this scene.
+        if (!open || (relayout != null || access.modal) && field !in fields) return false
+        return !selectAll || !access.coveredByHost
     }
 
     internal fun focusFromReader(field: TextField, active: (() -> Boolean)?) = focus(field, null, active = active)
@@ -387,16 +390,19 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return true
         }
         val fieldCommand = event.name == "enter" || event.name == "escape"
-        if (access.modal || fieldCommand && focused != null) {
+        val tab = event.name == "tab" && !event.command && !event.alt
+        if (access.modal || fieldCommand && focused != null || tab && relayout != null) {
             if (drawing) return false
             refresh()
-            if (!open) return false
-            if (access.modal) return content.key(event)
-            if (access.blocksContent || obscured) return false
+            if (!open || access.coveredByHost) return false
+            // Menus keep their own keys. A field declared by the top layer uses the same
+            // editor, field commands and Tab order as any other field.
+            if (access.modal && focused !in fields && !(tab && fields.isNotEmpty())) return content.key(event)
+            if (obscured && !tab) return false
         }
-        if (access.key(event)) return true
+        if (!access.modal && access.key(event)) return true
         val field = focused
-        if (event.name == "tab" && !event.command && !event.alt && (field != null || relayout != null)) {
+        if (tab && (field != null || relayout != null || access.modal)) {
             // An embedded editor may already have focus before its first frame replaces the old Tab order.
             if (field != null && field !== coveredField && relayout == null && field !in fields)
                 return placed == null || !field.multiline

@@ -99,7 +99,7 @@ internal class DockInput(private val view: DockView) : SurfaceContent {
 
     override fun fieldKey(field: TextField, event: Key): Boolean {
         val id = fields[field] ?: return false
-        if (view.hasMenu || view.modalOwner != null || !visible(id)) return false
+        if (view.hasMenu || !visible(id)) return false
         return inputs.getValue(id).fieldKey(field, event)
     }
 
