@@ -339,6 +339,72 @@ static bool pushMask(WinCanvas *k, ID2D1Geometry *mask) {
     return true;
 }
 
+// A software renderer can return S_OK yet extend the tangent of a line into the
+// margin when a cubic starts at its endpoint. Probe pixels on a separate target.
+// This never changes the caller's transform, clips or in-progress drawing session.
+static bool brokenCurveJoins() {
+    static volatile LONG cached;
+    const LONG known = InterlockedCompareExchange(&cached, 0, 0);
+    if (known) return known < 0;
+    int pixels[96 * 96] = {};
+    KitImage probe = {96, 96, 96, 0, pixels, nullptr};
+    auto *k = (WinCanvas *)marki_bitmap_begin(&probe, 1, 0, 0, 96, 96, 0);
+    if (!k) return false;
+    ID2D1PathGeometry *path = nullptr;
+    ID2D1GeometrySink *sink = nullptr;
+    ID2D1StrokeStyle *style = nullptr;
+    const auto cap = D2D1_CAP_STYLE_ROUND;
+    if (SUCCEEDED(k->d2d->CreatePathGeometry(&path)) && SUCCEEDED(path->Open(&sink))) {
+        sink->BeginFigure(D2D1::Point2F(3, 18), D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddLine(D2D1::Point2F(3, 6));
+        sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(3, 14.f / 3),
+            D2D1::Point2F(11.f / 3, 4), D2D1::Point2F(5, 4)));
+        sink->AddLine(D2D1::Point2F(20, 4));
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        if (SUCCEEDED(sink->Close()) && SUCCEEDED(k->d2d->CreateStrokeStyle(
+                D2D1::StrokeStyleProperties(cap, cap, cap, D2D1_LINE_JOIN_ROUND), nullptr, 0, &style))) {
+            k->target->SetTransform(D2D1::Matrix3x2F::Translation(36, 36));
+            k->target->DrawGeometry(path, ink(k, 0xffffffff), 1.7f, style);
+        }
+    }
+    release(style);
+    release(sink);
+    release(path);
+    if (!marki_bitmap_end(k, &probe, 1)) return false;
+    bool inside = false, outside = false;
+    for (int y = 0; y < 96; ++y) for (int x = 0; x < 96; ++x) {
+        if ((pixels[y * 96 + x] & 255) < 10) continue;
+        if (x >= 35 && x < 61 && y >= 35 && y < 61) inside = true;
+        else outside = true;
+    }
+    if (!inside) return false; // Inconclusive. Never cache a device or allocation failure.
+    InterlockedCompareExchange(&cached, outside ? -1 : 1, 0);
+    return outside;
+}
+
+// Preserve one figure, its joins and its round end caps. Bound the flattening
+// tolerance in device pixels including zoom, shear, reflection and target DPI.
+static ID2D1PathGeometry *linearStroke(WinCanvas *k, ID2D1PathGeometry *path) {
+    D2D1_MATRIX_3X2_F m;
+    float dx, dy;
+    k->target->GetTransform(&m);
+    k->target->GetDpi(&dx, &dy);
+    const double scale = hypot(hypot(m._11 * (double)dx, m._12 * (double)dy),
+                               hypot(m._21 * (double)dx, m._22 * (double)dy)) / 96;
+    const float tolerance = (float)(0.15 / fmax(1., scale));
+    ID2D1PathGeometry *line = nullptr;
+    ID2D1GeometrySink *sink = nullptr;
+    if (FAILED(k->d2d->CreatePathGeometry(&line))) return nullptr;
+    if (SUCCEEDED(line->Open(&sink))) {
+        HRESULT result = path->Simplify(D2D1_GEOMETRY_SIMPLIFICATION_OPTION_LINES, nullptr, tolerance, sink);
+        HRESULT closed = sink->Close();
+        release(sink);
+        if (SUCCEEDED(result) && SUCCEEDED(closed)) return line;
+    }
+    release(line);
+    return nullptr;
+}
+
 int marki_path(void *canvas, const double *commands, int count, int even_odd, int mode, int argb, double width) {
     WinCanvas *k = (WinCanvas *)canvas;
     ID2D1PathGeometry *path = nullptr;
@@ -351,7 +417,7 @@ int marki_path(void *canvas, const double *commands, int count, int even_odd, in
 
     sink->SetFillMode(even_odd ? D2D1_FILL_MODE_ALTERNATE : D2D1_FILL_MODE_WINDING);
     const auto end = mode == MARKI_PATH_STROKE ? D2D1_FIGURE_END_OPEN : D2D1_FIGURE_END_CLOSED;
-    bool open = false;
+    bool open = false, segment = false, curve = false, joined = false;
     for (int i = 0; i < count;) {
         int op = (int)commands[i++];
         const double *p = commands + i;
@@ -361,17 +427,23 @@ int marki_path(void *canvas, const double *commands, int count, int even_odd, in
                 sink->BeginFigure(D2D1::Point2F((float)p[0], (float)p[1]), D2D1_FIGURE_BEGIN_FILLED);
                 i += 2;
                 open = true;
+                segment = curve = false;
                 break;
             case MARKI_LINE_TO:
+                joined |= curve;
+                segment = true;
                 sink->AddLine(D2D1::Point2F((float)p[0], (float)p[1]));
                 i += 2;
                 break;
             case MARKI_CUBIC_TO:
+                joined |= segment;
+                segment = curve = true;
                 sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F((float)p[0], (float)p[1]),
                     D2D1::Point2F((float)p[2], (float)p[3]), D2D1::Point2F((float)p[4], (float)p[5])));
                 i += 6;
                 break;
             case MARKI_CLOSE_PATH:
+                joined |= curve;
                 sink->EndFigure(D2D1_FIGURE_END_CLOSED);
                 open = false;
                 break;
@@ -387,7 +459,9 @@ int marki_path(void *canvas, const double *commands, int count, int even_odd, in
         const auto round = D2D1_CAP_STYLE_ROUND;
         ok = SUCCEEDED(k->d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(round, round, round,
             D2D1_LINE_JOIN_ROUND), nullptr, 0, &style));
-        if (ok) k->target->DrawGeometry(path, ink(k, argb), (float)width, style);
+        ID2D1PathGeometry *line = ok && joined && brokenCurveJoins() ? linearStroke(k, path) : nullptr;
+        if (ok) k->target->DrawGeometry(line ? line : path, ink(k, argb), (float)width, style);
+        release(line);
         release(style);
     } else if (ok) k->target->FillGeometry(path, ink(k, argb));
     release(path);
