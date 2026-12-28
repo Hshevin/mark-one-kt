@@ -200,6 +200,13 @@ canvas.image(panorama, destination, source = visiblePixels)
 
 无效预算、手动写入时的非法尺寸和行距会抛 `IllegalArgumentException`。解码器拒绝图片或无法创建目标时返回 `null`，原生写入分配失败时不会调用 `fill`，`fill` 抛错时回收未发布的图像。设备资源不足时绘制仍可能失败。Direct2D 会依据目标的位图上限分块上传大源区，在线性采样的内边缘多取一个相邻像素。应用仍应只提交可见的源区。
 
+需要复验上限时，在有足够空闲内存的机器上运行[独立消费测试](../checks/drawing/src/largeTest/kotlin/drawing/LargeRasterCheck.kt)。它生成 16,384 × 8,192 的四色全景图，逐次验证原生写入、文件、编码字节、缩放、旋转、最后一列及默认预算拒绝。会产生临时 PNG，结束时删除。默认构建不包含这项压力测试。
+
+```sh
+./gradlew -p checks/drawing -PlargeImageCheck=true macosArm64Test
+# Linux x64 使用 linuxX64Test。Windows x64 使用 gradlew.bat 和 mingwX64Test。
+```
+
 [Canvas](../src/commonMain/kotlin/io/github/hshevin/marki/Canvas.kt) 原有必需方法和 `Scene` 构造方式不变。MarkI 原生画布实现 [DrawingCanvas](../src/commonMain/kotlin/io/github/hshevin/marki/drawing/Drawing.kt)。旧宿主和仅用于输入布局的画布上，`scene.supportsDrawing` 为假，新增图像和路径操作不绘制，变换与路径裁剪跳过整块，避免意外绘制未裁剪的内容。要支持新能力，自定义后端可实现 `DrawingCanvas`，用 `VectorPath.replay` 读取命令，按 `ImageRegion` 的有效源、目标矩形及透明度绘制，保存并恢复裁剪和变换。
 
 [公共像素与状态测试](../src/commonTest/kotlin/io/github/hshevin/marki/drawing)、[原生行距与文件测试](../src/nativeTest/kotlin/io/github/hshevin/marki/drawing) 和[独立宿主测试](../checks/drawing/src/commonTest/kotlin/drawing/ConsumerTest.kt) 分别检查框架实现与公开接入。在对应平台运行 `./gradlew :macosArm64Test`、`./gradlew :linuxX64Test` 或 `.\gradlew.bat :mingwX64Test`。独立工程的命令见本页开头。Gallery 的离屏渲染也走同一条公开路径，可用 `./marki check --json` 回归。

@@ -3,6 +3,9 @@ plugins { kotlin("multiplatform") }
 val sysroot = providers.gradleProperty("linuxSysroot").getOrElse("")
 kotlin {
     for (target in listOf(macosArm64(), mingwX64(), linuxX64())) {
+        if (providers.gradleProperty("largeImageCheck").orNull == "true") {
+            target.compilations["test"].defaultSourceSet.kotlin.srcDir("src/largeTest/kotlin")
+        }
         target.binaries.executable {
             baseName = "MarkIDrawing"
             entryPoint = "drawing.main"
