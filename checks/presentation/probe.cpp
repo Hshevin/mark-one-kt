@@ -1,4 +1,5 @@
 // A single non-activating HWND. Only the synthetic swap chain is sampled.
+#define MARKI_TRACE_PRESENT
 #include "../../src/nativeInterop/cinterop/win32.cpp"
 
 static long long nowNs() {
@@ -12,6 +13,7 @@ struct Sample {
     static constexpr int count = 180;
     Kit *kit;
     int signals, paints, partial, accepted, covered, software, failures, other, reads, mismatches;
+    int attempts, busy, deferred, tests, partialOK, maskBusy;
     bool waiting, unavailable, gpu, patch;
     long long native, arrival;
     unsigned color;
@@ -61,22 +63,51 @@ struct Sample {
         });
         if (FAILED(hr)) ++failures;
     }
+    static void present(void *owner, UINT flags, HRESULT hr) {
+        Sample &s = *(Sample *)owner;
+        const bool test = (flags & DXGI_PRESENT_TEST) != 0;
+        if (test) ++s.tests;
+        else {
+            ++s.attempts;
+            if (hr == S_OK) {
+                ++s.accepted;
+                if (s.patch) ++s.partialOK;
+            } else if (hr == DXGI_STATUS_OCCLUDED) ++s.covered;
+            else if (hr == DXGI_ERROR_WAS_STILL_DRAWING) ++s.busy;
+            else ++s.other;
+        }
+        printf("dxgi=%s frame=%d signal=%d flags=%u result=%08lx returnedNs=%lld partial=%d\n",
+               test ? "test" : "present",s.paints,s.signals,flags,(unsigned long)hr,nowNs(),s.patch);
+    }
     static LRESULT CALLBACK observe(HWND window, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR data) {
-        if (msg != WM_PAINT) return DefSubclassProc(window,msg,w,l);
         auto &s = *(Sample *)data;
+        auto &t = s.kit->target;
+        const bool retry = (msg == WM_TIMER && w && w == t.timer && !l) ||
+            (msg == WinTarget::resumeMessage && t.watch);
+        if (msg != WM_PAINT && !retry) return DefSubclassProc(window,msg,w,l);
         const int before = s.paints;
         LRESULT result = DefSubclassProc(window,msg,w,l);
-        if (s.paints == before) return result;
-        auto &t = s.kit->target;
+        if (s.paints == before && !retry) return result;
         HRESULT hr = t.lastResult;
-        if (FAILED(hr)) ++s.failures;
-        else if (!s.gpu) ++s.software;
-        else if (hr == S_OK) ++s.accepted;
-        else if (hr == DXGI_STATUS_OCCLUDED) ++s.covered;
-        else ++s.other;
-        printf("paint=%d signal=%d vblankNs=%lld uiNs=%lld finishNs=%lld gpu=%d hr=%08lx partial=%d valid=%d\n",
-            s.paints,s.signals,s.native,s.arrival,nowNs(),s.gpu,(unsigned long)hr,s.patch,t.valid);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING && t.busyUntil && !t.occluded) {
+            ++s.deferred;
+            if (t.maskCopy) ++s.maskBusy;
+        } else if (FAILED(hr)) ++s.failures;
+        else if (!s.gpu && s.paints != before) ++s.software;
+        printf("%s=%d signal=%d vblankNs=%lld uiNs=%lld finishNs=%lld gpu=%d hr=%08lx partial=%d valid=%d pending=%d\n",
+            retry ? "resume" : "paint",s.paints,s.signals,s.native,s.arrival,nowNs(),s.gpu,(unsigned long)hr,
+            s.patch,t.valid,t.busyUntil != 0);
         return result;
+    }
+
+    // No synthetic invalidations during a deferred submission. Pump the target's real retry.
+    void settle() {
+        const long long limit = nowNs() + 700000000LL;
+        while (!kit->ended && kit->target.busyUntil && !kit->target.occluded && nowNs() < limit) {
+            MSG msg;
+            if (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&msg);
+            else MsgWaitForMultipleObjects(0,nullptr,FALSE,10,QS_ALLINPUT);
+        }
     }
 };
 
@@ -103,9 +134,12 @@ int main() {
         marki_destroy(s.kit);
         return 3;
     }
+    auto &t = s.kit->target;
+    t.traceOwner = &s;
+    t.tracePresent = Sample::present;
     ShowWindow(window, SW_SHOWNOACTIVATE);
     UpdateWindow(window);
-    auto &t = s.kit->target;
+    s.settle();
     DXGI_ADAPTER_DESC1 adapter = {};
     const bool hardware = t.device && SUCCEEDED(windowAdapter(t.device,&adapter)) && hardwareAdapter(adapter);
     char *name = utf8(adapter.Description);
@@ -126,15 +160,22 @@ int main() {
         if (s.waiting || s.kit->ended || s.unavailable) break;
         marki_invalidate_area(s.kit,32,88,320,24);
         UpdateWindow(window);
-        if (s.signals == 1 || s.signals == Sample::count) s.pixels();
+        if (s.signals == 1 || s.signals == Sample::count) {
+            s.settle();
+            s.pixels();
+        }
     }
     if (clock) marki_frame_close(clock);
+    const bool pending = t.busyUntil != 0;
+    const bool finalHardware = s.kit->drawing.hardware;
     RemoveWindowSubclass(window,Sample::observe,1);
     marki_destroy(s.kit);
     printf("source=DXGI_WaitForVBlank signals=%d paints=%d presentOK=%d occluded=%d softwareEndDraw=%d "
-           "failed=%d other=%d partial=%d reads=%d mismatches=%d elapsedMs=%.2f scanout=unmeasured\n",
+           "failed=%d other=%d partial=%d reads=%d mismatches=%d attempts=%d busy=%d maskBusy=%d deferred=%d "
+           "statusChecks=%d partialOK=%d pending=%d finalHardware=%d elapsedMs=%.2f scanout=unmeasured\n",
            s.signals,s.paints,s.accepted,s.covered,s.software,s.failures,s.other,s.partial,
-           s.reads,s.mismatches,(nowNs()-start)/1e6);
-    return s.failures || s.mismatches || s.signals != Sample::count || s.paints < s.signals ||
-        (s.accepted > 1 && !s.partial) || (s.gpu && (!hardware || s.reads != 3));
+           s.reads,s.mismatches,s.attempts,s.busy,s.maskBusy,s.deferred,s.tests,s.partialOK,pending,finalHardware,
+           (nowNs()-start)/1e6);
+    return s.failures || s.mismatches || pending || s.signals != Sample::count || s.paints < s.signals ||
+        (s.accepted > 1 && !s.partialOK) || (finalHardware && (!hardware || s.reads != 3 || !s.attempts));
 }

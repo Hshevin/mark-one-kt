@@ -378,12 +378,25 @@ struct WinTarget {
         return hr;
     }
 
+    HRESULT presentBuffer(UINT flags) {
+        const HRESULT result = swap->Present(0, flags);
+#ifdef MARKI_TRACE_PRESENT
+        // The isolated probe counts actual calls, including retries outside WM_PAINT.
+        if (tracePresent) tracePresent(traceOwner, flags, result);
+#endif
+        return result;
+    }
+#ifdef MARKI_TRACE_PRESENT
+    void *traceOwner;
+    void (*tracePresent)(void *, UINT, HRESULT);
+#endif
+
     HRESULT present() {
         if (maskCopy) {
             maskResult = checkMask();
             if (FAILED(maskResult)) return submitted(maskResult);
         }
-        HRESULT hr = swap->Present(0, legacyPresent ? 0 : DXGI_PRESENT_DO_NOT_WAIT);
+        HRESULT hr = presentBuffer(legacyPresent ? 0 : DXGI_PRESENT_DO_NOT_WAIT);
         // Older DXGI runtimes may reject the flag on a blt-model swap chain.
         // Never turn a busy or lost device into a blocking Present.
         if (!legacyPresent && (hr == DXGI_ERROR_INVALID_CALL || hr == DXGI_ERROR_UNSUPPORTED ||
@@ -391,7 +404,7 @@ struct WinTarget {
             const HRESULT removed = device->GetDeviceRemovedReason();
             if (FAILED(removed)) return removed;
             legacyPresent = true;
-            hr = swap->Present(0, 0);
+            hr = presentBuffer(0);
         }
         return submitted(hr);
     }
@@ -401,7 +414,7 @@ struct WinTarget {
         if (!occluded) return busyUntil ? (lastResult = present()) : S_FALSE;
         // A delayed window message might belong to an older registration. Only
         // the current swap chain can tell us when a full repaint is appropriate.
-        HRESULT hr = swap->Present(0, DXGI_PRESENT_TEST);
+        HRESULT hr = presentBuffer(DXGI_PRESENT_TEST);
         if (hr == DXGI_STATUS_OCCLUDED) {
             busyUntil = 0;
             if (watch) stopTimer();
