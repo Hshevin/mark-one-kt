@@ -9,11 +9,28 @@ typedef struct {
     long long token;
 } GtkFrameSource;
 
+static int frame_widget_visible(GtkWidget *widget, GtkWidget *top) {
+    GdkWindow *window = top ? gtk_widget_get_window(top) : NULL;
+    return window && gtk_widget_get_mapped(widget) &&
+        !(gdk_window_get_state(window) & (GDK_WINDOW_STATE_ICONIFIED | GDK_WINDOW_STATE_WITHDRAWN));
+}
+
+int marki_frame_host_visible(void *window, void *hwnd) {
+    (void)hwnd;
+    Kit *kit = window;
+    if (!kit || !kit->canvas) return 0;
+    GtkWidget *top = gtk_widget_get_toplevel(kit->canvas);
+    return GTK_IS_WINDOW(top) && frame_widget_visible(kit->canvas, top);
+}
+
 int marki_frame_visible(void *clock) {
     GtkFrameSource *f = clock;
-    GdkWindow *window = f->top ? gtk_widget_get_window(f->top) : NULL;
-    return window && gtk_widget_get_mapped(f->widget) &&
-        !(gdk_window_get_state(window) & (GDK_WINDOW_STATE_ICONIFIED | GDK_WINDOW_STATE_WITHDRAWN));
+    return frame_widget_visible(f->widget, f->top);
+}
+
+int marki_frame_sync(void *clock, void *hwnd, int retry) {
+    (void)hwnd; (void)retry;
+    return marki_frame_visible(clock) ? MARKI_FRAME_VISIBLE : 0;
 }
 
 static gboolean frame_state(GtkWidget *widget, GdkEventWindowState *event, gpointer data) {

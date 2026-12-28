@@ -14,6 +14,10 @@ internal enum class FrameSource {
 internal interface FrameClock {
     val source: FrameSource
     val visible: Boolean
+    /** Only needed while hidden and unable to observe the host. Never requests a redraw. */
+    val visibilityRetryMs: Int? get() = null
+    /** Check for silent changes to an embedding hierarchy during a host paint. */
+    fun refresh(): Boolean = false
     var changed: (() -> Unit)?
     fun request(ready: (Long) -> Unit): Boolean
     fun cancel()
@@ -30,6 +34,7 @@ internal class FrameQueue(
     private var clock: FrameClock? = null
     private var waiting: MutableMap<() -> Unit, Ticket>? = null
     private var alarm: Cancellation? = null
+    private var visibilityProbe: Cancellation? = null
     private var generation = 0L
     private var lastNative = 0L
     private var fallbackUntil: TimeMark? = null
@@ -64,7 +69,10 @@ internal class FrameQueue(
 
     /** A host may resume drawing a child directly without sending it a window message. */
     fun resumeIfNeeded() {
-        if (waiting != null && !armed && !dispatching) changed()
+        if (closed || dispatching) return
+        // Repair existing hooks on paint, but never retry a failed binding without demand.
+        if (waiting == null && clock?.visibilityRetryMs != null) return
+        if (clock?.refresh() == true || waiting != null && !armed && visibilityProbe == null) changed()
     }
 
     fun next(ready: () -> Unit): Cancellation {
@@ -97,8 +105,22 @@ internal class FrameQueue(
         }
     }
 
+    private fun visible(): Boolean {
+        val current = clock ?: return true
+        if (current.visible) return true
+        val delay = current.visibilityRetryMs ?: return false
+        val id = ++generation
+        visibilityProbe = after(delay) {
+            if (id == generation) {
+                stop()
+                arm()
+            }
+        }
+        return false
+    }
+
     private fun arm() {
-        if (waiting == null || dispatching || armed || closed || clock?.visible == false) return
+        if (waiting == null || dispatching || armed || visibilityProbe != null || closed || !visible()) return
         val id = ++generation
         val native = retryAt?.hasPassedNow() != false && clock?.request { signal(id, it) } == true
         // A short fallback deadline is too short to observe a full refresh on a 24/30 Hz
@@ -137,12 +159,14 @@ internal class FrameQueue(
         ++generation
         alarm?.cancel()
         alarm = null
+        visibilityProbe?.cancel()
+        visibilityProbe = null
         clock?.cancel()
     }
 
     private fun deliver(source: FrameSource, nanos: Long) {
         stop()
-        if (clock?.visible == false) return
+        if (!visible()) return
         val group = waiting ?: return
         waiting = null
         lastSource = source
