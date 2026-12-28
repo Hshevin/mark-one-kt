@@ -106,6 +106,48 @@ static void finishClips(WinCanvas *canvas) {
 
 #include "winDrawing.h"
 
+struct BorrowedCanvas {
+    WinCanvas drawing;
+    D2D1_MATRIX_3X2_F original;
+};
+
+static void releaseBorrow(BorrowedCanvas *frame) {
+    release(frame->drawing.brush);
+    release(frame->drawing.write);
+    release(frame->drawing.d2d);
+    // The host keeps the target alive throughout this synchronous scope.
+    free(frame);
+}
+
+void *marki_win_borrow_canvas(void *target) {
+    if (!target) return nullptr;
+    auto *frame = (BorrowedCanvas *)calloc(1, sizeof(BorrowedCanvas));
+    if (!frame) return nullptr;
+    WinCanvas &k = frame->drawing;
+    k.target = static_cast<ID2D1RenderTarget *>(target);
+    k.target->GetFactory(&k.d2d);
+    if (!GetUserDefaultLocaleName(k.locale, LOCALE_NAME_MAX_LENGTH)) wcscpy(k.locale, L"en-US");
+    if (!k.d2d || FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+            __uuidof(IDWriteFactory), (IUnknown **)&k.write)) ||
+        FAILED(k.target->CreateSolidColorBrush(D2D1::ColorF(0u), &k.brush))) {
+        releaseBorrow(frame);
+        return nullptr;
+    }
+    k.target->GetTransform(&frame->original);
+    return &k;
+}
+
+int marki_win_return_canvas(void *context) {
+    auto *frame = (BorrowedCanvas *)context;
+    WinCanvas &k = frame->drawing;
+    // Depth zero here means the host's existing clip stack, not an empty D2D stack.
+    finishClips(&k);
+    k.target->SetTransform(frame->original);
+    const bool ok = !k.failed;
+    releaseBorrow(frame);
+    return ok;
+}
+
 void marki_save(void *canvas) {
     WinCanvas *k = (WinCanvas *)canvas;
     Saved *item = (Saved *)malloc(sizeof(Saved));

@@ -50,6 +50,8 @@ open "sample/build/MarkI Notes.app"
 
 在 Windows 10 或更新系统上用 PowerShell 执行。窗口使用 Win32、Direct2D 和 DirectWrite，界面使用 Segoe UI。
 
+已经有 Direct2D 渲染循环的宿主可用 [withWinCanvas 借用目标](docs/drawing.md#借用-windows-宿主的原生画布)，沿用原有的绘制会话、DPI、变换与裁剪。
+
 ```powershell
 .\gradlew.bat :checkMarkIBoundary :mingwX64Test :sample:linkReleaseExecutableMingwX64
 .\sample\build\bin\mingwX64\releaseExecutable\MarkISample.exe

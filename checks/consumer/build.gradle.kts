@@ -24,8 +24,21 @@ kotlin {
             compilerOpts(listOf("--sysroot=/") + flags.get().trim().split(Regex("\\s+")))
         }
     }
+    // A host-owned render target, built only for the Windows embedding tests.
+    val host = file("win")
+    val fixture = mingwX64().compilations["test"].cinterops.create("host") {
+        definitionFile.set(host.resolve("host.def"))
+        includeDirs(host)
+        extraOpts("-Xcompile-source", host.resolve("host.cpp").absolutePath)
+        for (flag in listOf("-fno-exceptions", "-fno-rtti", "-Wall", "-Wextra"))
+            extraOpts("-Xsource-compiler-option", flag)
+    }
+    tasks.named(fixture.interopProcessingTaskName) {
+        inputs.files(host.resolve("host.h"), host.resolve("host.cpp"))
+    }
     sourceSets {
         commonMain.dependencies { implementation("io.github.hshevin:mark-one-kt:0.1.0-SNAPSHOT") }
         linuxX64Test.dependencies { implementation(kotlin("test")) }
+        mingwX64Test.dependencies { implementation(kotlin("test")) }
     }
 }

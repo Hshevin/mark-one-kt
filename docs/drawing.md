@@ -150,6 +150,27 @@ fun updateHeader(photo: RasterImage): RasterImage =
 - `snapshot()` 复制一份独立图像，之后可继续绘制。`finish()` 关闭缓冲区并把原像素所有权直接交给新图。两种返回值都由调用方关闭。丢弃未完成的缓冲区用 `close()`。
 - 同一缓冲区的操作必须串行。绘制失败会释放当前工作缓冲区，原异常传给调用方，先前的快照仍可用。回调内借用的 `Canvas` 和使用它创建的 `Scene` 均不可跨帧留存。若手动使用 `save`，请在 `finally` 中配对 `restore`。
 
+## 借用 Windows 宿主的原生画布
+
+在 `mingwX64Main` 中，使用 [withWinCanvas](../src/mingwX64Main/kotlin/io/github/hshevin/marki/WinCanvas.kt) 借用正在绘制的 `ID2D1RenderTarget*`。宿主在拥有该目标的线程上先调用 `BeginDraw`，设置原点、缩放和裁剪。在以下函数返回后继续绘制其他区域，最后由宿主调用一次 `EndDraw` 并处理包括设备丢失在内的返回值。
+
+```kotlin
+import io.github.hshevin.marki.*
+import kotlinx.cinterop.*
+
+@OptIn(ExperimentalForeignApi::class)
+fun paintRegion(target: COpaquePointer, picture: RasterImage, box: Rect) {
+    withWinCanvas(target) { canvas ->
+        canvas.clip(box)
+        canvas.image(picture, box)
+    }
+}
+```
+
+传入真实的 COM 接口指针。避免将指针地址的地址、窗口句柄或 `systemCanvas` 接收的内部上下文传入。借用继承宿主当前的变换、DPI 和裁剪。如果矩阵已经包括缩放和标签原点，直接使用局部逻辑坐标。框架只弹出本次添加的裁剪，恢复原有变换，释放借用时创建的资源。返回或抛错后，回调拿到的画布及衍生的 Scene 都失效。宿主应在整个回调期间持有目标，并避免通过另一个入口修改它。
+
+运行 `.\gradlew.bat -p checks/consumer mingwX64Test` 验证[独立 WIC 宿主](../checks/consumer/src/mingwX64Test/kotlin/consumer/BorrowedCanvasTest.kt)。测试按四档倍率逐像素核对矩阵缩放与目标 DPI 两套约定，检查借用中途抛错、单独的宿主裁剪和继续绘制。
+
 ## 后端、资源与旧宿主
 
 | 平台 | 图像、绘制与复制 |
