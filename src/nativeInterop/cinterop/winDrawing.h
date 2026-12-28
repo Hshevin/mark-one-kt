@@ -168,19 +168,57 @@ int marki_bitmap_end(void *canvas, KitImage *image, int keep) {
     return ok;
 }
 
+// Crop only a device upload. Retain a source pixel on both sides of the visible
+// interval for bilinear filtering. The logical destination and sampling phase stay linked.
+static bool visibleAxis(double &source, double &span, double &origin, double &extent,
+                        double scale, double translate, double limit) {
+    if (scale == 0) return false;
+    const double a = -translate / scale, b = (limit - translate) / scale;
+    const double left = fmax(origin, fmin(a, b));
+    const double right = fmin(origin + extent, fmax(a, b));
+    if (left >= right) return false;
+    if (left == origin && right == origin + extent) return true;
+    const double ratio = span / extent;
+    const double start = fmax(source, floor(source + (left - origin) * ratio) - 1);
+    const double end = fmin(source + span, ceil(source + (right - origin) * ratio) + 1);
+    origin += (start - source) / ratio;
+    extent = (end - start) / ratio;
+    source = start;
+    span = end - start;
+    return true;
+}
+
+// Window paint callbacks cross a C boundary. Defer device failures to the existing
+// discard-and-retry path, and never run a masked operation without its clip.
+static int failedCommand(WinCanvas *k, bool clip = false) {
+    k->failed = true;
+    if (clip) {
+        k->target->PushAxisAlignedClip(rect(0, 0, 0, 0), D2D1_ANTIALIAS_MODE_ALIASED);
+        ++k->clips;
+    }
+    return k->inWindow;
+}
+
 int marki_draw_image(void *canvas, KitImage *image, double sx, double sy, double sw, double sh,
                      double x, double y, double w, double h, double opacity, int nearest) {
     WinCanvas *k = (WinCanvas *)canvas;
+    D2D1_MATRIX_3X2_F transform;
+    k->target->GetTransform(&transform);
+    if (transform._12 == 0 && transform._21 == 0) {
+        const auto size = k->target->GetSize();
+        if (!visibleAxis(sx, sw, x, w, transform._11, transform._31, size.width) ||
+            !visibleAxis(sy, sh, y, h, transform._22, transform._32, size.height)) return 1;
+    }
     const int left = (int)floor(sx), top = (int)floor(sy);
-    const int width = (int)ceil(sx + sw) - left, height = (int)ceil(sy + sh) - top;
-    if (left < 0 || top < 0 || width <= 0 || height <= 0 ||
-        width > image->width - left || height > image->height - top) return 0;
+    const int width = (int)fmin(image->width, ceil(sx + sw)) - left;
+    const int height = (int)fmin(image->height, ceil(sy + sh)) - top;
+    if (left < 0 || top < 0 || width <= 0 || height <= 0) return failedCommand(k);
     // The source always uses pixel units. Only the target carries the display DPI.
     const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
         image->opaque ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
     ID2D1Bitmap *bitmap = nullptr;
     if (FAILED(k->target->CreateBitmap(D2D1::SizeU(width, height), image->pixels + top * image->stride + left,
-        image->stride * 4, props, &bitmap))) return 0;
+        image->stride * 4, props, &bitmap))) return failedCommand(k);
     k->target->DrawBitmap(bitmap, rect(x, y, w, h), (float)opacity, nearest ?
         D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
         rect(sx - left, sy - top, sw, sh));
@@ -305,10 +343,10 @@ int marki_path(void *canvas, const double *commands, int count, int even_odd, in
     WinCanvas *k = (WinCanvas *)canvas;
     ID2D1PathGeometry *path = nullptr;
     ID2D1GeometrySink *sink = nullptr;
-    if (FAILED(k->d2d->CreatePathGeometry(&path))) return 0;
+    if (FAILED(k->d2d->CreatePathGeometry(&path))) return failedCommand(k, mode == MARKI_PATH_CLIP);
     if (FAILED(path->Open(&sink))) {
         release(path);
-        return 0;
+        return failedCommand(k, mode == MARKI_PATH_CLIP);
     }
 
     sink->SetFillMode(even_odd ? D2D1_FILL_MODE_ALTERNATE : D2D1_FILL_MODE_WINDING);
@@ -353,5 +391,5 @@ int marki_path(void *canvas, const double *commands, int count, int even_odd, in
         release(style);
     } else if (ok) k->target->FillGeometry(path, ink(k, argb));
     release(path);
-    return ok;
+    return ok ? 1 : failedCommand(k, mode == MARKI_PATH_CLIP);
 }
