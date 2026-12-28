@@ -27,6 +27,7 @@ typedef struct {
 
 #include "gtkAccess.h"
 #include "gtkDesktop.h"
+#include "gtkFrame.h"
 
 // GTK traverses overlay children after drawing the main canvas. A draw callback
 // can detach an editor or even close its host. Track the GTK thread's draw scope
