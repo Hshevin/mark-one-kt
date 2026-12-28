@@ -32,6 +32,7 @@ open class Scene(
     private var origin = Pt.ZERO
     internal val offset get() = origin
     private var limit: Rect? = null
+    internal val paintLimit get() = limit
     private var occluders = emptyList<Rect>()
     internal var modalDepth = 0
         private set

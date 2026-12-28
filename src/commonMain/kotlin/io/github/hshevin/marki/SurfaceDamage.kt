@@ -12,7 +12,7 @@ import kotlin.native.ref.WeakReference
 internal data class SurfacePaint(
     val bounds: Rect, val area: Rect, val pixels: Long,
     val submitted: Int, val skipped: Int, val layoutPasses: Int, val layoutMeasurements: Int,
-    val requests: Int, val complete: Boolean,
+    val requests: Int, val complete: Boolean, val reusedVisuals: Int, val layoutReusedVisuals: Int,
 ) {
     val partial get() = complete && area != bounds
 }
@@ -49,6 +49,7 @@ internal class SurfaceDamage(
         private set
     var layouts = 0
     var measurements = 0
+    var reusedVisuals = 0
 
     fun include(more: Rect?) {
         if (awaitingInk) {
@@ -103,15 +104,24 @@ private class Ink(
         other.size, other.text?.get(), other.curve)
 }
 
-/**
- * A full logical scene is always visited. The device clip below is deliberately independent of
- * Scene.visible, which is also used for hit testing, accessibility and native child placement.
- */
+/** A range in a single successful trace. The identity holds no drawing or application objects. */
+internal class InkSpan {
+    var frame: Any? = null
+    var start = 0
+    var end = 0
+}
+
+/** The device clip never constrains hit testing, accessibility or native child placement. */
 internal class PaintTrace(
     val bounds: Rect, val density: Double, private val colors: Colors, val clip: Rect?,
 ) {
     private val ink = ArrayList<Ink>()
     private var previousInk: List<Ink>? = null
+    private val identity = Any()
+    private var previousIdentity: Any? = null
+    val position get() = ink.size
+    var reusedVisuals = 0
+        private set
     private var planes: MutableList<Rect>? = null
     private var comparable = bounds.valid() && density > 0 && density.isFinite()
     private var text = false
@@ -135,7 +145,40 @@ internal class PaintTrace(
         !text || previous?.text != true || fontKey == previous.fontKey
 
     // Share unchanged records, including their weak labels, without retaining a chain of frames.
-    fun reuse(previous: PaintTrace?) { previousInk = previous?.ink }
+    fun reuse(previous: PaintTrace?) {
+        previousInk = previous?.ink
+        previousIdentity = previous?.takeIf { it.matches(bounds, density, colors) }?.identity
+    }
+
+    fun remember(span: InkSpan, start: Int) {
+        span.frame = if (safe && start < ink.size) identity else null
+        span.start = start
+        span.end = ink.size
+    }
+
+    // Only the owner of an unchanged, pure visual may reuse its records. Keep the ink in
+    // declaration order so that a moved or removed neighbour still expands the dirty area.
+    fun recall(span: InkSpan, layoutOnly: Boolean): Boolean {
+        val old = previousInk ?: return false
+        if (!safe || previousIdentity == null || span.frame !== previousIdentity ||
+            span.end - span.start > MAX_INK - ink.size) return false
+        if (!layoutOnly) {
+            val repaint = clip ?: return false
+            for (index in span.start until span.end) {
+                val command = old[index]
+                if (command.clip?.intersects(repaint) != false &&
+                    repaint.intersects(command.area.inkBounds(command.kind, command.size))) return false
+            }
+        }
+        for (index in span.start until span.end) {
+            val command = old[index]
+            if (command.kind >= TEXT) text = true
+            ink += command
+        }
+        skipped += span.end - span.start
+        reusedVisuals++
+        return true
+    }
 
     fun complex() {
         comparable = false
@@ -221,7 +264,7 @@ internal class PaintTrace(
         val width = ceil(pixel(area.right * density)).toLong() - floor(pixel(area.left * density)).toLong()
         val height = ceil(pixel(area.bottom * density)).toLong() - floor(pixel(area.top * density)).toLong()
         return SurfacePaint(bounds, area, width * height, submitted, skipped, change.layouts, change.measurements,
-            change.requests, complete)
+            change.requests, complete, reusedVisuals, change.reusedVisuals)
     }
 
     companion object {
@@ -303,6 +346,7 @@ internal class SurfacePaintState {
             trace.extend(displayed, change)
             change.layouts++
             change.measurements += trace.measurements
+            change.reusedVisuals += trace.reusedVisuals
             change.checkLayout = false
             return
         }

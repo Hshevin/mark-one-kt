@@ -10,6 +10,7 @@ internal class Frame(
     val viewport = Rect(0.0, 0.0, area.w, area.h)
     private val focus = if (state.popup == null) state.host?.focusedNode else null
     private var clip: PaintClip? = null
+    internal val paintViewport get() = clip?.pixels
 
     fun absolute(box: Rect) = box.translate(area.x, area.y)
 

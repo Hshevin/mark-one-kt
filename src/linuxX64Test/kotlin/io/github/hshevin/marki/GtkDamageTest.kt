@@ -87,6 +87,8 @@ class GtkDamageTest {
         assertEquals(0, right - startRight)
         val local = assertNotNull(result)
         assertTrue(local.partial && local.skipped > 0 && live, local.toString())
+        assertEquals(1, local.layoutReusedVisuals)
+        assertEquals(1, local.reusedVisuals)
     }
 
     /** Run alone under Xvfb. The ordinary Linux suite also tests GTK initialization without DISPLAY. */

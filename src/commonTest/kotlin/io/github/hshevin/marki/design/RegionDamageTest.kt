@@ -15,15 +15,16 @@ class RegionDamageTest {
         fun work() = listOf(declarations, measures, reflows)
     }
 
-    private class Page(private val density: Double, animate: Boolean) {
+    private class Page(private val density: Double, animate: Boolean, height: Double = 240.0) {
         val left = Counts()
         val right = Counts()
         val copies = stateOf(0)
         var notes by stateOf(0)
         var recipe: (Ui.() -> Unit)? = null
+        var observer: LayoutObserver? = null
         val requests = mutableListOf<Rect?>()
         private val fonts = Any()
-        private val bounds = Rect(0.0, 0.0, 336.0, 240.0)
+        private val bounds = Rect(0.0, 0.0, 336.0, height)
         private var layout: Canvas? = null
         private val peer = object : WindowPeer {
             override val layoutCanvas get() = checkNotNull(layout)
@@ -38,7 +39,7 @@ class RegionDamageTest {
             override fun confirm(message: String, accept: String, cancel: String) = false
             override fun requestClose() {}
         }
-        private fun Ui.meter(counts: Counts) {
+        fun Ui.meter(counts: Counts) {
             counts.declarations++
             add(Node(ids["probe"], "Probe", theme, Size.Natural, measure = {
                 counts.measures++
@@ -56,7 +57,7 @@ class RegionDamageTest {
             state.transitions?.clock = MotionClock { 0L }
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
-                    state.paint(scene, bounds, Theme(false)) body@{
+                    state.paint(scene, bounds, Theme(false), observer) body@{
                         recipe?.let {
                             it()
                             return@body
@@ -112,6 +113,180 @@ class RegionDamageTest {
     }
 
     @Test fun defaultWindowAtTheStartOfHoverStillPaintsLocally() = runCase(1.0, true)
+
+    @Test fun adjacentAndDistantReadersDoNotRebuildUnchangedButtons() {
+        val height = 128 * 48
+        val page = Page(1.0, false, height.toDouble())
+        val surface = page.surface
+        val counters = List(128) { Counts() }
+        val near = stateOf(0)
+        val far = stateOf(0)
+        with(page) {
+            recipe = {
+                for ((index, work) in counters.withIndex()) {
+                    region("line$index", Unit, Size(height = 48.0)) {
+                        meter(work)
+                        val value = when (index) {
+                            7 -> near.value + far.value
+                            8 -> near.value
+                            105 -> far.value
+                            else -> 0
+                        }
+                        button("add", "$index / $value") { repeat(100) { near.value++ } }
+                    }
+                }
+            }
+        }
+        try {
+            surface.enableSemantics()
+            OffscreenBuffer(336, height).use { buffer ->
+                lateinit var next: Rect
+                lateinit var full: SurfacePaint
+                var lastSerial = 0L
+                buffer.paint { canvas ->
+                    page.draw(canvas, null) {
+                        full = assertNotNull(surface.lastPaint)
+                        lastSerial = page.node("line127").serial
+                        val point = page.hit("line7").at.center
+                        next = page.change { surface.press(point); surface.release(point) }
+                    }
+                }
+                for (row in listOf(8, 105)) {
+                    buffer.paint(next) { canvas ->
+                        page.draw(canvas, next) {
+                            val frame = assertNotNull(surface.lastPaint)
+                            val step = if (row == 8) 1 else 2
+                            for ((index, work) in counters.withIndex()) {
+                                val changed = when (index) {
+                                    7 -> step
+                                    8 -> 1
+                                    105 -> step - 1
+                                    else -> 0
+                                }
+                                assertEquals(List(3) { changed + 1 }, work.work(), "line$index")
+                                assertEquals(step, work.layouts)
+                                assertEquals(step + 1, work.paints)
+                            }
+                            assertTrue(frame.partial)
+                            assertEquals(1, frame.layoutPasses)
+                            assertEquals(126, frame.layoutReusedVisuals)
+                            assertTrue(frame.reusedVisuals in if (row == 8) 124..126 else 27..29)
+                            assertEquals(128, surface.targets.size)
+                            assertEquals(128, surface.semantics.nodes.count { it.info.role == Role.BUTTON })
+                            assertEquals(lastSerial, page.node("line127").serial)
+                            assertEquals("$row / 100", page.hit("line$row").name)
+                            assertEquals("7 / ${step * 100}", page.node("line7").info.name)
+                            println("Region128 readers=7,$row work=2/128 logical=128/128 hits=128 semantics=128 " +
+                                "full=$full local=$frame")
+                            if (row == 8) next = page.change { repeat(100) { far.value++ } }
+                        }
+                    }
+                }
+                val local = buffer.snapshot().use { it.copyRgba() }
+                val expected = offscreen(336, height) { page.draw(it, null) }.use { it.copyRgba() }
+                samePixels(expected, local, "adjacent then distant")
+            }
+        } finally { page.window.closed() }
+        assertEquals(0, near.observerCount)
+        assertEquals(0, far.observerCount)
+    }
+
+    @Test fun stableTextAndSwitchReuseInkWhileCustomInputIsDeclaredEveryPass() {
+        val page = Page(1.0, false)
+        var calls = 0
+        var revision = 0
+        var pressed = -1
+        page.recipe = {
+            region("left", Unit, Size(height = 48.0)) {
+                button("add", "Copies " + page.copies.value) { page.copies.value++ }
+            }
+            spacer()
+            region("right", Unit, Size(height = 164.0)) {
+                title("heading", "Notes heading")
+                text("summary", "Notes summary")
+                switch("toggle", "Notes toggle", true) {}
+                custom("action", Size(height = 26.0)) { bounds ->
+                    calls++
+                    val captured = revision
+                    hit("current", bounds, "Revision $captured") { pressed = captured }
+                }
+            }
+        }
+        val surface = page.surface
+        try {
+            surface.enableSemantics()
+            OffscreenBuffer(336, 240).use { buffer ->
+                lateinit var next: Rect
+                fun update() {
+                    revision++
+                    val point = page.hit("left").at.center
+                    next = page.change { surface.press(point); surface.release(point) }
+                }
+                buffer.paint { page.draw(it, null, ::update) }
+                repeat(3) { index ->
+                    buffer.paint(next) { canvas ->
+                        page.draw(canvas, next) {
+                            val frame = assertNotNull(surface.lastPaint)
+                            assertTrue(frame.partial)
+                            assertEquals(3, frame.layoutReusedVisuals)
+                            assertEquals(3, frame.reusedVisuals)
+                            assertEquals(3, page.right.texts)
+                            assertEquals(1 + (index + 1) * 2, calls)
+                            val nodes = surface.semantics.nodes
+                            assertTrue(nodes.any { it.info.id == "right/toggle" && it.info.selected })
+                            assertTrue(nodes.any { it.info.id == "right/summary" && it.info.name == "Notes summary" })
+                            val current = nodes.single { it.info.id == "current" }
+                            assertEquals("Revision $revision", current.info.name)
+                            if (index < 2) update() else assertTrue(surface.perform(current.serial, Act.PRESS))
+                        }
+                    }
+                }
+                assertEquals(3, pressed)
+                val pixels = buffer.snapshot().use { it.copyRgba() }
+                val full = offscreen(336, 240) { page.draw(it, null) }.use { it.copyRgba() }
+                samePixels(full, pixels, "repeated updates")
+            }
+        } finally { page.window.closed() }
+    }
+
+    @Test fun observerStillReceivesEveryLabelAndTranslucentInkRevokesReuse() {
+        val page = Page(1.0, false)
+        val names = mutableListOf<String>()
+        var alpha = 255
+        page.recipe = {
+            region("left", Unit, Size(height = 64.0)) {
+                button("add", "Copies " + page.copies.value) {}
+                custom("veil", Size(height = 5.0)) { fill(it, Rgba(20, 44, 86, alpha)) }
+            }
+            spacer()
+            region("right", Unit, Size(height = 64.0)) { button("add", "Notes") {} }
+        }
+        try {
+            offscreen(336, 240) { canvas ->
+                lateinit var next: Rect
+                page.draw(canvas, null) {
+                    page.observer = object : LayoutObserver {
+                        override fun placed(item: Placement) {}
+                        override fun label(item: LabelMetrics) { names += item.id }
+                    }
+                    next = page.change { page.copies.value++ }
+                }
+                page.draw(canvas, next) {
+                    val frame = assertNotNull(page.surface.lastPaint)
+                    assertEquals(0, frame.reusedVisuals + frame.layoutReusedVisuals)
+                    assertEquals(listOf("left/add", "right/add", "left/add", "right/add"), names)
+                    page.observer = null
+                    alpha = 110
+                    page.requests.clear()
+                    page.copies.value++
+                    page.surface.flushRedraw()
+                    assertNull(page.requests.single())
+                }
+                page.draw(canvas, null)
+                assertEquals(0, assertNotNull(page.surface.lastPaint).reusedVisuals)
+            }.close()
+        } finally { page.window.closed() }
+    }
 
     @Test fun directReadsCompareBothOrdinaryAndObservableInkWithoutExplicitInputs() {
         val page = Page(1.25, false)
@@ -235,6 +410,8 @@ class RegionDamageTest {
                 assertEquals(1, right.texts)
                 assertTrue(local.partial && local.pixels < first.pixels / 3)
                 assertTrue(local.submitted < first.submitted && local.skipped > 0)
+                assertEquals(1, local.layoutReusedVisuals, "only the stable button skips input-pass painting")
+                assertEquals(1, local.reusedVisuals, "paint records and the live right action advance together")
                 assertEquals(serial, page.node("right").serial)
                 val actual = buffer.snapshot().use { it.copyRgba() }
                 val expected = offscreen(width, height, scale) { canvas ->
