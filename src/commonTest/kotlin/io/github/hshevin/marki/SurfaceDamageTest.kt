@@ -21,7 +21,7 @@ class SurfaceDamageTest {
     private var body: Scene.() -> Unit = {}
     private val peer = object : WindowPeer {
         override fun redraw() { requests += null }
-        override fun redraw(area: Rect) { requests += area }
+        override fun redrawArea(area: Rect) { requests += area }
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
             this@SurfaceDamageTest.token = token
             starts++
@@ -103,7 +103,7 @@ class SurfaceDamageTest {
         assertFalse(paint(left, canvas, dark = true).complete)
         assertNull(issued())
         paint(null, canvas, dark = true)
-        surface.invalidate(left)
+        surface.invalidateArea(left)
         val update = assertNotNull(issued())
         fonts = Any()
         assertFalse(paint(update, canvas, dark = true).complete)
@@ -129,10 +129,10 @@ class SurfaceDamageTest {
             for (queued in listOf(false, true)) {
                 color = red
                 buffer.paint { paint(null, it) }
-                surface.invalidate(left)
+                surface.invalidateArea(left)
                 assertNotNull(issued())
                 color = blue
-                if (queued) surface.invalidate(middle)
+                if (queued) surface.invalidateArea(middle)
                 buffer.paint { output ->
                     output.clipped(clip) {
                         surface.exposing(bounds, rectangular = queued) { window.paint(output, bounds, 1.0, false) }
@@ -263,7 +263,7 @@ class SurfaceDamageTest {
                 paint(null, it, 1.25)
                 it.fill(marker, sentinel)
             }
-            window.invalidate(left)
+            window.invalidateArea(left)
             tile = blue
             val local = assertNotNull(issued())
             // No OffscreenBuffer dirty argument here. The outer canvas can write anywhere.
@@ -290,15 +290,15 @@ class SurfaceDamageTest {
         paint()
         body = { repeat(4097) { fill(left, red) } }
         paint()
-        window.invalidate(left)
+        window.invalidateArea(left)
         assertNull(issued(), "bounded recording must not trust a truncated suffix")
         val embedded = Surface(peer, object : SurfaceContent {})
         try {
-            embedded.frame(1.0, null) { hits, hover, down ->
+            embedded.frameRetained(1.0, null) { hits, hover, down ->
                 val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, down)
                 embedded.describe(scene, bounds) { scene.fill(left, blue) }
             }
-            embedded.invalidate(left)
+            embedded.invalidateArea(left)
             embedded.flushRedraw()
             assertNull(requests.single(), "an uncovered backing is not an opaque base")
         } finally { embedded.close() }
@@ -353,8 +353,8 @@ class SurfaceDamageTest {
         assertEquals(1, stats.skipped)
         assertEquals(0, stats.layoutPasses)
         assertEquals(0, layouts)
-        window.invalidate(left)
-        window.invalidate(right)
+        window.invalidateArea(left)
+        window.invalidateArea(right)
         val both = assertNotNull(issued())
         both.includes(left)
         both.includes(right)
@@ -414,20 +414,20 @@ class SurfaceDamageTest {
         surface.invalidateObserved()
         assertNull(issued())
         paint()
-        window.invalidate(Rect(Double.NaN, 0.0, 1.0, 1.0))
+        window.invalidateArea(Rect(Double.NaN, 0.0, 1.0, 1.0))
         assertNull(issued())
         paint()
-        window.invalidate(left)
+        window.invalidateArea(left)
         assertNotNull(issued())
         val lost = paint(null)
         assertFalse(lost.partial)
         assertEquals(3, lost.submitted)
         assertEquals(0, lost.skipped)
-        window.invalidate(left)
+        window.invalidateArea(left)
         assertFalse(paint(assertNotNull(issued()), scale = 1.5).partial)
         assertNull(issued(), "A previously queued native clip cannot cover a new pixel scale")
         paint(scale = 1.5)
-        window.invalidate(left)
+        window.invalidateArea(left)
         assertFalse(paint(assertNotNull(issued()), scale = 1.5, dark = true).partial)
         assertNull(issued())
         body = { fill(left, red.withAlpha(100)); fill(left.translate(4.0, 0.0), blue) }
@@ -437,7 +437,7 @@ class SurfaceDamageTest {
         paint()
         body = { modal(); fill(left, blue) }
         paint()
-        window.invalidate(left)
+        window.invalidateArea(left)
         assertNull(issued())
     }
 
@@ -549,24 +549,24 @@ class SurfaceDamageTest {
         }
         try {
             embedded.frame(1.0, ::draw)
-            embedded.invalidate(left)
+            embedded.invalidateArea(left)
             embedded.flushRedraw()
             assertNull(requests.single())
             requests.clear()
-            embedded.frame(1.0, null, ::draw)
+            embedded.frameRetained(1.0, null, ::draw)
             fill = blue
-            embedded.invalidate(left)
+            embedded.invalidateArea(left)
             embedded.flushRedraw()
             val update = assertNotNull(requests.single())
             requests.clear()
-            embedded.frame(1.0, update, ::draw)
+            embedded.frameRetained(1.0, update, ::draw)
             assertEquals(update, embedded.lastPaint?.area)
             assertEquals(1, embedded.lastPaint?.skipped)
             assertEquals("persistent", embedded.targets.hitAt(right.center)?.id)
-            embedded.invalidate(right)
+            embedded.invalidateArea(right)
             embedded.flushRedraw()
             assertNotNull(requests.removeLast())
-            embedded.frame(1.0, update, ::draw) // another expose got there first
+            embedded.frameRetained(1.0, update, ::draw) // another expose got there first
             embedded.flushRedraw()
             assertNull(requests.single(), "Uncovered dirt must get a complete replacement")
         } finally { embedded.close() }
@@ -664,7 +664,7 @@ class SurfaceDamageTest {
         val embedded = Surface(peer, object : SurfaceContent {
             override fun release(at: Pt) { fail("unpaired document release") }
         })
-        fun draw(value: String) = embedded.frame(1.0, null) { hits, hover, down ->
+        fun draw(value: String) = embedded.frameRetained(1.0, null) { hits, hover, down ->
             val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, down)
             embedded.describe(scene, bounds) {
                 scene.fill(bounds, white)

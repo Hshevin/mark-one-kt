@@ -148,7 +148,7 @@ class Window internal constructor(
     /** Request a frame and stop using the previous content's controls for new input. */
     fun invalidate() { if (open) surface.invalidate() }
     /** Include the old and new logical bounds of changed content. The host may enlarge this area. */
-    fun invalidate(area: Rect) { if (open) surface.invalidate(area) }
+    fun invalidateArea(area: Rect) { if (open) surface.invalidateArea(area) }
     fun copy(text: String) = open && surface.copy(text)
     fun paste(): String? = if (open) peer.paste() else null
     private var picking = false

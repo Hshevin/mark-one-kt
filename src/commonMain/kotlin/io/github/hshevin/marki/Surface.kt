@@ -10,7 +10,7 @@ interface SurfacePeer {
     fun detachSemantics() {}
     fun redraw()
     /** Request a logical update. Hosts without retained pixels keep their existing full redraw. */
-    fun redraw(area: Rect) = redraw()
+    fun redrawArea(area: Rect) = redraw()
     fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean
     fun place(box: Rect, style: FieldStyle)
     fun showEditor(visible: Boolean) {}
@@ -230,7 +230,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** Invalidate a local logical area. Include both the old and new locations of moved content.
      * Requests in one event turn are merged. Unknown, empty and unsupported regions redraw in full. */
-    fun invalidate(area: Rect) {
+    fun invalidateArea(area: Rect) {
         if (!open) return
         staleLayout = true
         dirty = true
@@ -266,7 +266,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val area = paintState.requested(::refresh)
         if (!open || !observedRedraw) return
         observedRedraw = false
-        if (area == null) peer.redraw() else peer.redraw(area)
+        if (area == null) peer.redraw() else peer.redrawArea(area)
     }
 
     internal fun whenClosed(release: () -> Unit): Cancellation {
@@ -324,7 +324,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Retained host variant. [repaint] is the actual, possibly enlarged native update rectangle
      * in logical surface coordinates. Pass null on first paint, buffer loss or an unretained target.
      * Keep all interaction and drawing declarations inside [describe], including an opaque base. */
-    fun frame(density: Double, repaint: Rect?, draw: (MutableList<Hit>, String?, String?) -> Unit) =
+    fun frameRetained(density: Double, repaint: Rect?, draw: (MutableList<Hit>, String?, String?) -> Unit) =
         exposing(repaint) { frame(density, draw) }
 
     internal fun exposing(area: Rect?, draw: () -> Unit) = paintState.exposing(area, true, draw)

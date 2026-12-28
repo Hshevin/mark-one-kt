@@ -87,7 +87,7 @@ class MacDamageTest {
             show(window)
             view.present()
             changed = true
-            host.invalidate(tile)
+            host.invalidateArea(tile)
             host.flushRedraw()
             view.present()
             val local = assertNotNull(host.lastPaint)

@@ -68,7 +68,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
             access = null
         }
         override fun redraw() { needsDisplay = true }
-        override fun redraw(area: Rect) {
+        override fun redrawArea(area: Rect) {
             // An application-provided IOSurface can be a different allocation on every update.
             if (direct) redraw() else setNeedsDisplayInRect(area.native())
         }

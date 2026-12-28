@@ -28,7 +28,7 @@ class RegionDamageTest {
         private val peer = object : WindowPeer {
             override val layoutCanvas get() = checkNotNull(layout)
             override fun redraw() { requests += null }
-            override fun redraw(area: Rect) { requests += area }
+            override fun redrawArea(area: Rect) { requests += area }
             override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = false
             override fun place(box: Rect, style: FieldStyle) {}
             override fun endEdit(): String? = null

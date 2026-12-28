@@ -24,9 +24,9 @@ class WinDamageTest {
                 scene.fill(tile.translate(200.0, 100.0), palette.hover)
             }
         }
-        fun retained(area: Rect?) = view.paint(canvas, client, 2.0, null, area, ::draw)
+        fun retained(area: Rect?) = view.paintRetained(canvas, client, 2.0, null, area, ::draw)
         fun request(): Rect? {
-            surface.invalidate(tile)
+            surface.invalidateArea(tile)
             surface.flushRedraw()
             return requested.single().also { requested.clear() }
         }
@@ -37,7 +37,7 @@ class WinDamageTest {
             retained(null)
             val update = assertNotNull(request())
             assertEquals(tile.outset(0.5).translate(client.x, client.y), update)
-            view.paint(canvas, client, 2.0, null, Rect(0.0, 0.0, 18.0, 32.0)) {
+            view.paintRetained(canvas, client, 2.0, null, Rect(0.0, 0.0, 18.0, 32.0)) {
                 fail("a sibling's update consumed the pending region")
             }
             retained(update)

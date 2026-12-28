@@ -33,7 +33,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
 
     private val peer = object : SurfacePeer {
         override fun redraw() = this@WinView.redraw()
-        override fun redraw(area: Rect) {
+        override fun redrawArea(area: Rect) {
             val schedule = requestArea
             if (schedule == null || cover != null || region == null) redraw()
             else schedule(area.translate(origin.x, origin.y))
@@ -137,7 +137,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     /** Retained-target variant. [repaint] is the real update in logical client coordinates.
      * Pass null after allocation or device loss. A move, resize, overlay or DPI change requires
      * a full region draw. The host must invalidate both client locations on a move. */
-    fun paint(canvas: Canvas, area: Rect, scale: Double, overlay: Rect?, repaint: Rect?, draw: () -> Unit) {
+    fun paintRetained(canvas: Canvas, area: Rect, scale: Double, overlay: Rect?, repaint: Rect?, draw: () -> Unit) {
         val same = area == region && density == scale && overlay == null && cover == null
         if (same && repaint != null && repaint.intersection(area) == null) return
         val local = repaint?.translate(-area.x, -area.y)

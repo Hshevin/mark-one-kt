@@ -1,11 +1,11 @@
 # 局部重画与嵌入宿主
 
-在事件中用 `window.invalidate(area)` 或 `surface.invalidate(area)` 请求重画。矩形使用视图左上角为原点的逻辑坐标。移动时把旧位置和新位置都包含进来。删除时仍要传入原来的位置。没有可靠边界时调用原有的无参 `invalidate()`。
+在事件中用 `window.invalidateArea(area)` 或 `surface.invalidateArea(area)` 请求重画。矩形使用视图左上角为原点的逻辑坐标。移动时把旧位置和新位置都包含进来。删除时仍要传入原来的位置。没有可靠边界时调用原有的无参 `invalidate()`。
 
 ```kotlin
 val before = badge
 badge = badge.translate(12.0, 0.0)
-window.invalidate(before.union(badge))
+window.invalidateArea(before.union(badge))
 ```
 
 视图会立刻标记输入布局过期，在主循环的后续一轮将多个请求合并成一个外接矩形，裁到视图内，再为抗锯齿外扩一个物理像素并向外取整。合并间隔中出现全量请求，按全量处理。悬停反馈与明确指定范围的刷新无需另做预布局。
@@ -35,9 +35,9 @@ window.invalidate(before.union(badge))
 | 宿主 | 区域更新 |
 | --- | --- |
 | AppKit | 普通 `MacView` 自动使用 `setNeedsDisplayInRect` 和系统传回的 `dirtyRect`。使用 `MacBacking` 时由应用逐帧提供 IOSurface，每次都画整帧。 |
-| GTK 3 | 独立窗口使用 `gtk_widget_queue_draw_area`。嵌入的 `GtkView` 可设置 `view.requestArea = { area -> view.queueDraw(area) }` 或交给原调度器。全量仍由原来的 `requestFrame` 处理。绘制时读取 Cairo 的实际裁剪外接矩形。 |
-| Win32 | 独立窗口将区域转换为客户区物理像素，只有渲染目标确认保留上一帧时才使用 `PAINTSTRUCT.rcPaint`。嵌入的 `WinView.requestArea` 给出含视图原点的客户区逻辑坐标。宿主保留目标时调用 `view.paint(canvas, area, scale, overlay, repaint) { … }`，其中 `repaint` 是实际客户区更新的逻辑矩形。移动时宿主同时更新两个客户区位置。重新分配、丢失设备或无法确认时传 `null`。 |
-| 自管绘制 | 覆盖 `SurfacePeer.redraw(area: Rect)`，在实际回调内使用 `surface.frame(density, repaint) { hits, hover, pressed -> … }`，并把所有声明放在 `surface.describe(scene, bounds) { … }` 中。只有能保留区域外内容时才传入真实更新矩形。首帧、缓冲重建和全量绘制传 `null`。 |
+| GTK 3 | 独立窗口使用 `gtk_widget_queue_draw_area`。嵌入的 `GtkView` 可设置 `view.requestArea = { area -> view.queueDrawArea(area) }` 或交给原调度器。全量仍由原来的 `requestFrame` 处理。绘制时读取 Cairo 的实际裁剪外接矩形。 |
+| Win32 | 独立窗口将区域转换为客户区物理像素，只有渲染目标确认保留上一帧时才使用 `PAINTSTRUCT.rcPaint`。嵌入的 `WinView.requestArea` 给出含视图原点的客户区逻辑坐标。宿主保留目标时调用 `view.paintRetained(canvas, area, scale, overlay, repaint) { … }`，其中 `repaint` 是实际客户区更新的逻辑矩形。移动时宿主同时更新两个客户区位置。重新分配、丢失设备或无法确认时传 `null`。 |
+| 自管绘制 | 覆盖 `SurfacePeer.redrawArea(area: Rect)`，在实际回调内使用 `surface.frameRetained(density, repaint) { hits, hover, pressed -> … }`，并把所有声明放在 `surface.describe(scene, bounds) { … }` 中。只有能保留区域外内容时才传入真实更新矩形。首帧、缓冲重建和全量绘制传 `null`。 |
 
 ## 如何核对
 

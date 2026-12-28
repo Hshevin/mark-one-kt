@@ -50,7 +50,7 @@ class GtkView(
     private val peer = object : SystemSurface() {
         override val handle get() = checkNotNull(this@GtkView.handle)
         override fun redraw() = requestFrame()
-        override fun redraw(area: Rect) = requestArea?.invoke(area) ?: requestFrame()
+        override fun redrawArea(area: Rect) = requestArea?.invoke(area) ?: requestFrame()
         override fun showEditor(visible: Boolean) = marki_gtk_show_editor(handle, if (visible) 1 else 0)
     }
     val surface = Surface(peer, content).also(peer::connect)
@@ -75,7 +75,7 @@ class GtkView(
     }
 
     fun queueDraw() { handle?.let { marki_invalidate(it) } }
-    fun queueDraw(area: Rect) { handle?.let { marki_invalidate_area(it, area.x, area.y, area.w, area.h) } }
+    fun queueDrawArea(area: Rect) { handle?.let { marki_invalidate_area(it, area.x, area.y, area.w, area.h) } }
 
     /** Restore the responder after selecting this page without restarting its editor. */
     fun resume() {
