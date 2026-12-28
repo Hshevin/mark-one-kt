@@ -1,0 +1,66 @@
+# 普通滚动页面的绘制范围
+
+普通的 `column`、`row`、`panel` 和表单可继续使用不等高内容和自动换行。页面先按完整内容计算滚动距离。绘制阶段按布局结果筛选可见子树，保留边缘上只露出一部分的控件。嵌入其他 `Scene.inside` 时也会考虑外层在两个方向上的裁剪。
+
+- 页面仍按原顺序声明和注册 ID。滚动几百行的表单无需改成等高列表。需要避免声明大量数据行时，使用[虚拟列表](components/List.md)或[表格与树](data.md)。
+- 自绘回调只在当前裁剪范围内有可见区域时执行。绘制次数不能表示业务事件，修改数据放在事件回调中。
+- 输入和读屏使用现有的实际可见范围。键盘操作依然可以让藏在页面下方的虚拟控件滚动到所选条目。完全滚出视口的普通字段按原有规则结束本次编辑，回到视口时继续使用应用持有的 `TextField`。
+- 显式传入 `LayoutObserver` 时保留完整的排版诊断和文字测量。需要保留退出图像、缩放或旋转的合成层也保留源图绘制。用普通帧测量跳绘，诊断帧可用于对照像素。
+
+## 绘制遍历
+
+[布局](../../src/commonMain/kotlin/io/github/hshevin/marki/design/Layout.kt)在子项定位完成后更新[绘制范围](../../src/commonMain/kotlin/io/github/hshevin/marki/design/PaintViewport.kt)。范围覆盖子树，包括超出容器高度的多行正文和被挤窄的控件。超过 8 项的组再逐级合并相邻区间。移动、重排或改变子项数量时随布局重建范围。索引只保存几何信息。
+
+裁剪边穿过物理像素内部时，相邻控件可能在这个像素上同时留下颜色。绘制范围向外取整到物理像素，命中和语义继续使用原裁剪范围。多行正文按行高直接定位需要取出的行，保留字形越过行框的余量。换行、总高度、滚动定位和整段文字的读屏名称不变。
+
+[Frame](../../src/commonMain/kotlin/io/github/hshevin/marki/design/Frame.kt) 按声明顺序进入与视口相交的区间，跳过其余区间。变换、表单注册、原生子视图和虚拟控件的绑定仍需执行，包含它们的分支会继续下探。普通页面首次布局和构建范围仍需线性工作。大量相互重叠的控件、需要维护绑定的分支或完整诊断可能使绘制遍历也访问全部子项。
+
+## 复测
+
+在仓库根目录使用 JDK 21。下列命令编译并运行 macOS ARM64 测试，无需操作桌面。Linux 和 Windows 链接任务分别为 `linkDebugTestLinuxX64` 和 `linkDebugTestMingwX64`，对应运行各自的 `debugTest/test.kexe` 和 `debugTest/test.exe`。
+
+```sh
+./gradlew --project-cache-dir "$PWD/tmp/viewport-gradle" --no-build-cache --max-workers=2 :linkDebugTestMacosArm64
+build/bin/macosArm64/debugTest/test.kexe --ktest_filter='*design.*Viewport*'
+```
+
+[行绘制探针](../../src/commonTest/kotlin/io/github/hshevin/marki/design/ViewportProbeTest.kt)也能在修改前的代码上运行。下面将基线导出到临时目录，仅补入同一份探针。
+
+```sh
+mkdir -p tmp
+base=$(mktemp -d "$PWD/tmp/viewport-base.XXXXXX")
+git archive a8fea75240312c905a5bcfe8ebabf3a8742eb34c | tar -x -C "$base"
+probe=src/commonTest/kotlin/io/github/hshevin/marki/design/ViewportProbeTest.kt
+cp "$probe" "$base/$probe"
+(
+    cd "$base"
+    ./gradlew --project-cache-dir "$base/tmp/gradle" --no-build-cache --max-workers=2 :linkDebugTestMacosArm64
+    build/bin/macosArm64/debugTest/test.kexe --ktest_filter='*ViewportProbeTest*'
+)
+```
+
+在 macOS ARM64 上，以 320 × 150 逻辑视口、1.25 倍缩放绘制 2,048 行。行高依次循环 32、40、48，每行包含一个按钮和一块自绘色样。下表三列依次为页首、页中和页尾，计数发生在画布栅格化之前。
+
+| 每帧计数 | 页首 | 页中 | 页尾 |
+| --- | ---: | ---: | ---: |
+| 基线与当前的行声明 | 2,048 | 2,048 | 2,048 |
+| 基线的行绘制与文字绘制，各 | 2,048 | 2,048 | 2,048 |
+| 当前的行绘制与文字绘制，各 | 4 | 5 | 4 |
+| 基线的填充与圆形绘制之和 | 24,586 | 24,587 | 24,586 |
+| 当前的填充与圆形绘制之和 | 58 | 71 | 58 |
+| 基线与当前的自绘回调 | 4 | 5 | 4 |
+| 基线与当前的命中和读屏条目，各含滚动条 | 5 | 6 | 5 |
+
+[范围测试](../../src/commonTest/kotlin/io/github/hshevin/marki/design/PaintViewportTest.kt)独立记录已排版的 2,048 个变高按钮在绘制查询中的子项读取次数。全扫描三帧各读 2,048 项，索引各读 8 项，其中分别画出 4、5、4 项。该数值不含布局时建立索引的读取。测试还比较重排、删除、嵌套裁剪和动效溢出，并在本机离屏画布逐字节核对完整帧与跳绘帧。[交互测试](../../src/commonTest/kotlin/io/github/hshevin/marki/design/ViewportInteractionTest.kt)覆盖键盘、编辑器、滚动中取消按压、菜单、对话框和屏外虚拟控件。
+
+同一范围测试用含 4,096 行的单个正文控件和 3 行高的视口检查跳转。页首、页中、页尾各读取并绘制 3 行，完整诊断帧各读取并记录 4,096 行。计数只包括绘制阶段。
+
+### 分数像素回归
+
+[输入框测试](../../src/nativeTest/kotlin/io/github/hshevin/marki/design/FractionalViewportTest.kt)将 4 个字段放入一行高的裁剪区，组合 4 档缩放、5 个起点和 5 个滚动偏移，逐字节比较 100 组跳绘帧与完整帧，同时比较文字参数、语义和命中。默认每档缩放下为同一行文字生成一次原生字形图，两帧共用，以隔离系统字体绘制的偶发变化。
+
+要同时核对每帧独立生成的系统字形，使用下列命令。两种方式均要求 RGBA 完全一致。若独立绘字时出现差异，按失败信息中的缩放、起点、偏移和首个差异像素，分别核对字形与裁剪边缘。
+
+```sh
+MARKI_VIEWPORT_NATIVE_TEXT=1 build/bin/macosArm64/debugTest/test.kexe --ktest_filter='*FractionalViewportTest*'
+```
