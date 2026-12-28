@@ -98,10 +98,7 @@ internal class Dialogs(private val state: UiState) {
         val margin = minOf(theme.space.md, area.w / 8, area.h / 8)
         val width = minOf(plan.width, area.w - 2 * margin)
         val available = area.h - 2 * margin
-        root.measureTree(scene)
-        root.reflow(scene, width)
-        val bar = if (root.minHeight > available) minOf(10.0, width / 4) else 0.0
-        if (bar > 0) root.reflow(scene, width - bar)
+        val bar = root.measurePage(scene, width, available)
         val height = minOf(root.height, available)
         val box = Rect((area.w - width) * .5, (area.h - height) * .5, width, height)
         scroll.layout(root.height, height)

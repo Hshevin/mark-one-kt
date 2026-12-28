@@ -94,7 +94,8 @@ internal class RegionPass(
     }
 
     fun add(region: Region) {
-        if (!region.dynamic && environment != null) region.node.regionLayout = RegionLayout()
+        if (!region.dynamic && environment != null)
+            region.node.regionLayout = RegionLayout(region.children.mapNotNull { it.node.regionLayout })
         active[region.path] = region
     }
 
@@ -102,10 +103,6 @@ internal class RegionPass(
         registry.replay(region)
         for (child in region.children) replay(registry, child)
         active[region.path] = region
-    }
-
-    fun finishProbes(scene: Scene, hasScrollbar: Boolean) {
-        for (region in active.values) region.node.finishProbe(scene, hasScrollbar)
     }
 
     fun placed(scene: Scene, bounds: Rect, theme: Theme, host: Surface?, overlay: Boolean) {

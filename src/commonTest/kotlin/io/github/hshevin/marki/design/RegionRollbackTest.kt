@@ -98,4 +98,32 @@ class RegionRollbackTest {
         assertTrue(page.fieldKey(name, Key("enter")))
         assertTrue(events.isEmpty())
     }
+
+    @Test fun failedLayoutDoesNotConsumeAnEndKeyWaitingForANonemptyListViewport() {
+        var selected = -1
+        val visited = mutableListOf<Int>()
+        fun draw(label: String, height: Double, abort: Boolean = false) {
+            visited.clear()
+            paint {
+                list("items", "Items", 30, selected, Size(height = height)) { index ->
+                    visited += index
+                    ListRow("row$index", "Row $index") {
+                        selected = index
+                        events += "$label $index"
+                    }
+                }
+                tail(abort)
+            }
+        }
+        draw("old", 0.0)
+        assertTrue(page.key(Key("end")))
+        assertEquals(29, selected)
+        val height = 3 * theme.sizes.row
+        assertFailsWith<IllegalStateException> { draw("partial", height, abort = true) }
+        assertEquals(listOf(27, 28, 29), visited)
+        draw("retry", height)
+        assertEquals(listOf(27, 28, 29), visited)
+        assertTrue(page.key(Key("space")))
+        assertEquals(listOf("old 29", "retry 29"), events)
+    }
 }

@@ -600,4 +600,96 @@ class RegionTest {
         ui.clear()
         assertEquals(0, progress.subscriptions)
     }
+
+    @Test fun nestedProbeSwitchesAllReadSetsWhenTheOldContentWidthBecomesTheNewProbe() {
+        val wide = stateOf(160.0)
+        val middle = stateOf(160.0)
+        val narrow = stateOf(160.0)
+        var flows = 0
+        var abort = false
+        body = {
+            region("outer", Unit) {
+                column("column") {
+                    region("middle", Unit) {
+                        region("inner", Unit) {
+                            add(Node(ids["height"], "Probe", theme, Size.Natural, heightAt = { _, width ->
+                                flows++
+                                when (width) {
+                                    200.0 -> wide.value
+                                    190.0 -> middle.value
+                                    180.0 -> narrow.value
+                                    else -> error("Unexpected width $width")
+                                }
+                            }, draw = { _, _, _ -> if (abort) error("failed paint") }))
+                        }
+                    }
+                }
+            }
+        }
+        fun counts() = listOf(wide.observerCount, middle.observerCount, narrow.observerCount)
+        paint(200.0, 100.0)
+        assertEquals(listOf(1, 1, 0), counts())
+        paint(190.0, 100.0)
+        paint(190.0, 100.0)
+        assertEquals(3, flows)
+        assertEquals(listOf(0, 1, 1), counts())
+        assertEquals(60.0, ui.scroll.maximum)
+        wide.value = 75.0
+        assertFalse(surface.needsFrame)
+        middle.value = 80.0
+        assertTrue(surface.needsFrame)
+        abort = true
+        assertFailsWith<IllegalStateException> { paint(190.0, 100.0) }
+        assertEquals(listOf(0, 1, 1), counts())
+        assertEquals(60.0, ui.scroll.maximum)
+        abort = false
+        paint(190.0, 100.0)
+        assertEquals(listOf(0, 1, 0), counts())
+        assertEquals(0.0, ui.scroll.maximum)
+    }
+
+    @Test fun dialogProbesKeepTheirReadsIndependentlyOfThePageScrollbar() {
+        val wide = stateOf(300.0)
+        val narrow = stateOf(300.0)
+        var pageHeight = 10.0
+        var flows = 0
+        var abort = false
+        body = {
+            custom("page", Size(height = pageHeight)) {}
+            dialog("rename", true, "Rename", width = 380.0, onDismiss = {}) {
+                region("outer", Unit) {
+                    region("content", Unit) {
+                        add(Node(ids["size"], "Probe", theme, Size.Natural, heightAt = { _, w ->
+                            flows++
+                            when (w) {
+                                340.0 -> wide.value
+                                330.0 -> narrow.value
+                                else -> error("Unexpected dialog width $w")
+                            }
+                        }, draw = { _, _, _ -> if (abort) error("failed dialog") }))
+                    }
+                }
+            }
+        }
+        fun draw() = paint(470.0, 250.0)
+        draw()
+        assertEquals(1, wide.observerCount)
+        assertEquals(1, narrow.observerCount)
+        assertTrue(surface.targets.any { it.id == "rename.scroll" })
+        draw()
+        pageHeight = 380.0
+        draw()
+        assertEquals(2, flows)
+        wide.value = 50.0
+        assertTrue(surface.needsFrame)
+        abort = true
+        assertFailsWith<IllegalStateException> { draw() }
+        assertEquals(1, narrow.observerCount)
+        abort = false
+        draw()
+        assertEquals(1, wide.observerCount)
+        assertEquals(0, narrow.observerCount)
+        assertFalse(surface.targets.any { it.id == "rename.scroll" })
+        assertTrue(ui.scroll.maximum > 0)
+    }
 }

@@ -38,17 +38,6 @@ private class UiBindings(state: UiState) {
     }
 }
 
-/** Reuse the live scroll object for pointer capture, including a drag spanning multiple frames. */
-internal fun ScrollState.checkpoint(): () -> Unit {
-    val position = offset
-    val height = viewport
-    val content = maximum + height
-    return {
-        layout(content, height)
-        scrollTo(position)
-    }
-}
-
 /** Retain one per content region. [regionId] names the root and its optional scroll bar.
  * Set [animate] to false for snapshots, including nested themes, without changing theme values.
  * With no Surface, paint is a read-only preview for native fields. */
@@ -171,12 +160,8 @@ class UiState(
         val root = Node(regionId, "Root", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
         val barId = "$regionId.scroll"
         Ui(root, theme, registry).body()
-        root.measureTree(scene)
-        root.reflow(scene, bounds.w, probe = true)
-        val bar = if (root.minHeight > bounds.h) minOf(10.0, bounds.w / 4) else 0.0
+        val bar = root.measurePage(scene, bounds.w, bounds.h)
         val width = bounds.w - bar
-        if (bar > 0) root.reflow(scene, width)
-        registry.regions?.finishProbes(scene, bar > 0)
         val height = maxOf(bounds.h, root.minHeight)
         scroll.layout(height, bounds.h)
         root.arrange(Rect(0.0, -scroll.offset, width, height))
@@ -205,7 +190,7 @@ class UiState(
         id: String, at: Rect, count: Int, height: Double, selected: Int, row: (Int) -> ListRow,
         layer: SceneLayer? = null,
     ): ListView {
-        val view = lists[id]?.view?.also { rollback += it.scroll.checkpoint() } ?: ListView()
+        val view = lists[id]?.view?.also { rollback += it.checkpoint() } ?: ListView()
         pending.lists[id] = ListBinding(view, at, count, height, selected, row, layer)
         return view
     }
