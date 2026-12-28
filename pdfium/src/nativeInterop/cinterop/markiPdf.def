@@ -1,0 +1,4 @@
+package = io.github.hshevin.marki.pdf.bindings
+headers = marki_pdf.h
+headerFilter = marki_pdf.h
+linkerOpts.linux = -ldl
