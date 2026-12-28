@@ -124,7 +124,7 @@ int marki_draw_image(void *canvas, KitImage *image, double sx, double sy, double
     cairo_surface_t *crop = cairo_surface_create_for_rectangle(image->surface, left, top,
         ceil(sx + sw) - left, ceil(sy + sh) - top);
     cairo_save(cr);
-    cairo_new_path(cr);
+    cairo_path_t *pending = borrow_path(cr);
     cairo_rectangle(cr, x, y, w, h);
     cairo_clip(cr);
     cairo_translate(cr, x, y);
@@ -136,6 +136,7 @@ int marki_draw_image(void *canvas, KitImage *image, double sx, double sy, double
     cairo_paint_with_alpha(cr, opacity);
     cairo_restore(cr);
     cairo_surface_destroy(crop);
+    return_path(cr, pending);
     return cairo_status(cr) == CAIRO_STATUS_SUCCESS;
 }
 
@@ -146,7 +147,7 @@ void marki_concat(void *canvas, double a, double b, double c, double d, double t
 
 int marki_path(void *canvas, const double *commands, int count, int even_odd, int mode, int argb, double width) {
     cairo_t *cr = canvas;
-    cairo_new_path(cr);
+    cairo_path_t *pending = borrow_path(cr);
     for (int i = 0; i < count;) {
         int op = (int)commands[i++];
         const double *p = commands + i;
@@ -155,7 +156,10 @@ int marki_path(void *canvas, const double *commands, int count, int even_odd, in
             case MARKI_LINE_TO: cairo_line_to(cr, p[0], p[1]); i += 2; break;
             case MARKI_CUBIC_TO: cairo_curve_to(cr, p[0], p[1], p[2], p[3], p[4], p[5]); i += 6; break;
             case MARKI_CLOSE_PATH: cairo_close_path(cr); break;
-            default: return 0;
+            default:
+                cairo_new_path(cr);
+                return_path(cr, pending);
+                return 0;
         }
     }
     cairo_fill_rule_t old = cairo_get_fill_rule(cr);
@@ -174,5 +178,6 @@ int marki_path(void *canvas, const double *commands, int count, int even_odd, in
         cairo_restore(cr);
     }
     cairo_set_fill_rule(cr, old);
+    return_path(cr, pending);
     return cairo_status(cr) == CAIRO_STATUS_SUCCESS;
 }

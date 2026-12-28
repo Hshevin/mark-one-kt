@@ -91,20 +91,17 @@ internal fun CGContextRef.image(image: RasterImage, region: ImageRegion) = image
     // Quartz rounds the crop out to whole pixels. Keep the fractional part in the mapping.
     val sub = if (source == image.bounds) full else checkNotNull(CGImageCreateWithImageInRect(full, source.native()))
     try {
-        CGContextSaveGState(this)
-        try {
-            CGContextClipToRect(this, box.native())
-            CGContextSetAlpha(this, region.opacity)
-            CGContextSetInterpolationQuality(this, if (region.sampling == ImageSampling.NEAREST)
-                kCGInterpolationNone else kCGInterpolationLow)
-            CGContextTranslateCTM(this, box.x, box.y)
-            CGContextScaleCTM(this, box.w / source.w, box.h / source.h)
-            val w = CGImageGetWidth(sub).toDouble()
-            val h = CGImageGetHeight(sub).toDouble()
-            CGContextTranslateCTM(this, kotlin.math.floor(source.x) - source.x,
-                kotlin.math.floor(source.y) - source.y + h)
-            CGContextScaleCTM(this, 1.0, -1.0)
-            CGContextDrawImage(this, CGRectMake(0.0, 0.0, w, h), sub)
-        } finally { CGContextRestoreGState(this) }
+        CGContextClipToRect(this, box.native())
+        CGContextSetAlpha(this, region.opacity)
+        CGContextSetInterpolationQuality(this, if (region.sampling == ImageSampling.NEAREST)
+            kCGInterpolationNone else kCGInterpolationLow)
+        CGContextTranslateCTM(this, box.x, box.y)
+        CGContextScaleCTM(this, box.w / source.w, box.h / source.h)
+        val w = CGImageGetWidth(sub).toDouble()
+        val h = CGImageGetHeight(sub).toDouble()
+        CGContextTranslateCTM(this, kotlin.math.floor(source.x) - source.x,
+            kotlin.math.floor(source.y) - source.y + h)
+        CGContextScaleCTM(this, 1.0, -1.0)
+        CGContextDrawImage(this, CGRectMake(0.0, 0.0, w, h), sub)
     } finally { if (source != image.bounds) CGImageRelease(sub) }
 }

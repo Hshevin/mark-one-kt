@@ -157,3 +157,13 @@ fun updateHeader(photo: RasterImage): RasterImage =
 [Canvas](../src/commonMain/kotlin/io/github/hshevin/marki/Canvas.kt) 原有必需方法和 `Scene` 构造方式不变。MarkI 原生画布实现 [DrawingCanvas](../src/commonMain/kotlin/io/github/hshevin/marki/drawing/Drawing.kt)。旧宿主和仅用于输入布局的画布上，`scene.supportsDrawing` 为假，新增图像和路径操作不绘制，变换与路径裁剪跳过整块，避免意外绘制未裁剪的内容。要支持新能力，自定义后端可实现 `DrawingCanvas`，用 `VectorPath.replay` 读取命令，按 `ImageRegion` 的有效源、目标矩形及透明度绘制，保存并恢复裁剪和变换。
 
 [公共像素与状态测试](../src/commonTest/kotlin/io/github/hshevin/marki/drawing)、[原生行距与文件测试](../src/nativeTest/kotlin/io/github/hshevin/marki/drawing) 和[独立宿主测试](../checks/drawing/src/commonTest/kotlin/drawing/ConsumerTest.kt) 分别检查框架实现与公开接入。在对应平台运行 `./gradlew :macosArm64Test`、`./gradlew :linuxX64Test` 或 `.\gradlew.bat :mingwX64Test`。独立工程的命令见本页开头。Gallery 的离屏渲染也走同一条公开路径，可用 `./marki check --json` 回归。
+
+还可以在 Linux 下直接核对借用的 Cairo 上下文。这个框架内部测试需要 GCC、pkg-config 和 GTK 3 开发包。它先建立宿主路径，再插入 MarkI 裁剪和图像操作，最后让宿主完成路径并检查原始像素。
+
+```sh
+mkdir -p tmp
+gcc -O2 -Wall -Wextra -Werror -Iinclude -Isrc/nativeInterop/cinterop \
+    src/linuxX64Test/drawing/borrowed.c src/nativeInterop/cinterop/gtk.c \
+    $(pkg-config --cflags --libs gtk+-3.0) -lm -o tmp/check-borrowed
+G_DEBUG=fatal-criticals tmp/check-borrowed
+```
