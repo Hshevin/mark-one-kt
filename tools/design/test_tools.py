@@ -66,6 +66,18 @@ class ToolsTest(CommandTest):
             errors = list(catalog.stale(entries))
             self.assertEqual({"Button", "Switch", "Gone"}, {e["id"] for e in errors})
 
+    def test_optional_webview_uses_its_own_build_and_compiled_example(self):
+        entries = self.run_command("components", "--optional")
+        entry = self.run_command("docs", "webView")
+        self.assertIn(entry, entries)
+        self.assertEqual("marki-webview", entry["module"])
+        self.assertEqual({"runWebWindow", "withWebViewSupport"}, set(entry["entryPoints"]))
+        self.assertEqual("WebViewState", entry["parameters"][1]["type"])
+        self.assertIn("allowedHosts", entry["types"]["WebViewState"])
+        self.assertIn("incomingTypes", entry["types"]["TrustedScript"])
+        self.assertTrue(entry["exampleSource"].startswith("webview/checks/"))
+        self.assertNotIn("preview WebView", catalog.reference(entry))
+
     def test_style_check_distinguishes_source_from_strings_comments_and_custom_ink(self):
         with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp:
             source = Path(tmp) / "Screen.kt"

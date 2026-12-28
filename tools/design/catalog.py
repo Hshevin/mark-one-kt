@@ -157,6 +157,52 @@ def components():
     return {key: found[key] for key in stories if key in found}
 
 
+def optional_components():
+    """The separate webview build has its own compilable window, outside the core Gallery."""
+    base = ROOT / "webview"
+    if not base.is_dir():
+        return {}
+    package = base / "src/commonMain/kotlin/io/github/hshevin/marki/webview"
+    path = package / "WebView.kt"
+    src = path.read_text(encoding="utf-8")
+    mask = code_only(src)
+    start = mask.index("fun Ui.webView(")
+    brace = mask.index("(", start)
+    end = closing(mask, brace)
+    before = src[:start].rstrip()
+    if not before.endswith("*/"):
+        raise ValueError("WebView 缺少组件 KDoc")
+    sample = base / "checks/src/commonMain/kotlin/checks/Main.kt"
+    example = sample.read_text(encoding="utf-8")
+    code = code_only(example)
+    here = code.index("fun Ui.exampleWebView(")
+    last = closing(code, code.index("{", here), "{", "}")
+    if not re.search(r"\bwebView\s*\(", code[here:last]):
+        raise ValueError("WebView 的独立用例未调用 webView")
+    phase = mask.index("enum class WebPhase ")
+    types = {"WebPhase": src[phase:closing(mask, mask.index("{", phase), "{", "}") + 1]}
+    for filename in ("WebView.kt", "Messages.kt"):
+        text = (package / filename).read_text(encoding="utf-8")
+        masked = code_only(text)
+        for match in re.finditer(r"^(?:data )?class (\w+)\(", masked, re.M):
+            close = closing(masked, match.end() - 1)
+            types[match[1]] = text[match.start():close + 1]
+    functions = {}
+    for match in re.finditer(r"^fun (runWebWindow)\(|^expect fun <T> (withWebViewSupport)\(", mask, re.M):
+        end_call = closing(mask, match.end() - 1)
+        end_call = src.index("\n", end_call) if match[2] else end_call + 1
+        functions[match[1] or match[2]] = src[match.start():end_call]
+    return {"WebView": {
+        "id": "WebView", "function": "webView", "title": "网页视图（可选）",
+        "module": "marki-webview", "types": types, "entryPoints": functions,
+        "summary": before[before.rindex("/**") + 3:-2].strip(),
+        "signature": src[start:end + 1], "parameters": parameters(src[brace + 1:end]),
+        "source": location(path, src, start), "exampleSource": location(sample, example, here),
+        "example": example[here:last + 1],
+        "tip": "用 runWebWindow 在创建窗口前准备 Windows 线程。保留同一份 WebViewState，关闭窗口时调用 close()。脚本只接受来自应用的可信源码。",
+    }}
+
+
 def link(at, title):
     source, line = at.rsplit(":", 1)
     return f"[{title}](../../../{source}#L{line})"
@@ -174,10 +220,19 @@ def reference(entry):
         rows.append(f'| {quote}{p["name"]}{quote} | {quote}{p["type"]}{quote} | {default} |')
     if entry["id"] in {"Table", "Tree"}:
         rows += ["", "[数据模型、原生编辑与大数据示例](../data.md)"]
-    rows += ["", "## 可编译用例", "", f"{fence}kotlin",
-             "import io.github.hshevin.marki.*", "import io.github.hshevin.marki.design.*", "",
+    optional = entry.get("module") == "marki-webview"
+    if optional:
+        rows += ["", "## 独立模块", "", "[接入、运行库和安全边界](../../../webview/README.md)", "",
+                 f"{fence}kotlin", "\n\n".join([*entry["entryPoints"].values(), *entry["types"].values()]), fence]
+    imports = ["import io.github.hshevin.marki.*", "import io.github.hshevin.marki.design.*"]
+    if optional:
+        imports.append("import io.github.hshevin.marki.webview.*")
+    commands = (["./gradlew -p webview/checks linkDebugExecutableMacosArm64",
+                 "webview/checks/build/bin/macosArm64/debugExecutable/WebConsumer.kexe --smoke"]
+                if optional else [f'./marki preview {entry["id"]}', f'./marki inspect {entry["id"]} --tree'])
+    rows += ["", "## 可编译用例", "", f"{fence}kotlin", *imports, "",
              entry["example"], fence, "", entry["tip"], "",
-             f'{fence}sh', f'./marki preview {entry["id"]}', f'./marki inspect {entry["id"]} --tree', fence, "",
+             f'{fence}sh', *commands, fence, "",
              " · ".join([link(entry["source"], "实现"), link(entry["exampleSource"], "消费端用例"),
                          "[组件索引](README.md)", "[接入指南](../README.md)"])]
     return "\n".join(rows) + "\n"
@@ -190,6 +245,9 @@ def pages(catalog):
     result = {}
     for key, entry in catalog.items():
         index.append(f'| [{key} · {entry["title"]}]({key}.md) | {entry["summary"]} |')
+        result[DOCS / (key + ".md")] = reference(entry)
+    for key, entry in optional_components().items():
+        index += ["", f'[{key} · {entry["title"]}]({key}.md) 使用独立构建和消费程序。']
         result[DOCS / (key + ".md")] = reference(entry)
     result[DOCS / "README.md"] = "\n".join(index) + "\n"
     return result

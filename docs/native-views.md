@@ -2,6 +2,8 @@
 
 运行 `./marki preview NativeView`，试用真实的系统输入框。用 `./marki docs NativeView` 查询设计层签名。只需要常规文本编辑时，直接用 [textField](design/components/TextField.md) 可以沿用框架维护的选择、撤销与输入法。要嵌入应用已持有的原生组件，使用 [NativeViewHost](../src/commonMain/kotlin/io/github/hshevin/marki/NativeView.kt)。
 
+网页可直接使用独立的 [marki-webview](../webview/README.md)。该模块在首次挂载时创建系统浏览器控件，未引入它的窗口继续使用原有依赖。
+
 ## 在窗口工厂创建宿主
 
 下面的函数接收平台创建函数。将返回的内容交给 `runWindow`。每个业务对象持有自己的宿主，窗口和应用模型之间传递它时保持同一对象。不要在每次绘制时新建宿主。
