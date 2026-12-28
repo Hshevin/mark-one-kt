@@ -130,6 +130,7 @@ void *marki_bitmap_begin(KitImage *image, double scale, int x, int y, int w, int
     Offscreen *frame = (Offscreen *)calloc(1, sizeof(Offscreen));
     if (!frame) return nullptr;
     WinCanvas &canvas = frame->canvas;
+    canvas.bitmap = true;
     if (!GetUserDefaultLocaleName(canvas.locale, LOCALE_NAME_MAX_LENGTH)) wcscpy(canvas.locale, L"en-US");
     if (!frame->codec.open() ||
         FAILED(frame->codec.factory->CreateBitmap(w, h, GUID_WICPixelFormat32bppPBGRA,

@@ -310,7 +310,23 @@ void marki_text(void *canvas, double x, double y, double w, double h, const char
         dots->Release();
     }
     Wide line(words);
+    // A WIC update has a smaller target and an integral device-pixel translation.
+    // DirectWrite can snap the baseline differently if the offset lives in the
+    // transform. Put pure translations in the layout rectangle on both paths.
+    D2D1_MATRIX_3X2_F transform;
+    bool translated = false;
+    if (k->bitmap) {
+        k->target->GetTransform(&transform);
+        translated = transform._11 == 1 && transform._22 == 1 && transform._12 == 0 &&
+            transform._21 == 0 && (transform._31 != 0 || transform._32 != 0);
+        if (translated) {
+            k->target->SetTransform(D2D1::Matrix3x2F::Identity());
+            x += transform._31;
+            y += transform._32;
+        }
+    }
     k->target->DrawText(line.text, (UINT32)wcslen(line.text), format, rect(x, y, w, h), ink(k, color), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    if (translated) k->target->SetTransform(transform);
     format->Release();
 }
 

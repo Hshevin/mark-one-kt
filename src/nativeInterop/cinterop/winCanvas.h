@@ -31,5 +31,5 @@ struct WinCanvas {
     Saved *top;
     Mask *masks;
     int failedSaves;
-    bool failed, inWindow, hardware;
+    bool failed, inWindow, hardware, bitmap;
 };
