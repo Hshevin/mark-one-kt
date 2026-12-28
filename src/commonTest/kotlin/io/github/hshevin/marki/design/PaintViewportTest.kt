@@ -178,6 +178,44 @@ class PaintViewportTest {
         assertEquals("moving", hits.hitAt(moving.at.center)?.id)
     }
 
+    @Test fun drawingOnlyTransformsCanExposeRowsOutsideTheInputClip() {
+        val outer = Rect(0.0, 0.0, 180.0, 60.0)
+        val page = outer.copy(h = 240.0)
+        val translated = Affine.translation(0.0, -120.0)
+        val rotated = Affine.translation(180.0, 180.0) * Affine.rotation(kotlin.math.PI)
+        for (transform in listOf(translated, rotated)) {
+            fun draw(observer: LayoutObserver?): ByteArray {
+                val targets = mutableListOf<Hit>()
+                val image = offscreen(180, 60) { sink ->
+                    val live = Scene(sink, theme.palette.colors(), 1.0, targets, null, null)
+                    val descriptions = live.describeControls {
+                        live.inside(outer) {
+                            live.transformed(transform) {
+                                UiState().paint(live, page, theme, observer) {
+                                    repeat(4) { i ->
+                                        val colors = if (i == 2) Scheme.dark else Scheme.light
+                                        themed(theme.copy(palette = colors)) {
+                                            panel("panel.$i", padding = Space.NONE, size = Size(height = 60.0)) {
+                                                button("action.$i", "", ButtonStyle.QUIET) {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    assertEquals(listOf("action.0"), targets.map { it.id })
+                    assertEquals(listOf("action.0"), descriptions.map { it.id })
+                }
+                return image.use {
+                    assertEquals(Scheme.dark.surface, it.pixel(90, 30))
+                    it.copyRgba()
+                }
+            }
+            assertTrue(draw(Trace()).contentEquals(draw(null)), "transform=$transform")
+        }
+    }
+
     @Test fun scrollingDuringExitCanRevealAPreviouslyOffscreenPartOfTheRetainedImage() {
         var now = 0L
         val ui = UiState(MotionClock { now })

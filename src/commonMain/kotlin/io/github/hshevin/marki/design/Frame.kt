@@ -18,10 +18,12 @@ internal class Frame(
     }
 
     // Read the clip after inside/groupLayer, including any enclosing embedded region or dialog.
-    // Diagnostics need every label. Transformed and retained layers need their full source image.
+    // Diagnostics and retained layers need the whole source. A drawing-only transform keeps
+    // the input clip in its original coordinates, so it cannot bound the transformed ink.
     private inline fun clipped(box: Rect, draw: () -> Unit) {
         val previous = clip
-        clip = if (observer != null || scene.layer != null || scene.capturesLayer) null else PaintClip(scene, box)
+        clip = if (observer != null || scene.layer != null || scene.capturesLayer || scene.suspendNative) null
+            else PaintClip(scene, box)
         try { draw() } finally { clip = previous }
     }
 
