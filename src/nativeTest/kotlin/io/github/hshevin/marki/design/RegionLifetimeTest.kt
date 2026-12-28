@@ -77,4 +77,39 @@ class RegionLifetimeTest {
         GC.collect()
         assertNull(live.get())
     }
+
+    private fun dynamicForm(item: Item, layoutOnly: Boolean): WeakReference<Item> {
+        val bounds = Rect(0.0, 0.0, 420.0, 270.0)
+        val theme = Theme(false)
+        val render = { hits: MutableList<Hit>, hover: String?, down: String? ->
+            val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.0, hits, hover, down)
+            scene.layoutOnly = layoutOnly
+            host.describe(scene, bounds) {
+                ui.paint(scene, bounds, theme) {
+                    val submit: () -> Unit = { item.clicks++ }
+                    region("edit", submit, Size(height = 240.0)) {
+                        form("profile", "Profile", onSubmit = submit) { field(item.editor) }
+                    }
+                }
+            }
+        }
+        if (layoutOnly) host.layout(render) else host.frame(1.0, render)
+        return WeakReference(item)
+    }
+
+    private fun replaceForm(next: Item): WeakReference<Item> {
+        val old = dynamicForm(Item(), false)
+        dynamicForm(next, true)
+        return old
+    }
+
+    @Test fun lastPaintedGeometryDoesNotRetainTheActionReplacedByAnInputPass() {
+        val next = Item()
+        val old = replaceForm(next)
+        GC.collect()
+        assertNull(old.get())
+        host.targets.single { it.id == "edit/profile/submit" }.run()
+        assertEquals(1, next.clicks)
+        host.close()
+    }
 }

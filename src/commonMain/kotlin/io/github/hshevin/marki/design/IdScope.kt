@@ -82,7 +82,7 @@ internal class IdRegistry(
     var recording: Region? = null
     var timeline = timeline
         get() {
-            recording?.dynamic = true
+            recording?.restrict(RegionPolicy.REDRAW_ALL)
             return field
         }
         private set
@@ -95,8 +95,10 @@ internal class IdRegistry(
         checkNotNull(sites).register(id, type, parent.id, parent.children.size + 1, scope, recording?.sites)
         val region = recording ?: return
         // Forms validate live editors during declaration. Dialogs and motion use pass-local plans.
-        if (type == "Form" || type == "Dialog" || type == "AnimatedLayout" || type == "AnimatedVisibility" ||
-            type == "MotionLayer") region.dynamic = true
+        when (type) {
+            "Form" -> region.restrict(RegionPolicy.REDECLARE)
+            "Dialog", "AnimatedLayout", "AnimatedVisibility", "MotionLayer" -> region.restrict(RegionPolicy.REDRAW_ALL)
+        }
     }
 
     fun field(field: TextField, id: String) {

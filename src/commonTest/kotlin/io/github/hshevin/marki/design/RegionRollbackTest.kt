@@ -35,10 +35,14 @@ class RegionRollbackTest {
             tail(abort)
         }
         draw("old")
+        val old = hits.single { it.id == "form/save/submit" }
         assertFailsWith<IllegalStateException> { draw("bad", true) }
+        hits.single { it.id == "form/save/submit" }.run()
+        assertTrue(events.isEmpty())
         assertTrue(page.key(Key("space")))
         assertTrue(page.fieldKey(name, Key("enter")))
         draw("new")
+        old.run()
         assertTrue(page.key(Key("space")))
         assertTrue(page.fieldKey(name, Key("enter")))
         assertEquals(listOf("row old", "submit old", "row new", "submit new"), events)
