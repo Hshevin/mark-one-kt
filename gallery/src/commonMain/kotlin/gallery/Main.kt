@@ -67,6 +67,7 @@ private fun preview(options: Options) {
                 painted = true
             }
             override fun key(event: Key) = state.key(event)
+            override fun fieldKey(field: TextField, event: Key) = state.fieldKey(field, event)
             override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = state.wheel(at, dx, dy, zoom)
             override fun blur() = state.blur()
             override fun closed() = state.clear()

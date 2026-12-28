@@ -116,6 +116,16 @@ class NativeCliTest(CommandTest):
             frame = native.render(self.binary, page, width=360, height=480, state=state)
             self.assertFalse(audit.check_frame(frame), page)
 
+    def test_active_dialog_retires_background_but_preserves_input_checks(self):
+        frame = native.render(self.binary, "Dialog", width=360, height=480)
+        self.assertFalse(audit.check_frame(frame))
+        nodes = frame["accessibility"]
+        self.assertTrue(any(n["role"] == "GROUP" and "DISMISS" in n["actions"] for n in nodes))
+        self.assertFalse(any(n["id"] == "open" for n in nodes))
+        entry = next(n for n in nodes if n["role"] == "FIELD")
+        nodes.remove(entry)
+        self.assertIn(("access.missing", entry["id"]), [(i["code"], i["id"]) for i in audit.check_frame(frame)])
+
     def test_the_end_of_each_large_example_is_real_and_counted(self):
         for page, count in (("Table", 100_000), ("Tree", 101_100)):
             with self.assertRaisesRegex(RuntimeError, "--row must be in"):

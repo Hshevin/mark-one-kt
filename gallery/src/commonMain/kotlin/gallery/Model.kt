@@ -16,6 +16,7 @@ internal class GalleryModel(private val options: Options) {
     var panelShown by stateOf(true)
     var widePanel by stateOf(false)
     val rotation = MotionValue(0.0)
+    val profiles = Profiles()
     val local by lazy { preview.preview() }
     var page = options.page
     val browsing = options.page == "Gallery"

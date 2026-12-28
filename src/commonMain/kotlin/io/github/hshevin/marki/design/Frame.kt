@@ -5,6 +5,7 @@ import io.github.hshevin.marki.*
 /** The only design object that borrows a Scene. Event handlers must capture UiState instead. */
 internal class Frame(
     val scene: Scene, val state: UiState, val area: Rect, val observer: LayoutObserver?,
+    private val overlay: Rect? = null,
 ) {
     val viewport = Rect(0.0, 0.0, area.w, area.h)
     private val focus = if (state.popup == null) state.host?.focusedNode else null
@@ -29,13 +30,17 @@ internal class Frame(
 
     private fun paintContent(node: Node, parent: String?, background: Rgba) {
         val box = node.bounds
+        if (scene.acceptsInput) node.form?.let { state.forms.bind(it, scene.scoped(null)) }
         if (observer != null) {
             val layer = when {
+                overlay != null -> Layer.OVERLAY
                 node.component == "Custom" -> Layer.CUSTOM
                 parent == null && state.scroll.maximum > 0 -> Layer.SCROLL
                 else -> Layer.CONTENT
             }
-            observer.placed(Placement(node.id, parent, node.component, absolute(box), area, node.minimum, node.minHeight, layer))
+            val visible = if (overlay == null) box else box.intersection(overlay)
+            if (visible != null)
+                observer.placed(Placement(node.id, parent, node.component, absolute(visible), area, node.minimum, node.minHeight, layer))
         }
         val theme = node.theme
         val fill = if (node.group?.panel == true) {

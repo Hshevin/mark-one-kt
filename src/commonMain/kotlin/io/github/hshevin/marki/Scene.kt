@@ -30,6 +30,8 @@ open class Scene(
     private var occluders = emptyList<Rect>()
     internal var modalDepth = 0
         private set
+    internal var modalKey: String? = null
+        private set
     internal var acceptsInput = true
         private set
     private var descriptions: MutableList<ControlInfo>? = null
@@ -82,8 +84,12 @@ open class Scene(
     }
 
     /** Discard the previous layer, including its Tab order and native fields. */
-    fun modal() {
+    fun modal() = beginModal(null)
+
+    /** A named dialog opts in to normal F6 navigation. Menus keep their own keyboard model. */
+    internal fun beginModal(key: String?) {
         modalDepth++
+        modalKey = key
         acceptsInput = true
         clearControls()
         onModal?.invoke()

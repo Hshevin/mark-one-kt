@@ -15,6 +15,8 @@ internal class SurfaceAccess(
     private var posted = false
     var modal = false
         private set
+    private var dialog: String? = null
+    val navigable get() = !modal || dialog != null
     val coveredByHost get() = covered || panel != null
     val blocksContent get() = modal || coveredByHost
     val snapshot get() = if (covered && panel == null) Semantics.EMPTY else controls.semantics
@@ -30,7 +32,8 @@ internal class SurfaceAccess(
         described = true
         scene.onModal = {
             modal = true
-            navigating = false
+            if (scene.modalKey == null || dialog != scene.modalKey) navigating = false
+            dialog = scene.modalKey
             surface.clearFields()
         }
         try {
@@ -45,6 +48,10 @@ internal class SurfaceAccess(
     }
 
     fun endFrame() {
+        if (!modal && dialog != null) {
+            navigating = false
+            dialog = null
+        }
         if (!described && panel == null) controls.showPanel(null)
         // A second invalidation may postpone dispatch for another frame. Retire a missing target
         // immediately so a stale request cannot block the replacement's first action.
@@ -179,7 +186,7 @@ internal class SurfaceAccess(
                 return false
             }
         }
-        if (!surface.refreshActions() || modal) {
+        if (!surface.refreshActions() || !navigable) {
             leave()
             return false
         }
@@ -187,7 +194,7 @@ internal class SurfaceAccess(
         if (order.isEmpty() || event.name == "escape") {
             leave()
             surface.invalidate()
-            return true
+            return !modal || event.name != "escape"
         }
         val current = order.indexOfFirst { it.serial == (controls.focusedSerial ?: snapshot.focus) }
         val index = when (event.name) {
