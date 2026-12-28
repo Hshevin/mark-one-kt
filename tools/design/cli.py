@@ -21,9 +21,10 @@ def parse(argv):
     def sub(name, help_text):
         return commands.add_parser(name, help=help_text, description=help_text)
 
-    sub("components", "列出公开的 Ui 组件与默认参数")
+    sub("components", "列出公开的 Ui 组件与默认参数").add_argument(
+        "--optional", action="store_true", help="同时列出独立模块中的组件")
     docs = sub("docs", "查看源码生成的组件参考")
-    docs.add_argument("name", help="例如 Button")
+    docs.add_argument("name", help="例如 Button、NativeView 或可选的 WebView")
     sub("generate", "更新 docs/design/components 下的组件索引和参考")
     for name, help_text in (("preview", "打开真实 Gallery 窗口。指定 --output 时仅绘制 PNG"),
                             ("screenshot", "将指定示例离屏绘制到 PNG"),
@@ -184,9 +185,13 @@ def check(args, entries):
 def dispatch(args):
     entries = catalog.components()
     if args.command == "components":
+        if args.optional:
+            entries.update(catalog.optional_components())
         lines = [f'{key:<16} {item["title"]}  {item["function"]}()' for key, item in entries.items()]
         emit(list(entries.values()), lines, args.json)
     elif args.command == "docs":
+        if args.name.lower() == "webview":
+            entries.update(catalog.optional_components())
         item = entries[resolve(args.name, entries)]
         emit(item, [catalog.reference(item).rstrip()], args.json)
     elif args.command == "generate":
