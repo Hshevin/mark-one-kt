@@ -1,6 +1,7 @@
 package io.github.hshevin.marki
 
-/** A drawing context borrowed for one frame. Coordinates are logical units from the top left. */
+/** A drawing context borrowed for one frame. Coordinates are logical units from the top left.
+ * Native canvases also implement [DrawingCanvas]. Existing hosts can continue to supply just [Canvas]. */
 interface Canvas {
     fun save()
     fun restore()

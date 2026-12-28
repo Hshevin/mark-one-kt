@@ -2,6 +2,7 @@ language = Objective-C
 package = io.github.hshevin.marki.mac
 headers = macView.h
 headerFilter = macView.h
+linkerOpts = -framework ImageIO
 ---
 #import <QuartzCore/QuartzCore.h>
 #import <IOSurface/IOSurfaceRef.h>
@@ -16,4 +17,48 @@ static void marki_present(void *layer, void *image) {
 static id marki_view_attribute(NSView *view, NSString *name) {
     SEL selector = @selector(accessibilityAttributeValue:);
     return ((id (*)(id, SEL, NSString *))[NSView instanceMethodForSelector:selector])(view, selector, name);
+}
+
+#import <ImageIO/ImageIO.h>
+
+// Preflight dimensions before ImageIO decompresses the first frame. The caller releases the CGImage.
+static CGImageRef marki_mac_decode(NSString *path, const void *bytes, int count, int side, int limit) {
+    CGImageSourceRef source = NULL;
+    if (path) {
+        source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+    } else {
+        CFDataRef data = CFDataCreate(NULL, bytes, count);
+        if (!data) return NULL;
+        source = CGImageSourceCreateWithData(data, NULL);
+        CFRelease(data);
+    }
+    if (!source) return NULL;
+    CGImageRef image = NULL;
+    if (CGImageSourceGetCount(source) && CGImageSourceGetStatusAtIndex(source, 0) == kCGImageStatusComplete) {
+        CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+        if (properties) {
+            NSDictionary *info = (__bridge NSDictionary *)properties;
+            NSInteger w = [info[(__bridge NSString *)kCGImagePropertyPixelWidth] integerValue];
+            NSInteger h = [info[(__bridge NSString *)kCGImagePropertyPixelHeight] integerValue];
+            if (w > 0 && h > 0 && w <= side && h <= side && w * h <= limit)
+                image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+            CFRelease(properties);
+        }
+    }
+    CFRelease(source);
+    return image;
+}
+
+static int marki_mac_png(CGImageRef image, NSString *path) {
+    CFMutableDataRef data = CFDataCreateMutable(NULL, 0);
+    if (!data) return 0;
+    CGImageDestinationRef dest = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, NULL);
+    int ok = 0;
+    if (dest) {
+        CGImageDestinationAddImage(dest, image, NULL);
+        ok = CGImageDestinationFinalize(dest) && [(__bridge NSData *)data writeToFile:path atomically:YES];
+        CFRelease(dest);
+    }
+    CFRelease(data);
+    return ok;
 }

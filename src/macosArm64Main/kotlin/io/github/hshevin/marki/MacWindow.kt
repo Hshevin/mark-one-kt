@@ -29,7 +29,44 @@ private object MacLayout : Canvas by LayoutCanvas {
 @ExperimentalForeignApi
 fun macCanvas(context: CGContextRef): Canvas = MacCanvas(context)
 
-private class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout {
+internal class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout, DrawingCanvas, VectorPath.Sink {
+    override fun concat(transform: Affine) = with(transform) {
+        CGContextConcatCTM(context, CGAffineTransformMake(a, b, c, d, tx, ty))
+    }
+
+    override fun drawImage(image: RasterImage, region: ImageRegion) = context.image(image, region)
+
+    override fun moveTo(point: Pt) = CGContextMoveToPoint(context, point.x, point.y)
+    override fun lineTo(point: Pt) = CGContextAddLineToPoint(context, point.x, point.y)
+    override fun cubicTo(first: Pt, second: Pt, end: Pt) =
+        CGContextAddCurveToPoint(context, first.x, first.y, second.x, second.y, end.x, end.y)
+    override fun close() = CGContextClosePath(context)
+
+    private fun begin(path: VectorPath) {
+        CGContextBeginPath(context)
+        path.replay(this)
+    }
+
+    override fun clipPath(path: VectorPath) {
+        begin(path)
+        if (path.fillRule == FillRule.EVEN_ODD) CGContextEOClip(context) else CGContextClip(context)
+    }
+
+    override fun fillPath(path: VectorPath, color: Rgba) {
+        begin(path)
+        CGContextSetFillColorWithColor(context, color.native().CGColor)
+        if (path.fillRule == FillRule.EVEN_ODD) CGContextEOFillPath(context) else CGContextFillPath(context)
+    }
+
+    override fun strokePath(path: VectorPath, color: Rgba, width: Double) {
+        begin(path)
+        CGContextSetLineJoin(context, CGLineJoin.kCGLineJoinRound)
+        CGContextSetLineCap(context, CGLineCap.kCGLineCapRound)
+        CGContextSetLineWidth(context, width)
+        CGContextSetStrokeColorWithColor(context, color.native().CGColor)
+        CGContextStrokePath(context)
+    }
+
     override fun save() = CGContextSaveGState(context)
     override fun restore() = CGContextRestoreGState(context)
     override fun translate(x: Double, y: Double) = CGContextTranslateCTM(context, x, y)
