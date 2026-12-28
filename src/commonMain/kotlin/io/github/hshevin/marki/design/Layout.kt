@@ -67,6 +67,13 @@ internal class RegionLayout {
     var current: Flow? = null
     var probe: Flow? = null
     var arranged: Rect? = null
+    var changed = false
+
+    fun discardFlow() {
+        changed = true
+        current = null
+        arranged = null
+    }
 }
 
 /** Row breaks are computed from measured minima before distributing width. Height is resolved
@@ -140,8 +147,7 @@ internal class Node(
                 minHeight = known.minHeight
                 return
             }
-            layout.current = null
-            layout.arranged = null
+            layout.discardFlow()
         }
         val g = group
         if (g == null) {
@@ -216,8 +222,14 @@ internal class Node(
 
     fun arrange(at: Rect) {
         if (regionLayout?.arranged == at) return
+        regionLayout?.changed = true
         regionLayout?.arranged = null
         bounds = at
+        arrangeChildren(at)
+        regionLayout?.arranged = at
+    }
+
+    private fun arrangeChildren(at: Rect) {
         val g = group ?: return
         if (children.isEmpty()) return
         if (vertical) {
@@ -237,7 +249,6 @@ internal class Node(
                 child.arrange(Rect(at.x + child.x, at.y + top, child.width, h))
             }
         }
-        regionLayout?.arranged = at
     }
 }
 

@@ -44,8 +44,13 @@ internal class IdSites {
     private val scopes = mutableMapOf<String, Site>()
     private val fields = mutableMapOf<TextField, String>()
 
-    fun register(id: String, type: String, parent: String, index: Int, scope: Boolean = false) =
-        register(id, Site(type, parent, index), scope)
+    fun register(
+        id: String, type: String, parent: String, index: Int, scope: Boolean = false, record: IdSites? = null,
+    ) {
+        val site = Site(type, parent, index)
+        register(id, site, scope)
+        record?.register(id, site, scope)
+    }
 
     private fun register(id: String, here: Site, scope: Boolean) {
         val locations = if (scope) scopes else nodes
@@ -87,10 +92,8 @@ internal class IdRegistry(
     }
 
     fun register(id: String, type: String, parent: Node, scope: Boolean = false) {
-        val index = parent.children.size + 1
-        checkNotNull(sites).register(id, type, parent.id, index, scope)
+        checkNotNull(sites).register(id, type, parent.id, parent.children.size + 1, scope, recording?.sites)
         val region = recording ?: return
-        region.sites.register(id, type, parent.id, index, scope)
         // Forms validate live editors during declaration. Dialogs and motion use pass-local plans.
         if (type == "Form" || type == "Dialog" || type == "AnimatedLayout" || type == "AnimatedVisibility" ||
             type == "MotionLayer") region.dynamic = true

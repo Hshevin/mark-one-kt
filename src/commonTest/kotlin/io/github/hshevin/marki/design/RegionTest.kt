@@ -189,4 +189,184 @@ class RegionTest {
         paint()
         assertEquals(2, other.declared)
     }
+
+    @Test fun explicitInputsReplaceCallbacksSubjectsAndStateObjectsBeforeRelease() {
+        val events = mutableListOf<String>()
+        val first = stateOf("First")
+        val next = stateOf("Second")
+        var source = first
+        var action: (String) -> Unit = { events += "old $it" }
+        var subject = "a"
+        surface.enableSemantics()
+        body = {
+            val capture = action
+            val target = subject
+            region("row", Triple(source, capture, target)) {
+                button("save", source.value, subject = target) { capture(target) }
+            }
+        }
+        paint()
+        val old = node("row/save")
+        surface.press(old.info.at.center)
+        action = { events += "new $it" }
+        source = next
+        window.invalidate()
+        surface.release(old.info.at.center)
+        assertEquals(listOf("new a"), events)
+        assertEquals(0, first.observerCount)
+        assertEquals(1, next.observerCount)
+        assertEquals("Second", hit("row/save").name)
+        surface.press(old.info.at.center)
+        subject = "b"
+        window.invalidate()
+        surface.release(old.info.at.center)
+        assertEquals(listOf("new a"), events)
+        assertFalse(surface.perform(old.serial, Act.PRESS))
+        assertTrue(surface.perform(node("row/save").serial, Act.PRESS))
+        assertEquals(listOf("new a", "new b"), events)
+    }
+
+    @Test fun legacyReadsStayLiveAndChangingTheDeclaringBranchReplacesTheBody() {
+        var useFirst = true
+        var ordinary = "old"
+        val direct = stateOf(0)
+        val drawn = stateOf("draw")
+        val shared = stateOf("shared")
+        val branch = Work()
+        var customTitle = ""
+        body = {
+            button("ordinary", ordinary + direct.value) {}
+            keyed(StableKey<String>("plain") { it }, "one") { button("item", ordinary) {} }
+            if (useFirst) region("card", Unit) {
+                probe(branch)
+                button("pick", "first " + shared.value) {}
+            } else region("card", Unit) {
+                probe(branch)
+                button("pick", "second " + shared.value) {}
+            }
+            region("dynamic", Unit) {
+                custom("canvas", Size(height = 32.0)) { customTitle = drawn.value }
+            }
+        }
+        paint()
+        ordinary = "new"
+        direct.value++
+        drawn.value = "current"
+        paint()
+        assertEquals("new1", hit("ordinary").name)
+        assertEquals("new", hit("plain[one]/item").name)
+        assertEquals("current", customTitle)
+        assertEquals(1, branch.declared)
+        assertEquals(1, drawn.observerCount)
+        useFirst = false
+        paint()
+        assertEquals("second shared", hit("card/pick").name)
+        assertEquals(2, branch.declared)
+        shared.value = "updated"
+        paint()
+        assertEquals("second updated", hit("card/pick").name)
+    }
+
+    @Test fun typographyCanvasDensityAndWidthInvalidateTheNecessaryWork() {
+        val current = Work()
+        var local = theme
+        var size = Size.Natural
+        body = {
+            themed(local) {
+                region("article", Unit, size) {
+                    probe(current)
+                    text("paragraph", "文字排版".repeat(8))
+                }
+            }
+        }
+        paint()
+        paint()
+        assertEquals(listOf(1, 1, 1, 1), current.counts())
+        paint(210.0)
+        assertEquals(listOf(1, 1, 2, 2), current.counts())
+        assertEquals(210.0, current.at?.w)
+        local = local.copy(type = local.type.copy(body = TextStyle(16.0, 24.0)))
+        paint(210.0)
+        assertEquals(listOf(2, 2, 3, 3), current.counts())
+        local = Theme(true)
+        paint(210.0, scale = 1.25)
+        paint(210.0, scale = 2.0)
+        canvas.textMeasurementKey = Any()
+        paint(210.0, scale = 2.0)
+        size = Size(width = 160.0)
+        paint(210.0, scale = 2.0)
+        assertEquals(160.0, current.at?.w)
+        assertEquals(listOf(6, 6, 7, 7), current.counts())
+        canvas.textMeasurementKey = null
+        repeat(2) { paint(210.0) }
+        assertEquals(8, current.measured)
+        assertEquals(9, current.arranged)
+    }
+
+    @Test fun scrollbarProbesDoNotRewrapUnchangedColumnsOrLeaveLinesAtTheWrongWidth() {
+        val work = Work()
+        val lines = "字".repeat(22)
+        var tall = true
+        body = {
+            region("summary", Unit) {
+                probe(work)
+                text("copy", lines)
+            }
+            if (tall) custom("extra", Size(height = 400.0)) {}
+        }
+        fun frame(): List<String> {
+            measured.recording.labels.clear()
+            paint(101.0, 224.0)
+            return measured.recording.labels.toList()
+        }
+        val narrow = frame()
+        assertEquals(listOf(1, 1, 2, 1), work.counts())
+        repeat(4) { assertEquals(narrow, frame()) }
+        assertEquals(listOf(1, 1, 2, 1), work.counts())
+        assertEquals(91.0, work.at?.w)
+        tall = false
+        val wide = frame()
+        assertEquals(101.0, work.at?.w)
+        assertNotEquals(narrow, wide)
+        assertEquals(lines, wide.joinToString(""))
+        assertEquals(listOf(1, 1, 3, 2), work.counts())
+        tall = true
+        assertEquals(narrow, frame())
+        assertEquals(91.0, work.at?.w)
+        assertEquals(listOf(1, 1, 4, 3), work.counts())
+    }
+
+    @Test fun aCachedDeclarationReplaysAllFieldAndIdChecksWithoutLosingItsReads() {
+        val title = stateOf("Name")
+        val editor = TextField("entry", "Name")
+        val work = Work()
+        var conflict = ""
+        body = {
+            region("form", editor) {
+                probe(work)
+                text("name", title.value)
+                textField(editor)
+                idScope("extra") {}
+            }
+            when (conflict) {
+                "field" -> textField(editor)
+                "name" -> button("form/name", "Duplicate") {}
+                "scope" -> idScope("form") {}
+                "region" -> region("form", Unit) {}
+                "write" -> region("bad", Unit) { title.value = "invalid" }
+            }
+        }
+        paint()
+        for (bad in listOf("field", "name", "scope", "region")) {
+            conflict = bad
+            assertFailsWith<IllegalArgumentException> { paint() }
+        }
+        conflict = "write"
+        assertFailsWith<IllegalStateException> { paint() }
+        assertEquals(1, title.observerCount)
+        assertEquals("Name", title.value)
+        conflict = ""
+        paint()
+        assertEquals(listOf(1, 1, 1, 1), work.counts())
+    }
 }

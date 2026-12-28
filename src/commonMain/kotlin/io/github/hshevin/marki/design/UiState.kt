@@ -74,7 +74,7 @@ class UiState(
         scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver?, body: Ui.() -> Unit,
     ) {
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
-        val pass = RegionPass(regions, scene.regionEnvironment())
+        val pass = RegionPass(regions, scene.regionEnvironment(host), scene.scoped(null))
         val previousRegion = region
         val previousViewport = scroll.viewport
         val previousContent = scroll.maximum + previousViewport
@@ -89,7 +89,7 @@ class UiState(
             effects?.end()
             if (host?.closed == true || pass.cancelled) return clear()
             transitions?.end(effects?.running == true)
-            pass.commit()
+            pass.commit(scene.regionEnvironment(host))
             region = bounds
             if (effects?.retained == true || regions.entries.isNotEmpty()) {
                 if (lifetime == null && host != null) lifetime = host.whenClosed(::clear)
@@ -128,7 +128,7 @@ class UiState(
         val height = maxOf(bounds.h, root.minHeight)
         scroll.layout(height, bounds.h)
         root.arrange(Rect(0.0, -scroll.offset, width, height))
-        registry.regions?.placed(scene, bounds, host, registry.dialog != null || popup != null)
+        registry.regions?.placed(scene, bounds, theme, host, registry.dialog != null || popup != null)
         visible.clear()
         forms.clear()
         popup?.anchor = null

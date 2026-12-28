@@ -23,7 +23,7 @@ class Ui internal constructor(
         return Ui(container, theme, registry, path, stretchedColumn)
     }
 
-    internal fun child(node: Node) = Ui(node, theme, registry, ids,
+    internal fun child(node: Node, path: UiIds = ids) = Ui(node, theme, registry, path,
         stretchedColumn && node.group?.axis == Axis.VERTICAL && node.group.align == Align.STRETCH &&
             (node.layer == null || node.component == "Region") && node.layoutMotion == null && node.component != "Dialog")
 
