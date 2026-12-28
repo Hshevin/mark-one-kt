@@ -16,7 +16,7 @@ private fun labelFont(size: Double, strong: Boolean) =
     if (strong) NSFont.boldSystemFontOfSize(size) else NSFont.systemFontOfSize(size)
 private fun fixedFont(size: Double) = NSFont.monospacedSystemFontOfSize(size, NSFontWeightRegular)
 
-private object MacLayout : Canvas by LayoutCanvas {
+private object MacLayout : Canvas by LayoutCanvas, TextMeasurementCanvas by MacTextMeasurement {
     override fun labelWidth(words: String, size: Double, strong: Boolean) = width(words, labelFont(size, strong))
     override fun fixedWidth(words: String, size: Double) = width(words, fixedFont(size))
     private fun width(words: String, font: NSFont): Double =
@@ -29,7 +29,8 @@ private object MacLayout : Canvas by LayoutCanvas {
 @ExperimentalForeignApi
 fun macCanvas(context: CGContextRef): Canvas = MacCanvas(context)
 
-internal class MacCanvas(private val context: CGContextRef) : Canvas by MacLayout, DrawingCanvas, VectorPath.Sink {
+internal class MacCanvas(private val context: CGContextRef) :
+    Canvas by MacLayout, TextMeasurementCanvas by MacLayout, DrawingCanvas, VectorPath.Sink {
     override fun concat(transform: Affine) = with(transform) {
         CGContextConcatCTM(context, CGAffineTransformMake(a, b, c, d, tx, ty))
     }

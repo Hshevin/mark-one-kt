@@ -2,7 +2,8 @@ package io.github.hshevin.marki
 
 // Offscreen and borrowed host contexts can be destroyed immediately on return.
 // Invalidate all entry points together, including measure and any retained Scene wrappers.
-internal class OffscreenCanvas(private var owner: DrawingCanvas?) : DrawingCanvas {
+internal class OffscreenCanvas(private var owner: DrawingCanvas?) : DrawingCanvas, TextMeasurementCanvas {
+    override val textMeasurementKey get() = (canvas as? TextMeasurementCanvas)?.textMeasurementKey
     private val canvas get() = checkNotNull(owner) { "Drawing scope has expired" }
     private var depth = 0
 
