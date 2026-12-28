@@ -10,10 +10,12 @@
 | `CORE_VIDEO_DISPLAY_LINK` | 较早的 macOS 使用当前屏幕的 [CVDisplayLink](../src/macosArm64Main/kotlin/io/github/hshevin/marki/CoreVideoFrameClock.kt)，将回调时的主机时钟换算为纳秒。启动、停止和释放由后台串行队列负责。 |
 | `GTK_FRAME_CLOCK` | [GTK 3 绘图区](../src/nativeInterop/cinterop/gtkFrame.h) 的一次性 tick，读取本次 `GdkFrameClock` 的帧时间。合成器、后端或虚拟显示器决定节奏。 |
 | `DXGI_VBLANK` | [Win32 后台任务](../src/nativeInterop/cinterop/winFrame.h) 跨适配器匹配当前 `HMONITOR`，在 `IDXGIOutput::WaitForVBlank` 成功返回后读取性能计数器，发消息回窗口线程。 |
-| `TIMER_TIMEOUT` | 已请求原生信号但未及时收到。首次等待上限为 80 毫秒，连续缺失时用 17 毫秒的单次定时器保护下一次请求。 |
+| `TIMER_TIMEOUT` | 已请求原生信号但未及时收到。初始超时设为 80 毫秒。随后 500 毫秒内用 17 毫秒的单次定时器补帧，再给低刷新率输出一个完整等待窗口。 |
 | `TIMER_UNAVAILABLE` | 无原生连接的自定义宿主、系统缺少接口、注册失败或驱动报告失败时使用单次定时器。等待明确失败后，500 毫秒内避免逐帧重新枚举适配器。 |
 
-隐藏或最小化时保留未完成请求，停止派发和超时定时器。恢复或更换输出后重新等待，过期的回调不会触发新一组请求。Windows 驱动内部已经开始的垂直消隐等待不能同步取消。关闭窗口会断开回调，后台只保留独立等待所需的数据，UI 线程不等它返回。
+隐藏或最小化时保留未完成请求，停止派发和超时定时器。恢复或更换输出后重新等待。嵌入式 Windows 视图监听自身到根窗口之间的所有容器，宿主直接恢复绘制时也会检查暂停的请求。
+
+Windows 驱动内部已经开始的垂直消隐等待不能同步取消。每个帧源最多保留一个在途等待，反复隐藏、恢复和更换输出只更新最后需要的绑定。旧等待返回后，仍有需求时重新请求一次完整周期，旧时间戳不会作为新帧派发。关闭窗口会断开回调，后台只保留独立等待所需的数据，UI 线程不等它返回。
 
 ## 在自有窗口重跑
 
@@ -35,7 +37,7 @@ Windows x64，PowerShell
 .\build\bin\mingwX64\debugTest\test.exe '--ktest_filter=*FrameClock*'
 ```
 
-只测嵌入式窗口的帧信号可筛选 `*borrowedWindowWithoutDirect2D`，只测独立窗口用 `*outputVerticalBlank`。前者用一个标准 Win32 窗口统计 12 次重绘请求，后者绘制 90 帧并验证隐藏和最小化。
+只测嵌入式窗口的帧信号可筛选 `*borrowedWindowWithoutDirect2D`，只测独立窗口用 `*outputVerticalBlank`。前者用一个标准 Win32 窗口统计 12 次重绘请求，后者采样 90 次回调并验证隐藏和最小化。用 `*embeddedFrameResumesWhenAnIntermediateAncestorIsShown` 复测两层中间容器，覆盖等待中隐藏和隐藏后请求。
 
 Linux x64，使用桌面会话或带窗口管理器的 Xvfb。为避免影响无显示器测试，真实 GTK 探针在单独进程中显式开启。若窗口管理器没有执行最小化，探针明确报告 `skipped`。
 
@@ -43,6 +45,20 @@ Linux x64，使用桌面会话或带窗口管理器的 Xvfb。为避免影响无
 ./gradlew :linkDebugTestLinuxX64
 MARKI_FRAME_PROBE=1 NO_AT_BRIDGE=1 G_DEBUG=fatal-criticals \
   build/bin/linuxX64/debugTest/test.kexe '--ktest_filter=*FrameClock*'
+```
+
+## 复现迟到信号和驱动挂起
+
+筛选 `*aSlowOutputRetakesTheClockAfterAMissedFirstRefresh`，用假时钟将第一次信号推迟到 100 毫秒，再分别按 24、30、50 Hz 投递。即使 17 毫秒的定时器被取整到 31 毫秒，最终也应回到原生信号。该测试独立推进两条时间线，无需等待真实显示器。
+
+在装有 Clang 的 Mac 或 Linux 主机上，还可将生产用的 `winFrame.h` 与[测试驱动](../src/mingwX64Test/frameClock/Driver.cpp)一起编译。测试使第一个工作项无法完成，执行 100 次容器隐藏和恢复，再切换 100 次输出。期间只能提交一个工作项。随后放行旧任务，检查新等待选择最后的显示器、关闭后释放资源，以及部分窗口挂接失败时能否清理。测试专用的 `dxgi.h` 只加入下列命令的头文件搜索路径。
+
+```sh
+mkdir -p tmp
+clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -Isrc/mingwX64Test/frameClock -Isrc/nativeInterop/cinterop \
+  src/mingwX64Test/frameClock/Driver.cpp -o tmp/frame-driver
+tmp/frame-driver
 ```
 
 ## 读日志
