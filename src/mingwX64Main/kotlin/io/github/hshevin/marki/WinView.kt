@@ -24,12 +24,20 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     private var density = 1.0
     private var cover: Rect? = null
     private var callback: StableRef<Surface>? = null
+    /** Optional scheduler for a host that retains its client pixels. Areas include this view's
+     * origin, in logical client coordinates. The original callback still requests a full draw. */
+    var requestArea: ((Rect) -> Unit)? = null
     var editor: HWND? = null
         private set
     val composing get() = isComposing(editor)
 
     private val peer = object : SurfacePeer {
         override fun redraw() = this@WinView.redraw()
+        override fun redraw(area: Rect) {
+            val schedule = requestArea
+            if (schedule == null || cover != null || region == null) redraw()
+            else schedule(area.translate(origin.x, origin.y))
+        }
         override fun copy(text: String) = marki_win_copy(window, text) != 0
         override val composing get() = this@WinView.composing
         override fun semanticsChanged(old: Semantics, next: Semantics) = access.sync()
@@ -120,6 +128,15 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
             canvas.translate(area.x, area.y)
             draw()
         } finally { canvas.restore() }
+    }
+
+    /** Retained-target variant. [repaint] is the real update in logical client coordinates.
+     * Pass null after allocation or device loss. A move, resize, overlay or DPI change requires
+     * a full region draw. The host must invalidate both client locations on a move. */
+    fun paint(canvas: Canvas, area: Rect, scale: Double, overlay: Rect?, repaint: Rect?, draw: () -> Unit) {
+        val same = area == region && density == scale && overlay == null && cover == null
+        val local = if (same) repaint?.intersection(area)?.translate(-area.x, -area.y) else null
+        paint(canvas, area, scale, overlay) { surface.exposing(local, draw) }
     }
 
     /** The parent forwards WM_GETOBJECT only to its currently visible view. */
