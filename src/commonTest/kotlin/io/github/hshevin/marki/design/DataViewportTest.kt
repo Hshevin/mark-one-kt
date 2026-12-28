@@ -6,12 +6,20 @@ import kotlin.test.*
 class DataViewportTest {
     private val theme = Theme(false)
     private val canvas = MeasuredCanvas()
-    private val controls = Controls {}
-    private val ui = UiState()
+    private lateinit var controls: Controls
+    private lateinit var ui: UiState
     private var trace = Trace()
     private var reads = 0
     private var cells = 0
     private var body: Ui.() -> Unit = {}
+
+    @BeforeTest fun resetViewport() {
+        // Native repeat runs retain the fixture, including enabled semantics and scroll offsets.
+        controls = Controls {}
+        ui = UiState()
+        reads = 0
+        cells = 0
+    }
 
     private fun draw(width: Double, height: Double, semantics: Boolean = true) {
         reads = 0
