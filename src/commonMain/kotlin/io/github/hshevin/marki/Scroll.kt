@@ -64,11 +64,11 @@ class ScrollState(initial: Double = 0.0) {
             val scale = if (span > 0) maximum / span else 0.0
             val leading = axis.coordinate(area.topLeft) + start
             var grab: Grab? = null
-            scene.drag(id, area, name, cancel = {
+            scene.scrollDrag(id, area, name, cancel = {
                 val before = grab?.before
                 grab = null
                 if (before != null && scrollTo(before)) invalidate()
-            }, finish = { grab = null }, accessible = false) { p ->
+            }, finish = { grab = null }) { p ->
                 val at = axis.coordinate(p)
                 val press = grab
                 if (press == null) {

@@ -11,6 +11,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     val pressed get() = held != null
     internal val pressedId get() = if (interrupted) null else held?.id
     internal val capturedLayer get() = held?.inLayer == true
+    internal val scrolling get() = held?.scrollTrack == true && !interrupted
     val hovering get() = over != null
     val hits: List<Hit> get() = targets
 

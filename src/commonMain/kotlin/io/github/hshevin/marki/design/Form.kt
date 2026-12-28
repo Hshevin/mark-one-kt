@@ -58,7 +58,7 @@ internal class Forms(private val state: UiState) {
 
     fun submit(action: FormAction) {
         val host = state.host
-        if (host?.closed == true || !action.enabled || state.popup != null) return
+        if (host?.closed == true || host?.staleModel == true || !action.enabled || state.popup != null) return
         val invalid = action.inputs.firstOrNull { it.error() != null }
         if (invalid != null) {
             host?.focus(invalid.editor, selectAll = true)
@@ -66,7 +66,7 @@ internal class Forms(private val state: UiState) {
         }
         if (host?.focused != null) host.finishText()
         // A field's onEnd may replace the entire form or open a different dialog.
-        if (host?.closed == true || host?.focused != null) return
+        if (host?.closed == true || host?.focused != null || host?.staleModel == true) return
         if (host?.relayout != null) host.refreshActions()
         // A synchronous input layout may have committed a different set of form actions.
         val current = state.forms.actions[action.id] ?: return

@@ -243,6 +243,10 @@ class UiState(
 
     override fun fieldKey(field: TextField, event: Key): Boolean {
         if (popup != null) return false
+        if (host?.staleBindings == true && host.editing === field) {
+            if (event.name == "enter" && forms.present) return true
+            if (event.name == "escape" && dialogs.present) return true
+        }
         if (event.name == "escape" && dialogs.present) return dialogs.escape()
         return event.name == "enter" && !event.alt && !event.shift && forms.enter(field)
     }
@@ -250,6 +254,19 @@ class UiState(
     override fun key(event: Key): Boolean {
         // Consecutive keys can arrive before a paint. Use the current selection and live row provider.
         if (host?.relayout != null) host.refreshActions()
+        if (host?.staleBindings == true) {
+            if (popup != null && event.name == "escape") {
+                dismiss()
+                invalidate()
+                return true
+            }
+            if (popup != null || dialogs.present || dialogs.exiting) return true
+            if (event.command || event.alt || event.control || lists.isEmpty() && data.isEmpty()) return false
+            return when (event.name) {
+                "space", "enter", "home", "end", "up", "down", "left", "right", "pageUp", "pageDown", "f2" -> true
+                else -> false
+            }
+        }
         popup?.let { return it.menu.key(event, ::dismiss, ::invalidate) }
         if (dialogs.present && event.name == "escape") return dialogs.escape()
         if (dialogs.exiting) return true

@@ -8,6 +8,7 @@ open class Hit(
 ) {
     // A layout handle can move a live native field without ending its editing session.
     internal var keepsEditor = false
+    internal var scrollTrack = false
     internal var precise: ((Pt) -> Boolean)? = null
     internal var inLayer = false
 }
@@ -285,6 +286,14 @@ open class Scene(
         val before = targets.size
         drag(id, area, name, cancel, finish, accessible = false, move)
         if (targets.size > before) targets.last().keepsEditor = true
+    }
+
+    internal fun scrollDrag(
+        id: String, area: Rect, name: String, cancel: () -> Unit, finish: () -> Unit, move: (Pt) -> Unit,
+    ) {
+        val before = targets.size
+        drag(id, area, name, cancel, finish, accessible = false, move)
+        if (targets.size > before) targets.last().scrollTrack = true
     }
 
     fun fill(box: Rect, color: Rgba) {

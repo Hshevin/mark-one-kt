@@ -99,6 +99,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     // A focus-only refresh leaves the most recent embedded hit list usable. A model change
     // invalidates it immediately, even before the host receives the coalesced paint request.
     private var staleLayout = false
+    private var modelChanged = false
+    internal val staleBindings get() = relayout == null && staleLayout
+    internal val staleModel get() = relayout == null && modelChanged
     private val open get() = !closed && acceptingInput
     internal val canAct get() = open && !drawing
     internal val needsFrame get() = dirty
@@ -223,6 +226,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     fun invalidate() {
         if (!open) return
+        modelChanged = true
         staleLayout = true
         dirty = true
         redraw()
@@ -232,6 +236,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
      * Requests in one event turn are merged. Unknown, empty and unsupported regions redraw in full. */
     fun invalidateArea(area: Rect) {
         if (!open) return
+        modelChanged = true
         staleLayout = true
         dirty = true
         action?.observed = true
@@ -244,6 +249,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     internal fun invalidateObserved(area: Rect?, compareInk: Boolean = false) {
         if (!open) return
+        modelChanged = true
         staleLayout = true
         dirty = true
         val infer = area == null && compareInk && relayout != null && paintState.canRetain
@@ -335,6 +341,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal fun layout(draw: (MutableList<Hit>, String?, String?) -> Unit) {
         dirty = false
         staleLayout = false
+        modelChanged = false
         nativeViews?.begin()
         clearFields()
         drawing = true
@@ -344,6 +351,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             // Revoke those immediately. The previous placements remain mounted until recovery.
             dirty = true
             staleLayout = true
+            modelChanged = true
             observedRedraw = false
             paintState.clear()
             controls.invalidateSemantics()
@@ -563,7 +571,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
         if (!controls.pressed) return content.release(at)
         refresh()
-        if (staleLayout || !open) return controls.cancel()
+        // A scroll track can invalidate its own preview on press. Keep that capture through
+        // release, but cancel it on a model change, including one before a host redraw.
+        if (!open || staleLayout && (!controls.scrolling || modelChanged)) return controls.cancel()
         changing(targets.hitAt(at)?.at) {
             controls.release(at) { hit ->
                 finishText()
