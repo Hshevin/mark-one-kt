@@ -7,7 +7,7 @@
 - 输入和读屏使用现有的实际可见范围。键盘操作依然可以让藏在页面下方的虚拟控件滚动到所选条目。完全滚出视口的普通字段按原有规则结束本次编辑，回到视口时继续使用应用持有的 `TextField`。
 - 显式传入 `LayoutObserver` 时保留完整的排版诊断和文字测量。用普通帧测量跳绘，诊断帧可用于对照像素。
 - 退出图像的捕获和变换合成层保留完整源图。`Scene.transformed` 只改变绘制，命中和读屏仍在原坐标系。遇到这类绘制变换或路径裁剪时，整个声明区域都会绘制。
-- 原生子视图即使完全滚出视口也向宿主注册，以保持已有实例。占位框和替代文字按可见范围绘制，屏外时可能不调用生成替代文字的回调。
+- 原生子视图即使完全滚出视口也向宿主注册，以保持已有实例。屏外可以跳过占位框和内建说明。自定义说明可能带有伸进视口的字形，因此会先调用回调，再判断是否绘字。回调应只返回文字。
 
 ## 绘制遍历
 
@@ -17,6 +17,10 @@
 
 画布只提供文字前进宽度，缺少整行实际着墨范围。回退字体、组合附标和某些字符的笔画可能越过行框。文字筛选在左右各留一个字号，从行中心向上下各保留两个字号再加一个逻辑单位，同时覆盖原行框。子树索引用单行高度作为自定义字号的上界。多行正文依旧按行高直接定位需要取出的行，可能多画相邻行。换行、总高度、滚动定位和整段文字的读屏名称不变。
 
+连续叠加的附标可能越过任意多行，固定的保护范围无法覆盖。[文字判定](../../src/commonMain/kotlin/io/github/hshevin/marki/Ink.kt)会保留含组合标记、分行控制符或 Unicode 行、段分隔符的绘字调用。单个 UTF-16 码元不能判断补充平面字符的类别，因此代理项也走这条路径，包括许多表情符号。列表中每一项都含这类字符时，绘制次数可能随总行数增长。
+
+正文先按既有规则拆分 CR、LF 和 CRLF。排版后记录仍有上述字符的行号，绘制时按原顺序与视口内的行合并，重合的行只画一次。普通行仍能跳过。按钮、开关和字段按实际显示的文字判断，非空密码只绘制掩码。保留绘字不会扩大命中或读屏范围。
+
 [Frame](../../src/commonMain/kotlin/io/github/hshevin/marki/design/Frame.kt) 按声明顺序进入与视口相交的区间，跳过其余区间。变换、表单注册、原生子视图和虚拟控件的绑定仍需执行，包含它们的分支会继续下探。普通页面首次布局和构建范围仍需线性工作。大量相互重叠的控件、需要维护绑定的分支或完整诊断可能使绘制遍历也访问全部子项。
 
 ## 复测
@@ -25,7 +29,7 @@
 
 ```sh
 ./gradlew --project-cache-dir "$PWD/tmp/viewport-gradle" --no-build-cache --max-workers=2 :linkDebugTestMacosArm64
-build/bin/macosArm64/debugTest/test.kexe --ktest_filter='*design.*Viewport*'
+build/bin/macosArm64/debugTest/test.kexe --ktest_filter='*design.*Viewport*:*marki.InkTest.*'
 ```
 
 [行绘制探针](../../src/commonTest/kotlin/io/github/hshevin/marki/design/ViewportProbeTest.kt)也能在修改前的代码上运行。下面将基线导出到临时目录，仅补入同一份探针。
@@ -62,7 +66,9 @@ cp "$probe" "$base/$probe"
 
 [文字测试](../../src/commonTest/kotlin/io/github/hshevin/marki/design/ViewportInkTest.kt)用 4 档缩放比较默认字号下横向外伸、组合附标及段落上下边界，共 140 组。2,048 个短按钮或单行标题在 4 行高视口中分别提交 5、6、5 次文字绘制，诊断帧各提交 2,048 次。
 
-[交互测试](../../src/commonTest/kotlin/io/github/hshevin/marki/design/ViewportInteractionTest.kt)覆盖键盘、编辑器、滚动中取消按压、菜单、对话框和屏外虚拟控件。512 个原生视图只露出一个时，普通帧只生成一次占位，屏外填充和圆形绘制为零。完整诊断帧仍生成 512 个占位并执行 6,132 次屏外形状绘制。
+[附标和分行测试](../../src/commonTest/kotlin/io/github/hshevin/marki/design/ViewportUnboundedInkTest.kt)在 180 × 32 的视口下逐字节对照 17 组叠加附标和 216 组正文、按钮。另在 4,096 行正文中给第 3、2,050 和 4,092 行加入叠加附标。页首、页中、页尾分别读取 6、7、7 行，诊断仍按原顺序读取全部 4,096 行。
+
+[交互测试](../../src/commonTest/kotlin/io/github/hshevin/marki/design/ViewportInteractionTest.kt)覆盖键盘、编辑器、滚动中取消按压、菜单、对话框和屏外虚拟控件。512 个原生视图只露出一个时，自定义说明求值 512 次，普通帧只绘制一次常规占位文字，屏外填充和圆形绘制为零。完整诊断帧绘制 512 个占位并执行 6,132 次屏外形状绘制。
 
 ### 分数像素回归
 
