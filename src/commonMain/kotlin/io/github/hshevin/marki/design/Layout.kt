@@ -105,6 +105,7 @@ internal class Node(
     var minHeight = 0.0
         private set
     private var measured = 0.0
+    private var contentHeight = 0.0
     private var x = 0.0
     private var y = 0.0
     private var width = 0.0
@@ -153,8 +154,8 @@ internal class Node(
         }
         val g = group
         if (g == null) {
-            if (heightAt != null) measured = heightAt(scene, width)
-            height = size.height(measured)
+            contentHeight = heightAt?.invoke(scene, width) ?: measured
+            height = size.height(contentHeight)
             minHeight = if (size.weight > 0) size.height(0.0) else height
             return
         }
@@ -229,7 +230,7 @@ internal class Node(
         regionLayout?.arranged = null
         bounds = at
         arrangeChildren(at)
-        indexPaint(measured)
+        indexPaint(measured, contentHeight)
         regionLayout?.arranged = at
     }
 

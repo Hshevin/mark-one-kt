@@ -125,6 +125,51 @@ class PaintViewportTest {
         assertEquals("moving", hits.hitAt(moving.at.center)?.id)
     }
 
+    @Test fun scrollingDuringExitCanRevealAPreviouslyOffscreenPartOfTheRetainedImage() {
+        var now = 0L
+        val ui = UiState(MotionClock { now })
+        val view = Rect(0.0, 0.0, 180.0, 80.0)
+        fun draw(visible: Boolean): Rgba {
+            hits.clear()
+            return offscreen(180, 80) { sink ->
+                val live = Scene(sink, theme.palette.colors(), 1.0, hits, null, null)
+                ui.paint(live, view, theme) {
+                    custom("space", Size(height = 300.0)) {}
+                    animatedVisibility("sheet", visible, exit = fadeOut(100)) {
+                        button("open", "Open", ButtonStyle.PRIMARY, size = Size(height = 40.0)) {}
+                    }
+                }
+            }.use { it.pixel(12, 60) }
+        }
+        try {
+            assertEquals(theme.palette.background, draw(true))
+            assertTrue(ui.scroll.scrollTo(ui.scroll.maximum))
+            assertEquals(theme.palette.accent, draw(false))
+            assertFalse(hits.any { it.id == "open" })
+            now = 120
+            assertEquals(theme.palette.background, draw(false))
+        } finally { ui.clear() }
+    }
+
+    @Test fun aFractionalClipKeepsAntialiasingAndInkBeyondTheNominalBox() {
+        val style = Theme(false, icons = IconStyle(120.0, 45.0))
+        val ui = UiState()
+        fun compare(height: Double, delta: Double, item: Ui.(Int) -> Unit) {
+            val outer = Rect(5.0, 8.25, 166.0, 2 * height)
+            val page = Rect(0.0, -(2 * height + delta), 180.0, 6 * height)
+            fun draw(observer: LayoutObserver?) = offscreen(225, ((outer.bottom + 2) * 1.25).toInt(), 1.25) { sink ->
+                val live = Scene(sink, style.palette.colors(), 1.25, mutableListOf(), null, null)
+                live.inside(outer) {
+                    ui.paint(live, page, style, observer) { repeat(6) { item(it) } }
+                }
+            }.use { it.copyRgba() }
+            assertTrue(draw(Trace()).contentEquals(draw(null)), "height=$height delta=$delta")
+        }
+        compare(40.0, .1) { button("b$it", "Open", ButtonStyle.PRIMARY, size = Size(height = 40.0)) {} }
+        compare(28.0, 1.0) { text("t$it", if (it % 2 == 0) "你好" else "Çg", TextStyle(28.0, 28.0)) }
+        compare(120.0, 1.0) { iconButton("i$it", Icon.SUN, "Sun", size = Size(height = 120.0)) {} }
+    }
+
     @Test fun wrappedGroupsAndFractionalScrollMatchTheFullNativeFrame() {
         val view = Rect(0.0, 0.0, 236.0, 120.0)
         val ui = UiState()

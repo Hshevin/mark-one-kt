@@ -9,7 +9,7 @@ internal class Frame(
 ) {
     val viewport = Rect(0.0, 0.0, area.w, area.h)
     private val focus = if (state.popup == null) state.host?.focusedNode else null
-    private var clip: Rect? = null
+    private var clip: PaintClip? = null
 
     fun absolute(box: Rect) = box.translate(area.x, area.y)
 
@@ -21,13 +21,12 @@ internal class Frame(
     // Diagnostics need every label. Transformed and retained layers need their full source image.
     private inline fun clipped(box: Rect, draw: () -> Unit) {
         val previous = clip
-        clip = if (observer != null || scene.layer != null || scene.capturesLayer) null
-            else scene.nativeClip(box)?.translate(-scene.offset.x, -scene.offset.y) ?: Rect(0.0, 0.0, 0.0, 0.0)
+        clip = if (observer != null || scene.layer != null || scene.capturesLayer) null else PaintClip(scene, box)
         try { draw() } finally { clip = previous }
     }
 
     private fun visit(node: Node, parent: String?, background: Rgba) {
-        val limit = clip
+        val limit = clip?.pixels
         if (limit != null && node.paintBounds?.overlaps(limit) == false) return
         val layout = node.layoutMotion
         layout?.place(node, scene, state.scroll.offset)
@@ -64,7 +63,7 @@ internal class Frame(
         val theme = node.theme
         val panel = node.group?.panel == true
         val fill = if (panel) theme.palette.surface else background
-        val limit = clip
+        val limit = clip?.pixels
         if (limit == null || node.group == null || box.overlaps(limit)) {
             if (panel) scene.outlined(box, fill, theme.palette.divider, theme.shape.panel, theme.shape.border)
             node.draw(this, node, box, fill)
@@ -81,7 +80,7 @@ internal class Frame(
         relativeTo: Pt = Pt.ZERO,
     ) {
         val limit = clip
-        if (limit == null || at.lineIn(limit, relativeTo, style.size)) {
+        if (limit == null || limit.containsLine(at, relativeTo, style.size)) {
             scene.label(value, at, style.size, color, style.strong, center)
         }
         if (observer != null) {

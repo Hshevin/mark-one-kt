@@ -1,15 +1,43 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import kotlin.math.ceil
+import kotlin.math.floor
+
+// AppKit and Pango centre their native line even if the supplied box is shorter.
+// Allow a quarter em beyond either side of a one-em line.
+private const val TEXT_HEIGHT = 1.5
 
 internal fun Rect.overlaps(clip: Rect) = clip.w > 0 && clip.h > 0 &&
     left < clip.right && right > clip.left && top < clip.bottom && bottom > clip.top
 
-// Native labels are centred on the line, including in a control squeezed below its font size.
-internal fun Rect.lineIn(clip: Rect, origin: Pt, font: Double): Boolean {
-    val half = maxOf(h * .5, font * .75)
-    return clip.w > 0 && clip.h > 0 && left + origin.x < clip.right && right + origin.x > clip.left &&
-        centerY + origin.y - half < clip.bottom && centerY + origin.y + half > clip.top
+/** Adjacent antialiased shapes can share a physical pixel at a fractional clip edge.
+ * Round outwards in surface coordinates. Scene still owns the exact input clip. */
+internal class PaintClip(scene: Scene, box: Rect) {
+    private val logical: Rect
+    val pixels: Rect
+
+    init {
+        val visible = scene.nativeClip(box)
+        val scale = scene.density
+        val origin = scene.offset
+        logical = visible?.translate(-origin.x, -origin.y) ?: Rect(0.0, 0.0, 0.0, 0.0)
+        pixels = if (visible == null || scene.layoutOnly || scale <= 0 || !scale.isFinite()) logical else {
+            val x = floor(visible.left * scale) / scale
+            val y = floor(visible.top * scale) / scale
+            Rect(x - origin.x, y - origin.y, ceil(visible.right * scale) / scale - x,
+                ceil(visible.bottom * scale) / scale - y)
+        }
+    }
+
+    fun containsLine(box: Rect, origin: Pt, font: Double): Boolean {
+        if (pixels.w <= 0 || pixels.h <= 0 ||
+            box.left + origin.x >= pixels.right || box.right + origin.x <= pixels.left) return false
+        if (box.top + origin.y < logical.bottom && box.bottom + origin.y > logical.top) return true
+        val y = box.centerY + origin.y
+        val half = font * TEXT_HEIGHT / 2
+        return y - half < pixels.bottom && y + half > pixels.top
+    }
 }
 
 // Accumulate in scalars, reusing the layout box for the common case of contained children.
@@ -31,7 +59,7 @@ private fun List<Node>.extent(initial: Rect, first: Int, end: Int): Rect? {
 
 /** The extent includes all descendant ink. A null extent means this branch must be visited
  * even offscreen, e.g. to bind a list, maintain a native attachment or place a moving layer. */
-internal fun Node.indexPaint(measured: Double) {
+internal fun Node.indexPaint(measured: Double, contentHeight: Double) {
     val total = children.size
     val index = if (total <= BLOCK) null else paintIndex?.takeIf { it.size == total } ?: PaintIndex(total)
     paintIndex = index
@@ -40,7 +68,7 @@ internal fun Node.indexPaint(measured: Double) {
     paintBounds = when {
         layoutMotion != null || form != null || motion != null &&
             (motion.slot != null || motion.exiting || motion.pose != MotionPose.Identity) -> null
-        group == null -> leafExtent(measured)
+        group == null -> leafExtent(measured, contentHeight)
         index != null -> nested?.let { bounds.union(it) }
         else -> children.extent(bounds, 0, total)
     }
@@ -48,15 +76,21 @@ internal fun Node.indexPaint(measured: Double) {
 
 // Ordinary containers do not clip their children. Allow for narrow controls, tall switch
 // tracks and text whose actual line count exceeds a fixed or compressed layout height.
-private fun Node.leafExtent(measured: Double): Rect? = with(bounds) {
-    val label = theme.type.label.size * 1.5
-    val body = theme.type.body.size * 1.5
+private fun Node.leafExtent(measured: Double, contentHeight: Double): Rect? = with(bounds) {
+    val label = theme.type.label.size * TEXT_HEIGHT
+    val body = theme.type.body.size * TEXT_HEIGHT
     when (component) {
         "Custom", "Spacer" -> this
-        "Text", "Title" -> if (measured > h) copy(h = measured) else this
+        "Text", "Title" -> {
+            // measure reports one line before wrapping. Its height bounds the font size.
+            val extra = measured * (TEXT_HEIGHT - 1) / 2
+            Rect(x, y - extra, w, extra + maxOf(h, contentHeight + extra))
+        }
         "Button", "IconButton", "MenuButton" -> {
-            val width = maxOf(w, theme.icons.size + theme.space.sm)
-            val height = maxOf(h, label)
+            val icon = theme.icons
+            val stroke = minOf(icon.stroke, icon.size / 4)
+            val width = maxOf(w, icon.size + theme.space.sm + stroke)
+            val height = maxOf(h, label, minOf(h, icon.size) * (1 + stroke / icon.size))
             if (width == w && height == h) this else Rect(centerX - width / 2, centerY - height / 2, width, height)
         }
         "Switch" -> {
@@ -65,8 +99,10 @@ private fun Node.leafExtent(measured: Double): Rect? = with(bounds) {
             if (width == w && height == h) this else Rect(right - width, centerY - height / 2, width, height)
         }
         "TextField", "SearchField" -> {
-            val width = if (component == "SearchField") maxOf(w, theme.space.sm + theme.icons.size) else w
-            val height = maxOf(h, body)
+            val icon = theme.icons
+            val stroke = if (component == "SearchField") minOf(icon.stroke, icon.size / 4) else 0.0
+            val width = if (component == "SearchField") maxOf(w, theme.space.sm + icon.size + stroke * .5) else w
+            val height = maxOf(h, body, minOf(h, icon.size) * (1 + stroke / icon.size))
             if (width == w && height == h) this else Rect(x, centerY - height / 2, width, height)
         }
         else -> null
