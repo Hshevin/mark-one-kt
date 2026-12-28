@@ -8,6 +8,7 @@ import platform.Foundation.*
 import platform.QuartzCore.CADisplayLink
 import platform.QuartzCore.CAFrameRateRangeMake
 import platform.darwin.NSObject
+import platform.darwin.NSObjectProtocol
 
 /** AppKit retargets a view's link when it crosses displays. Keep it paused between requests. */
 internal class MacFrameClock(private val view: NSView) : FrameClock {
@@ -16,7 +17,7 @@ internal class MacFrameClock(private val view: NSView) : FrameClock {
     private var link: CADisplayLink? = null
     private var maximum = 0L
     private var ready: ((Long) -> Unit)? = null
-    private val observers = mutableListOf<Any>()
+    private val observers = mutableListOf<NSObjectProtocol>()
 
     override val visible: Boolean
         get() {
@@ -44,13 +45,7 @@ internal class MacFrameClock(private val view: NSView) : FrameClock {
     }
 
     override fun request(ready: (Long) -> Unit): Boolean {
-        // NSView's display link is available from macOS 14.
-        if (!view.respondsToSelector(NSSelectorFromString("displayLinkWithTarget:selector:"))) return false
-        val current = link ?: (view.displayLinkWithTarget(Target(::tick), NSSelectorFromString("tick:")) as CADisplayLink)
-            .also {
-                link = it
-                it.addToRunLoop(NSRunLoop.mainRunLoop, NSRunLoopCommonModes)
-            }
+        val current = link ?: createLink() ?: return false
         val rate = view.window?.screen?.maximumFramesPerSecond ?: 0L
         if (rate > 0 && maximum != rate) {
             maximum = rate
@@ -60,6 +55,17 @@ internal class MacFrameClock(private val view: NSView) : FrameClock {
         this.ready = ready
         current.paused = false
         return true
+    }
+
+    private fun createLink(): CADisplayLink? {
+        if (!view.respondsToSelector(NSSelectorFromString("displayLinkWithTarget:selector:"))) return null
+        val native = view.displayLinkWithTarget(Target(::tick), NSSelectorFromString("tick:"))
+        // AppKit forward-declares this type. An 'as CADisplayLink' check emits a strong
+        // Objective-C class import, preventing the application from starting before macOS 14.
+        val result = interpretObjCPointer<CADisplayLink>(native.objcPtr())
+        link = result
+        result.addToRunLoop(NSRunLoop.mainRunLoop, NSRunLoopCommonModes)
+        return result
     }
 
     private fun tick() {

@@ -29,8 +29,9 @@ class MacFrameClockTest {
         val surface = host.owner.surface
         window.ignoresMouseEvents = true
         window.animationBehavior = NSWindowAnimationBehaviorNone
+        window.level = NSFloatingWindowLevel
         try {
-            window.orderFront(null)
+            window.orderFrontRegardless()
             probe.pause(50)
             println("frame-host visible=${window.visible} occlusion=${window.occlusionState}")
             probe.record(surface, FrameSource.APPKIT_DISPLAY_LINK,
