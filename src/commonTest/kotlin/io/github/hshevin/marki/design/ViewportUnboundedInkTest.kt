@@ -40,6 +40,23 @@ class ViewportUnboundedInkTest {
         }
     }
 
+    @Test fun aCustomNativeFallbackCanHaveInkOutsideItsPlaceholderBox() {
+        val host = NativeViewHost { fail("Offscreen painting cannot create a platform child") }
+        try {
+            for (blank in listOf(false, true)) {
+                var calls = 0
+                compare(view, "useName=$blank") {
+                    custom("space", Size(height = 52.0)) {}
+                    nativeView("child", if (blank) accent else "View", host, Size(height = 22.0)) {
+                        calls++
+                        if (blank) "" else accent
+                    }
+                }
+                assertEquals(2, calls)
+            }
+        } finally { host.close() }
+    }
+
     @Test fun exceptionalLinesMergeInOrderWithoutRepaintingOrScanningTheOrdinaryLines() {
         val special = listOf(2, 2049, 4091)
         val lines = List(4096) { if (it in special) "$it$accent" else "Line $it" }

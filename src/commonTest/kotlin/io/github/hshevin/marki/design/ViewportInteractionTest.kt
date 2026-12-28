@@ -248,12 +248,12 @@ class ViewportInteractionTest {
             }
             assertEquals("v.$index", nodes.single().info.id)
             assertEquals("Fallback $index", nodes.single().info.value)
+            // A custom fallback must be inspected before deciding whether its ink can reach us.
+            assertEquals(views.size, fallbacks)
             if (trace == null) {
                 assertEquals(0, outside)
-                assertEquals(1, fallbacks)
                 assertEquals(listOf("Fallback $index"), recording.labels)
             } else {
-                assertEquals(views.size, fallbacks)
                 assertEquals(views.size, trace.labels.size)
                 assertTrue(outside > 0)
             }
