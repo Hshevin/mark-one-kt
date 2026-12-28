@@ -20,7 +20,8 @@ open class Scene(
     internal val offset get() = origin
     private var limit: Rect? = null
     private var occluders = emptyList<Rect>()
-    private var modalGeneration = 0
+    internal var modalDepth = 0
+        private set
     internal var acceptsInput = true
         private set
     private var descriptions: MutableList<ControlInfo>? = null
@@ -74,7 +75,7 @@ open class Scene(
 
     /** Discard the previous layer, including its Tab order and native fields. */
     fun modal() {
-        modalGeneration++
+        modalDepth++
         acceptsInput = true
         clearControls()
         onModal?.invoke()
@@ -88,9 +89,9 @@ open class Scene(
     }
 
     internal fun modalLayer(draw: () -> Unit): Boolean {
-        val before = modalGeneration
+        val before = modalDepth
         draw()
-        if (modalGeneration == before) return false
+        if (modalDepth == before) return false
         acceptsInput = false
         return true
     }

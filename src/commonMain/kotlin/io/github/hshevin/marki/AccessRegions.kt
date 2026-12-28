@@ -1,5 +1,26 @@
 package io.github.hshevin.marki
 
+// A queued request may outlive both its native provider and the region at its destination.
+// Keep only these tokens while waiting for a frame, never the providers or their callbacks.
+internal class AccessLifetime : () -> Boolean {
+    private var active = true
+    override fun invoke() = active
+    fun retire() { active = false }
+}
+
+/** Propagate ownership through nested regions and the next UI turn of a dirty embedded view. */
+internal fun AccessibilitySource.performWhileActive(
+    serial: Long, act: Act, text: String?, active: () -> Boolean,
+): Boolean {
+    if (!active()) return false
+    return when (this) {
+        is Controls -> dispatch(serial, act, text, active) { it.run() }
+        is Surface -> performInRegion(serial, act, text, active)
+        is AccessRegions -> dispatch(serial, act, text, active)
+        else -> perform(serial, act, text)
+    }
+}
+
 /**
  * A persistent part of an embedded host. [origin] is in host logical units. Change [subject]
  * when reusing the same [source] for a different document, even when its controls look identical.
@@ -15,11 +36,9 @@ data class AccessRegion(
  * [enableSemantics]. An exclusive popup should replace this source at the native bridge.
  */
 class AccessRegions : AccessibilitySource {
-    // A queued request may outlive its region. Its token must not retain any source or callback.
-    private class Lifetime { var active = true }
-    private data class Route(val id: String, val lifetime: Lifetime, val serial: Long)
+    private data class Route(val id: String, val lifetime: AccessLifetime, val serial: Long)
     private class Part(var region: AccessRegion) {
-        val lifetime = Lifetime()
+        val lifetime = AccessLifetime()
         val prefix = region.id.replace("%", "%25").replace("/", "%2F") + "/"
         var enabled = false
         var frame = Semantics.EMPTY
@@ -32,7 +51,7 @@ class AccessRegions : AccessibilitySource {
     private var enabled = false
     private var dirty = false
     private var focused: String? = null
-    private var preferred: Lifetime? = null
+    private var preferred: AccessLifetime? = null
 
     /**
      * Replace the complete list. Ids must be unique. Moving or reordering a region keeps its
@@ -53,7 +72,7 @@ class AccessRegions : AccessibilitySource {
         // Validate the entire list before changing any live origin or retiring a route.
         for (region in regions) next.getValue(region.id).region = region
         for ((id, part) in parts) {
-            if (next[id] !== part) part.lifetime.active = false
+            if (next[id] !== part) part.lifetime.retire()
         }
         parts = next
         focused = focusedRegion
@@ -89,7 +108,7 @@ class AccessRegions : AccessibilitySource {
     private fun enableChildren() {
         // A request for a frame can synchronously redraw, replace a region or close the host.
         for (part in parts.values) {
-            if (part.enabled || !part.lifetime.active) continue
+            if (part.enabled || !part.lifetime()) continue
             part.enabled = true
             part.region.source.enableSemantics()
         }
@@ -143,19 +162,14 @@ class AccessRegions : AccessibilitySource {
 
     override fun perform(serial: Long, act: Act, text: String?) = dispatch(serial, act, text, null)
 
-    private fun dispatch(serial: Long, act: Act, text: String?, parentActive: (() -> Boolean)?): Boolean {
+    internal fun dispatch(serial: Long, act: Act, text: String?, parentActive: (() -> Boolean)?): Boolean {
         if (!enabled || !refresh()) return false
         val route = tree.target(serial, act)?.identity as? Route ?: return false
         val part = parts[route.id] ?: return false
         val lifetime = route.lifetime
-        if (part.lifetime !== lifetime || parentActive?.invoke() == false) return false
-        val active = { lifetime.active && parentActive?.invoke() != false }
-        val accepted = when (val source = part.region.source) {
-            is Controls -> source.dispatch(route.serial, act, text, active) { it.run() }
-            is Surface -> source.performInRegion(route.serial, act, text, active)
-            is AccessRegions -> source.dispatch(route.serial, act, text, active)
-            else -> source.perform(route.serial, act, text)
-        }
+        if (part.lifetime !== lifetime) return false
+        val active = { lifetime() && parentActive?.invoke() != false }
+        val accepted = part.region.source.performWhileActive(route.serial, act, text, active)
         if (accepted && act == Act.FOCUS && active() && preferred !== lifetime) {
             preferred = lifetime
             dirty = true

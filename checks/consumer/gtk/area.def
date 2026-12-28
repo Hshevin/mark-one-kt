@@ -3,6 +3,7 @@ package = consumer.gtk
 #include <gtk/gtk.h>
 
 static int start_gtk(void) { return gtk_init_check(NULL, NULL); }
+static void run_queued_actions(void) { while (g_main_context_iteration(NULL, FALSE)) {} }
 static void *mount_area(void *area) {
     GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_default_size(GTK_WINDOW(window), 420, 180);

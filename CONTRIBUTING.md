@@ -85,6 +85,10 @@ for scale in 1 2; do
 done
 ```
 
+### 独立窗口的模态字段
+
+构建 [Consumer](checks/consumer) 后运行 `Consumer.kexe --modal-probe` 或 `Consumer.exe --modal-probe`。依次按 J、7、Tab、Enter，再按 J、2、Esc。全程无需鼠标，窗口自动核对两次字段内容、按键归属和下层字段。Linux 可用 `checks/consumer/check-modal-linux.sh` 和 `GDK_SCALE=2 checks/consumer/check-modal-linux.sh` 在私有 Xvfb 中追加 GTK 组字提交与取消，需安装 `xdotool` 和 `xauth`。macOS 的 `MacWindowTest` 还会检查首次输入前的原生选区及系统无障碍焦点。
+
 ### 独立窗口的文件接收
 
 先构建对应平台的 [Consumer](checks/consumer)。macOS 用 `checks/consumer/check-files-macos.sh` 创建临时签名的测试应用，分别向首次启动和运行中的实例发送打开请求。Linux 用 `checks/consumer/check-files-linux.sh` 和 `GDK_SCALE=2 checks/consumer/check-files-linux.sh`，两个进程在私有 Xvfb 中拖放，需 GTK 3 开发包、`pkg-config`、`xauth` 和 `xdotool`。这两个脚本都可接收已编译的消费程序路径。Windows 在 `mingwX64Test` 中通过真实窗体消息投递 Unicode 文件列表，检查未启用窗口、长路径、网络共享和列表生存期。

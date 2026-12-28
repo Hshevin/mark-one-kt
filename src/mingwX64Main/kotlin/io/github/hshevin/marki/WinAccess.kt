@@ -14,6 +14,7 @@ class WinAccess(private var window: HWND, private val source: AccessibilitySourc
     private var area: Rect? = null
     private var density = 1.0
     private var link: AccessLink? = null
+    private var lifetime: AccessLifetime? = null
     private var binding: COpaquePointer? = null
     private var sent: Semantics? = null
 
@@ -37,7 +38,11 @@ class WinAccess(private var window: HWND, private val source: AccessibilitySourc
         val box = area ?: return null
         if (marki_win_access_request(l) == 0) return null
         if (binding == null) {
+            val token = AccessLifetime()
             val owner = AccessLink(object : AccessibilitySource by source {
+                override fun perform(serial: Long, act: Act, text: String?) =
+                    source.performWhileActive(serial, act, text, token)
+
                 override fun enableSemantics() {
                     source.enableSemantics()
                     // A returning tab or a composite of already-enabled panels can have a
@@ -51,6 +56,7 @@ class WinAccess(private var window: HWND, private val source: AccessibilitySourc
                 return null
             }
             link = owner
+            lifetime = token
             binding = handle
             marki_win_access_place(handle, box.x, box.y, box.w, box.h, density)
         }
@@ -59,8 +65,9 @@ class WinAccess(private var window: HWND, private val source: AccessibilitySourc
 
     fun sync() {
         val handle = binding ?: return
+        val token = lifetime ?: return
         val next = source.semantics
-        if (sent === next) return
+        if (!token() || sent === next) return
         sent = next
         next.withNativeNodes { nodes, count, focus -> marki_win_access_update(handle, nodes, count, focus) }
     }
@@ -68,6 +75,8 @@ class WinAccess(private var window: HWND, private val source: AccessibilitySourc
     fun hide() {
         area = null
         val handle = binding ?: return
+        lifetime?.retire()
+        lifetime = null
         val owner = link
         binding = null
         link = null

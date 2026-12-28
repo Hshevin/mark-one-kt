@@ -14,6 +14,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     val hits: List<Hit> get() = targets
 
     private var tree: SemanticTree? = null
+    private var modalDepth = 0
     private var current = false
     /** A platform panel can request a fresh paint on the first system query. */
     var requestFrame: (() -> Unit)? = null
@@ -35,6 +36,14 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         val entries = if (live != null) mutableListOf<Binding>() else null
         current = false
         scene.collect(bounds, entries, draw)
+        // A modal and the underlying page can use identical IDs. Compare the final layer
+        // once per frame so repainting the same dialog preserves its live objects.
+        if (modalDepth != scene.modalDepth) {
+            modalDepth = scene.modalDepth
+            live?.clear()
+            over = null
+            if (held != null) interrupted = true
+        }
         if (live == null || entries == null || tree !== live) return
         live.publish(entries)
         current = true
@@ -166,7 +175,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     fun move(point: Pt) { hover(point) }
 
     internal fun hover(point: Pt): Hit? {
-        held?.track?.invoke(point)
+        if (!interrupted) held?.track?.invoke(point)
         val next = targets.hitAt(point)
         val previous = over
         over = next?.id
@@ -187,7 +196,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         invalidate()
         // Keep the drag's initial coordinate system, but use the current button's action.
         if (first.track != null) {
-            if (targets.none { it.id == first.id && it.role == first.role && it.subject == first.subject && !it.passive }) {
+            if (!valid || targets.none { it.id == first.id && it.role == first.role && it.subject == first.subject && !it.passive }) {
                 first.cancel()
                 return
             }

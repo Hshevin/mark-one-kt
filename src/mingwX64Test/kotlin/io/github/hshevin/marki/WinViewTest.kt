@@ -569,6 +569,52 @@ class WinViewTest {
         }
     }
 
+    @Test fun hidingTheProviderAlsoCancelsAnInvokeAlreadyWaitingForAnEmbeddedFrame() =
+        embedded(object : SurfaceContent {}) { view, window ->
+            val area = Rect(0.0, 0.0, 190.0, 60.0)
+            val surface = view.surface
+            var calls = 0
+            fun draw() = view.paint(LayoutCanvas, area, 1.0, null) {
+                surface.frame(1.0) { hits, over, down ->
+                    val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
+                    surface.describe(scene, area) { scene.button("remove", "Remove document", area) { calls++ } }
+                }
+            }
+            surface.enableSemantics()
+            draw()
+            val serial = surface.semantics.nodes.single().serial
+            automation(window) {
+                find("Remove document")
+                val old = pattern(first(fragment(view.access)), 10000)
+                onWindow {
+                    surface.invalidate()
+                    assertEquals(0, invoke(old))
+                }
+                onWindow {
+                    // The provider has already accepted the queued action, but the surface
+                    // is waiting for its next layout. Hide it before the UI loop can deliver it.
+                    assertFalse(surface.perform(serial, Act.PRESS))
+                    draw()
+                    view.access.hide()
+                }
+                onWindow {
+                    assertEquals(0, calls)
+                    draw()
+                }
+                assertEquals(0x80040201.toInt(), invoke(old))
+            }
+            automation(window) {
+                find("Remove document")
+                val current = pattern(first(fragment(view.access)), 10000)
+                onWindow {
+                    surface.invalidate()
+                    assertEquals(0, invoke(current))
+                }
+                onWindow { draw() }
+                onWindow { assertEquals(1, calls) }
+            }
+        }
+
     @Test fun retiringATabDropsQueuedInvokesAndAnInvokeCanDestroyItsOwnWindow() =
         embedded(object : SurfaceContent {}) { view, window ->
             val area = Rect(0.0, 0.0, 200.0, 100.0)

@@ -208,6 +208,10 @@ strip.overflow?.let { box ->
 
 ## 菜单、列表与滚动
 
+带输入框的弹层可参考[页码示例](checks/consumer/src/commonMain/kotlin/consumer/Modal.kt)。在已经显示的独立窗口里，打开事件先设置弹层状态，调用 `window.invalidate()`，再调用 `window.focus(page, selectAll = true)`。框架会同步刷新布局，首次按键即可替换文本。绘制弹层时依次调用 `scene.modal()`、覆盖背景的 `scene.shield(...)` 和 `window.field(scene, page, box)`。把 `page` 保存在绘制回调之外。
+
+只有最后一次 `modal()` 后登记的字段可以获得焦点或参与 Tab 导航。字段的 Enter 和 Esc 交给 `fieldKey`，组字期间由系统输入法处理。菜单没有活动字段时仍由 `key` 处理。在事件中关闭弹层时调用 `window.finishText()` 并重新请求绘制。切换层级会取消之前排队的读屏动作和未完成的控件按压。同层复用按钮操作不同对象时仍需传入不同的 `subject`。
+
 - 每次弹出新建一个 [MenuState](src/commonMain/kotlin/io/github/hshevin/marki/Menu.kt)，给菜单项稳定的 `id` 和 `label`。应用先结束编辑和指针操作，最后绘制菜单。菜单打开时把按键、滚轮优先转交给它。选择后先收起再执行，方向键和 Tab 跳过禁用项。自绘弹层用 `scene.modal()` 清掉底层命中、描述和字段顺序，用 `scene.shield` 拦截背景点击。
 - 在绘制前调用 `menu.frame(anchor, bounds)` 可取得弹出框的逻辑矩形。与 `paint` 传入相同的锚点和可用区域。查询不会移动焦点、改变滚动位置或登记控件。菜单已关闭或可用区域为空时返回零面积。给 `WinView.paint` 的 `overlay` 传宿主客户区坐标，只有在局部坐标中计算时才补上相应原点。没有菜单时传 `null`。
 - 色板可用 `MenuEntry("ink", "靛蓝", checked = selected, swatch = Rgba(62, 78, 160)) { chooseInk() }`。色点与勾选标记分开绘制，空间不足时优先保留文字。为颜色提供明确名称，读屏仍使用 `label`、`detail` 和 `checked`。
@@ -242,6 +246,8 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 
 - 使用宿主逻辑坐标的区域保留默认原点，使用局部坐标的区域只加一次 `origin`。各区域的控件可以同名，合并后控件和父项的 ID 会加区域前缀。给 `focusedRegion` 传入拥有键盘焦点的区域 ID。该区不存在或无焦点时不指定焦点。省略时优先使用最近接受读屏聚焦的区域，再选最上层有焦点的区域。
 - 移动、换序和改名会保留同一控件的编号。移除、换源或更换区域 `subject` 会使旧动作失效。切换文档时立即 `update`，撤下全部区域时调用 `clear()`。二者都不会关闭子视图。子源仍自行请求重绘，宿主在实际绘制各区后再次提交列表。
+- 弹窗接管输入时应立即切换原生读屏入口。下面三种切换都会取消等待嵌入视图绘制的旧操作。即使在同一轮事件中关闭弹窗，旧的按下、聚焦和编辑请求也不会在正文恢复后补执行。
+- macOS 用 `MacView.accessibilityOverlay(child)`，关闭弹窗时传 `null`。宿主自行创建 `MacAccess` 时设置其 `overlay`，销毁时调用 `detach()`。
 - Windows 用一个 `WinAccess(hwnd, merged)`，对完整客户区调用 `place(client, scale)`。把 `WM_GETOBJECT` 交给这个入口，每次更新后调用 `sync()`。弹窗独占时先 `hide()`，关闭后重新 `place`。不要把同一条查询继续转给正文的 `WinView`。
 - GTK 3 将 `GtkAccess.widget` 放入容器，绘制后调用 `showRegions(merged)`。状态变化时用 `invalidate()` 立即挡住旧动作，并由宿主请求下一帧。独占面板沿用 `show(controls, offset)`，关闭后再 `showRegions(merged)`。用 `show(null)` 撤下当前树，移除控件前调用 `close()`。
 
