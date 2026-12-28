@@ -692,4 +692,73 @@ class RegionTest {
         assertFalse(surface.targets.any { it.id == "rename.scroll" })
         assertTrue(ui.scroll.maximum > 0)
     }
+
+    @Test fun aLiveFormDoesNotExpandTheRequestOfItsStationarySibling() {
+        val value = stateOf(0)
+        val calls = mutableListOf<String>()
+        val editor = TextField("name", "Name", "Ada")
+        var formDeclarations = 0
+        var action: () -> Unit = { calls += "old" }
+        body = {
+            region("count", Unit, Size(height = 41.0)) {
+                button("add", value.value.toString()) { value.value++ }
+            }
+            region("profile", action, Size(height = 210.0)) {
+                formDeclarations++
+                form("save", "Name", onSubmit = action) { field(editor) }
+            }
+        }
+        paint(420.0)
+        val area = Rect(0.0, 0.0, 420.0, 41.0)
+        assertEquals(area, ui.observation?.areaFor(value))
+        value.value++
+        assertTrue(surface.refreshActions())
+        assertEquals(area, ui.observation?.areaFor(value))
+        assertEquals(2, formDeclarations)
+        val oldSubmit = hit("profile/save/submit")
+        action = { calls += "new" }
+        window.invalidate()
+        assertTrue(surface.refreshActions())
+        oldSubmit.run()
+        assertTrue(calls.isEmpty())
+        assertTrue(ui.fieldKey(editor, Key("enter")))
+        assertEquals(listOf("new"), calls)
+    }
+
+    @Test fun popupAndNestedMotionStillRequireFullDamageBesideALiveForm() {
+        val value = stateOf(0)
+        var animated = false
+        val observer = assertNotNull(ui.observation)
+        val editor = TextField("name", "Name", "Ada")
+        body = {
+            region("count", Unit, Size(height = 41.0)) {
+                button("add", value.value.toString()) { value.value++ }
+            }
+            region("outer", animated, Size(height = 280.0)) {
+                if (animated) region("moving", Unit) {
+                    motionLayer("offset", MotionPose(x = 5.0)) { text("label", "Moved") }
+                }
+                form("entry", "Entry", onSubmit = {}) { field(editor) }
+                menuButton("more", "More") { listOf(MenuEntry("dismiss", "Dismiss") {}) }
+            }
+        }
+        val first = Rect(0.0, 0.0, 420.0, 41.0)
+        paint(420.0)
+        assertEquals(first, observer.areaFor(value))
+        hit("outer/more").run()
+        paint(420.0)
+        assertNotNull(ui.popup)
+        assertNull(observer.areaFor(value))
+        assertTrue(ui.key(Key("escape")))
+        paint(420.0)
+        assertEquals(first, observer.areaFor(value))
+        animated = true
+        paint(420.0)
+        value.value++
+        assertTrue(surface.refreshActions())
+        assertNull(observer.areaFor(value))
+        animated = false
+        paint(420.0)
+        assertEquals(first, observer.areaFor(value))
+    }
 }

@@ -33,8 +33,12 @@ fun Ui.region(
         pass.add(entry)
     }
     parent?.children?.add(entry)
-    if (entry.dynamic) parent?.dynamic = true
+    parent?.restrict(entry.policy)
 }
+
+/** A live form must be declared again, but its bounds can remain unchanged. A modal or
+ * animated group additionally affects drawing outside the current layout. */
+internal enum class RegionPolicy { REUSE, REDECLARE, REDRAW_ALL }
 
 /** A declaration captures only its own reads. A changed nested declaration reopens the path to
  * it so that the parent supplies fresh inputs. Other branches still replay independently. */
@@ -45,13 +49,21 @@ internal class Region(
     val reads = StateReads()
     val sites = IdSites()
     val children = mutableListOf<Region>()
-    var dynamic = false
+    var policy = RegionPolicy.REUSE
+        private set
+
+    fun restrict(next: RegionPolicy) {
+        policy = maxOf(policy, next)
+    }
 
     fun current(): Boolean = reads.current() && node.regionLayout?.valid() != false &&
         children.all { it.current() }
 }
 
-/** The opaque identity changes with unobserved inputs. Retaining it never holds an old action. */
+/** The path and bounds identify the live region. Keep only value metadata from its declaration,
+ * never its inputs, controls, validation or submit callbacks. */
+private data class LiveGeometry(val type: KClass<*>, val theme: Theme, val size: Size, val subject: String?)
+
 internal data class RegionPlacement(val identity: Any, val bounds: Rect, val area: Rect?)
 
 /** One successful declaration, independently of the last on-screen geometry. Never retain a
@@ -83,6 +95,7 @@ internal class RegionPass(
     private var paintedTheme: Theme? = null
     private var painted: Map<String, RegionPlacement>? = null
     private var hints: Map<String, RegionPlacement> = emptyMap()
+    private var redrawAll = false
     val cancelled get() = revision != store.revision
 
     fun find(path: String, inputs: Any?, theme: Theme, size: Size, bounded: Boolean, type: KClass<*>): Region? {
@@ -94,7 +107,8 @@ internal class RegionPass(
     }
 
     fun add(region: Region) {
-        if (!region.dynamic && environment != null)
+        if (region.policy == RegionPolicy.REDRAW_ALL) redrawAll = true
+        if (region.policy == RegionPolicy.REUSE && environment != null)
             region.node.regionLayout = RegionLayout(region.children.mapNotNull { it.node.regionLayout })
         active[region.path] = region
     }
@@ -110,20 +124,22 @@ internal class RegionPass(
         // A borrowed or detached scene has no proven coordinates in this Surface. It must not
         // advance the reference frame for the next real paint.
         if (scene.nativeSurface !== host) return host.expandDamage()
-        if (store.paintedTheme != null && store.paintedTheme != theme) host.expandDamage()
+        val full = redrawAll || overlay || scene.layer != null || scene.capturesLayer || scene.suspendNative
+        if (full || store.paintedTheme != null && store.paintedTheme != theme) host.expandDamage()
         if (!scene.layoutOnly) paintedTheme = theme
         if (active.isEmpty() && store.painted.isEmpty()) return
-        val clip = if (overlay || scene.layer != null || scene.capturesLayer || scene.suspendNative) null
-            else scene.nativeClip(bounds)
+        val clip = if (full) null else scene.nativeClip(bounds)
         val origin = scene.offset + bounds.topLeft
         val next = mutableMapOf<String, RegionPlacement>()
         for ((path, region) in active) {
             val at = region.node.bounds.translate(origin.x, origin.y)
-            val area = if (region.bounded && !region.dynamic) clip?.intersection(at) else null
-            next[path] = RegionPlacement(region.identity, at, area)
+            val area = if (region.bounded && region.policy == RegionPolicy.REUSE) clip?.intersection(at) else null
+            val identity = if (region.policy == RegionPolicy.REDECLARE)
+                LiveGeometry(region.contentType, region.node.theme, region.node.size, subject) else region.identity
+            next[path] = RegionPlacement(identity, at, area)
         }
         val moved = store.painted != next
-        if (moved) host.expandDamage()
+        if (moved && !full) host.expandDamage()
         if (!scene.layoutOnly || !moved) hints = next
         if (!scene.layoutOnly) painted = next
     }
@@ -138,7 +154,7 @@ internal class RegionPass(
             region.node.regionLayout?.subscribe(area)
             if (stable) region.node.regionLayout?.changed = false else region.node.regionLayout = null
         }
-        active.values.removeAll { it.dynamic }
+        active.values.removeAll { it.policy != RegionPolicy.REUSE }
         store.entries = active
         store.environment = if (active.isEmpty() || !stable) null else environment
         store.subject = if (active.isEmpty()) null else subject
