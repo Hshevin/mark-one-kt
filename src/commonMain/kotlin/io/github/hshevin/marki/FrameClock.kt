@@ -62,6 +62,11 @@ internal class FrameQueue(
         arm()
     }
 
+    /** A host may resume drawing a child directly without sending it a window message. */
+    fun resumeIfNeeded() {
+        if (waiting != null && !armed && !dispatching) changed()
+    }
+
     fun next(ready: () -> Unit): Cancellation {
         if (closed) return Cancellation {}
         val group = waiting ?: linkedMapOf<() -> Unit, Ticket>().also { waiting = it }

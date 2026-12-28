@@ -188,6 +188,25 @@ class FrameClockTest {
         assertEquals(1, redraws)
     }
 
+    @Test fun aHostPaintCanResumeAMissedShowWithoutReplacingALiveRequest() {
+        display.visible = false
+        frames.next {}
+        frames.resumeIfNeeded()
+        assertNull(alarm)
+        display.visible = true
+        frames.resumeIfNeeded()
+        val token = assertNotNull(display.pending)
+        val timeout = assertNotNull(alarm)
+        frames.resumeIfNeeded()
+        assertSame(token, display.pending)
+        assertSame(timeout, alarm)
+        display.pulse(1L)
+        frames.resumeIfNeeded()
+        assertEquals(1, redraws)
+        assertEquals(1, display.requests)
+        assertFalse(frames.armed)
+    }
+
     @Test fun watchdogIsDistinctFromUnavailableAndRealSignalsWinAgainAfterRecovery() {
         frames.next {}
         val timeout = delay
