@@ -58,7 +58,7 @@ val bounce = keyframes(Keyframe(0, 0.0), Keyframe(240, 1.1), Keyframe(360, 1.0))
 | 立即结束 | `p.snapTo(0.0)` |
 | 根据当前速度惯性滑行 | `p.fling(velocity = 240.0, friction = 6.0)` |
 
-速度单位为每秒的数值变化量。只在 UI 线程使用。每个 Surface 共享一次性刷新定时器，空闲、隐藏或关闭时释放。测试可传 `val clock = MotionClock { now }` 给 `UiState(clock, host)` 和 `MotionValue(0.0, clock)`，推进毫秒数后显式绘制。替换一个仍有宿主的区域时调用 `ui.clear()`。
+速度单位为每秒的数值变化量。只在 UI 线程使用。同一个 Surface 的动效共享[下一帧请求](../frame-clock.md)，空闲、隐藏或关闭时停止派发。无法获得原生信号时才用定时器补帧。测试可传 `val clock = MotionClock { now }` 给 `UiState(clock, host)` 和 `MotionValue(0.0, clock)`，推进毫秒数后显式绘制。替换一个仍有宿主的区域时调用 `ui.clear()`。
 
 ## 绘制和输入边界
 
