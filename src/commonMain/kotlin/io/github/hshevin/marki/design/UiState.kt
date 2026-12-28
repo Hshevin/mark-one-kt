@@ -44,6 +44,7 @@ class UiState(
 
     val scroll = ScrollState()
     internal val forms = Forms(this)
+    internal val textMeasurements = TextMeasurements()
     private val dialogs = Dialogs(this)
     private val observation = host?.let(::UiObservation)
     internal var transitions = if (host != null && animate) Transitions({ _, ready -> host.nextFrame(ready) }) {} else null
@@ -79,7 +80,9 @@ class UiState(
         val effects = timeline
         effects?.begin(transitions?.now ?: 0L)
         try {
-            contents(scene, bounds, theme, observer, body, IdRegistry(regionId, effects, reduced))
+            textMeasurements.within(scene, host) {
+                contents(scene, bounds, theme, observer, body, IdRegistry(regionId, effects, reduced))
+            }
             effects?.end()
             if (host?.closed == true) return clear()
             if (effects?.retained == true) {
@@ -262,6 +265,7 @@ class UiState(
 
     /** Release captured row providers and menu callbacks when replacing this region. */
     fun clear() {
+        textMeasurements.clear()
         dialogs.clear()
         forms.clear()
         endLifetime()
