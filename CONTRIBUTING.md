@@ -85,6 +85,20 @@ for scale in 1 2; do
 done
 ```
 
+### 图块和可选 PDF 渲染
+
+按 [图块示例](docs/tiles.md) 在各平台分别运行 `--check` 与 `--smoke`。该示例不依赖 PDFium。
+
+需要验证 PDF 像素接入时，另行运行[联合检查](checks/pdf-drawing/src/nativeMain/kotlin/verification/Main.kt)。只有该工程同时引用 Core 和独立的 PDFium 组合构建。准备与目标架构匹配的原生库，将 `MARKI_PDFIUM` 设为可信的绝对路径。以 macOS 为例。
+
+```sh
+./gradlew -p checks/pdf-drawing linkDebugExecutableMacosArm64
+checks/pdf-drawing/build/bin/macosArm64/debugExecutable/PdfDrawing.kexe \
+    "$MARKI_PDFIUM" "$PWD/pdfium/src/withPdfiumTest/sample.pdf"
+```
+
+Linux 用 `linkDebugExecutableLinuxX64` 和 `linuxX64/debugExecutable/PdfDrawing.kexe`，Windows 用 `linkDebugExecutableMingwX64` 和 `mingwX64/debugExecutable/PdfDrawing.exe`。传入同一份样本。检查在后台直接填充带步幅的子区域，关闭文档和库后用源矩形绘图，释放源图再局部重绘。四种旋转分别启用和关闭批注。验证子区域外的行填充及邻像素保持不变，并与独立渲染结果逐像素比对。
+
 ## 来源
 
 初次导入从 Rhenium 的 `6ccc5d0ad922ff8589c03365a204659d54f5b60e` 提取 `desktop/kit` 的 22 次相关提交。筛选历史会改变提交号，提取后的末次提交是 `217c4c6`。同一版本的 `Pt`、`Rect`、`Rgba`、Gradle Wrapper 及许可单独导入。历史中早期提交用于溯源，独立构建从 `b5675f1` 起可用。
