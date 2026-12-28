@@ -12,6 +12,49 @@ class NativeImageTest {
     private val blue = Rgba(0, 0, 255)
     private val clear = Rgba(0, 0, 0, 0)
 
+    @Test fun nativeLimitIncludesPaddingAndNeverOverflows() {
+        for ((w, h, pitch) in listOf(
+            Triple(16384, 8192, 65540), Triple(16384, 8193, 65536), Triple(32768, 1, 131072),
+            Triple(1, 3, Int.MAX_VALUE - 3), Triple(Int.MAX_VALUE, 1, 4), Triple(1, 1, Int.MIN_VALUE),
+        )) assertFailsWith<IllegalArgumentException> {
+            RasterImage.fromNative(w, h, RasterFormat.BGRX, pitch, RasterImage.LARGE_IMAGE_PIXELS) { _, _ -> fail() }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            RasterImage.fromNative(16384, 8192, RasterFormat.BGRX) { _, _ -> fail() }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            RasterImage.fromNative(2, 2, RasterFormat.BGRX, 12, 5) { _, _ -> fail() }
+        }
+        RasterImage.fromNative(2, 2, RasterFormat.BGRX, 12, 6) { data, pitch ->
+            data[pitch + 6] = 255u
+        }.use { assertEquals(red, it.pixel(1, 1)) }
+    }
+
+    @Test fun wideImportsMeetAtTileBoundariesWithFilteringReflectionAndOpacity() {
+        val width = 8193
+        RasterImage.fromNative(width, 5, RasterFormat.BGRX, width * 4 + 12,
+            RasterImage.LARGE_IMAGE_PIXELS) { data, pitch ->
+            for (y in 0..4) for (x in 0 until width)
+                data[y * pitch + 4 * x + if (x % 2 == 0) 2 else 0] = 255u
+        }.use { image ->
+            for (mirror in listOf(false, true)) for (sample in ImageSampling.entries) {
+                offscreen(36, 6) { canvas ->
+                    val matrix = if (mirror) Affine(a = -1.0, tx = 36.0) else Affine()
+                    canvas.transformed(matrix) {
+                        canvas.image(image, Rect(18.0 - 4096.0 * 1.25, 0.0, width * 1.25, 6.0),
+                            opacity = .5, sampling = sample)
+                    }
+                }.use { draw ->
+                    for (i in 0 until 36) {
+                        val pixel = draw.pixel(if (mirror) 35 - i else i, 3)
+                        assertTrue(pixel.a in 126..129, "gap or overlap at $i: $pixel")
+                        assertTrue(pixel.r + pixel.b in 249..260, "lost interpolation at $i: $pixel")
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun paddedBgrxSubrectangleUsesTheOriginalStrideAndIgnoresX() {
         val image = RasterImage.fromNative(13, 9, RasterFormat.BGRX, 64) { base, stride ->
             assertEquals(64, stride)

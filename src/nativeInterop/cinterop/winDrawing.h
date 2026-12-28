@@ -5,6 +5,8 @@
 // Keep the immutable, device-independent source outside COM. A window may lose its target
 // or be replaced between draws, and the final owner can release these bytes on another thread.
 KitImage *marki_image_new(int width, int height, int row_bytes, int opaque) {
+    if (width < 1 || width > 32767 || height < 1 || height > 32767 || row_bytes % 4 != 0 ||
+        row_bytes < width * 4 || row_bytes > 536870912 / height) return nullptr;
     KitImage *image = (KitImage *)calloc(1, sizeof(KitImage));
     if (!image) return nullptr;
     image->pixels = (int *)calloc(height, row_bytes);
@@ -43,6 +45,8 @@ struct Imaging {
 };
 
 KitImage *marki_image_decode(const char *path, const void *bytes, int count, int max_side, int max_pixels) {
+    if (max_side < 1 || max_side > 32767 || max_pixels < 1 || max_pixels > 134217728 ||
+        (!path && (!bytes || count < 1))) return nullptr;
     Imaging codec = {};
     KitImage *image = nullptr;
     IWICStream *stream = nullptr;
@@ -168,6 +172,58 @@ int marki_bitmap_end(void *canvas, KitImage *image, int keep) {
     return ok;
 }
 
+// Use a one-pixel apron for bilinear interpolation. The brush maps each texel to the same
+// destination as the whole image. Pixel-aligned coverage is disjoint even with partial opacity.
+static bool imageTiles(ID2D1RenderTarget *target, KitImage *image, const D2D1_BITMAP_PROPERTIES &props,
+                       int limit, int left, int top, int right, int bottom,
+                       double sx, double sy, double sw, double sh, double x, double y, double w, double h,
+                       double opacity, bool nearest) {
+    if (limit <= 2) return false;
+    const int tile = limit > 2050 ? 2048 : limit - 2;
+    const double kx = w / sw, ky = h / sh;
+    D2D1::Matrix3x2F matrix;
+    target->GetTransform(&matrix);
+    const auto screen = target->GetSize();
+    const auto previous = target->GetAntialiasMode();
+    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+    bool ok = true;
+    for (int j = top; j < bottom && ok; j += tile) {
+        int j1 = j + tile < bottom ? j + tile : bottom;
+        double y0 = j == top ? y : y + (j - sy) * ky;
+        double y1 = j1 == bottom ? y + h : y + (j1 - sy) * ky;
+        for (int i = left; i < right && ok; i += tile) {
+            int i1 = i + tile < right ? i + tile : right;
+            double x0 = i == left ? x : x + (i - sx) * kx;
+            double x1 = i1 == right ? x + w : x + (i1 - sx) * kx;
+            if (matrix._12 == 0 && matrix._21 == 0) {
+                double a = x0 * matrix._11 + matrix._31, b = x1 * matrix._11 + matrix._31;
+                double c = y0 * matrix._22 + matrix._32, d = y1 * matrix._22 + matrix._32;
+                if (fmax(a, b) < 0 || fmin(a, b) > screen.width ||
+                    fmax(c, d) < 0 || fmin(c, d) > screen.height) continue;
+            }
+            int l = i - (!nearest && i > left), r = i1 + (!nearest && i1 < right);
+            int t = j - (!nearest && j > top), b = j1 + (!nearest && j1 < bottom);
+            ID2D1Bitmap *bitmap = nullptr;
+            ID2D1BitmapBrush *brush = nullptr;
+            ok = SUCCEEDED(target->CreateBitmap(D2D1::SizeU(r-l, b-t), image->pixels + t * image->stride + l,
+                                                image->stride * 4, props, &bitmap)) &&
+                 SUCCEEDED(target->CreateBitmapBrush(bitmap, &brush));
+            if (ok) {
+                brush->SetOpacity((float)opacity);
+                brush->SetInterpolationMode(nearest ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR :
+                                                     D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                brush->SetTransform(D2D1::Matrix3x2F((float)kx, 0, 0, (float)ky,
+                    (float)(x + (l - sx) * kx), (float)(y + (t - sy) * ky)));
+                target->FillRectangle(D2D1::RectF((float)x0, (float)y0, (float)x1, (float)y1), brush);
+            }
+            release(brush);
+            release(bitmap);
+        }
+    }
+    target->SetAntialiasMode(previous);
+    return ok;
+}
+
 int marki_draw_image(void *canvas, KitImage *image, double sx, double sy, double sw, double sh,
                      double x, double y, double w, double h, double opacity, int nearest) {
     WinCanvas *k = (WinCanvas *)canvas;
@@ -178,6 +234,11 @@ int marki_draw_image(void *canvas, KitImage *image, double sx, double sy, double
     // The source always uses pixel units. Only the target carries the display DPI.
     const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
         image->opaque ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
+    const UINT maximum = k->target->GetMaximumBitmapSize();
+    const int limit = maximum > 4096 ? 4096 : (int)maximum;
+    if (width > limit || height > limit)
+        return imageTiles(k->target, image, props, limit, left, top, left + width, top + height,
+                          sx, sy, sw, sh, x, y, w, h, opacity, nearest != 0);
     ID2D1Bitmap *bitmap = nullptr;
     if (FAILED(k->target->CreateBitmap(D2D1::SizeU(width, height), image->pixels + top * image->stride + left,
         image->stride * 4, props, &bitmap))) return 0;

@@ -13,6 +13,26 @@ class RasterPixelsTest {
     // 2x2 RGBA8. Red and half-green over blue and a transparent pixel.
     private val png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4nGP4z8DwHwgbGIA0kM3AAAA63AV8f9cjHAAAAABJRU5ErkJggg=="
 
+    @Test fun explicitLimitIsPerImportAndNeverAppliesToOffscreenBuffers() {
+        assertTrue(validImageSize(16384, 8192, RasterImage.LARGE_IMAGE_PIXELS))
+        assertTrue(validImageSize(32767, 4096, RasterImage.LARGE_IMAGE_PIXELS))
+        assertFalse(validImageSize(32768, 1, RasterImage.LARGE_IMAGE_PIXELS))
+        assertFalse(validImageSize(16384, 8193, RasterImage.LARGE_IMAGE_PIXELS))
+        assertFalse(validImageSize(16384, 8192))
+        assertFalse(validImageSize(Int.MAX_VALUE, Int.MAX_VALUE, RasterImage.LARGE_IMAGE_PIXELS))
+        val bytes = Base64.decode(png)
+        assertNull(RasterImage.decode(bytes, maxPixels = 3))
+        assertNotNull(RasterImage.decode(bytes, maxPixels = 4)).close()
+        assertNotNull(RasterImage.decode(bytes)).close()
+        for (limit in listOf(0, -1, RasterImage.LARGE_IMAGE_PIXELS + 1, Int.MAX_VALUE)) {
+            assertFailsWith<IllegalArgumentException> { RasterImage.decode(bytes, limit) }
+            assertFailsWith<IllegalArgumentException> { RasterImage.load("missing.png", limit) }
+        }
+        assertFailsWith<IllegalArgumentException> { RasterImage.fromRgba(2, 2, ByteArray(16), maxPixels = 3) }
+        RasterImage.fromRgba(2, 2, ByteArray(16), maxPixels = 4).close()
+        assertFailsWith<IllegalArgumentException> { OffscreenBuffer(8000, 4001) }
+    }
+
     @Test fun decodeCopiesBytesAndDrawsPhysicalSourcePixelsAtLogicalCoordinates() {
         val bytes = Base64.decode(png)
         assertNotNull(RasterImage.decode(bytes)).use { src ->

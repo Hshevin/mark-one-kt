@@ -43,6 +43,8 @@ static void marki_mac_opaque(CGContextRef context) {
 
 // Preflight dimensions before ImageIO decompresses the first frame. The caller releases the CGImage.
 static CGImageRef marki_mac_decode(NSString *path, const void *bytes, int count, int side, int limit) {
+    if (side < 1 || side > 32767 || limit < 1 || limit > 134217728 ||
+        (!path && (!bytes || count < 1))) return NULL;
     CGImageSourceRef source = NULL;
     if (path) {
         source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
@@ -60,8 +62,10 @@ static CGImageRef marki_mac_decode(NSString *path, const void *bytes, int count,
             NSDictionary *info = (__bridge NSDictionary *)properties;
             NSInteger w = [info[(__bridge NSString *)kCGImagePropertyPixelWidth] integerValue];
             NSInteger h = [info[(__bridge NSString *)kCGImagePropertyPixelHeight] integerValue];
-            if (w > 0 && h > 0 && w <= side && h <= side && w * h <= limit)
-                image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+            if (w > 0 && h > 0 && w <= side && h <= side && w <= limit / h) {
+                NSDictionary *options = @{(__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES};
+                image = CGImageSourceCreateImageAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+            }
             CFRelease(properties);
         }
     }

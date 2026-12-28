@@ -57,21 +57,38 @@ class RasterImage internal constructor(private val storage: ImagePixels) : AutoC
         private const val READING = 1
         private const val CLOSED = 2
 
+        /** Largest explicit budget for one raster import. Default imports stay at 32 million pixels. */
+        const val LARGE_IMAGE_PIXELS: Int = 134_217_728
+
         /** Read the first frame using the platform decoder. Returns null on failure. */
-        fun load(path: String): RasterImage? {
+        fun load(path: String): RasterImage? = load(path, MAX_IMAGE_PIXELS)
+
+        /** Limit this decode only. Reject dimensions over 32767 or [maxPixels] before allocating. */
+        fun load(path: String, maxPixels: Int): RasterImage? {
+            checkPixelBudget(maxPixels)
             if (path.isEmpty() || '\u0000' in path) return null
-            return decodePixels(path, null)?.let(::RasterImage)
+            return decodePixels(path, null, maxPixels)?.let(::RasterImage)
         }
 
         /** Decode an encoded image (PNG or JPEG). No reference to [bytes] is kept. */
-        fun decode(bytes: ByteArray): RasterImage? {
+        fun decode(bytes: ByteArray): RasterImage? = decode(bytes, MAX_IMAGE_PIXELS)
+
+        /** Same limit as [load], applied to the decoded dimensions, not the compressed byte count. */
+        fun decode(bytes: ByteArray, maxPixels: Int): RasterImage? {
+            checkPixelBudget(maxPixels)
             if (bytes.isEmpty()) return null
-            return decodePixels(null, bytes)?.let(::RasterImage)
+            return decodePixels(null, bytes, maxPixels)?.let(::RasterImage)
         }
 
         /** Copy top-down RGBA8 pixels with straight alpha, optionally with padding between rows. */
-        fun fromRgba(width: Int, height: Int, bytes: ByteArray, rowBytes: Int = width * 4): RasterImage {
-            checkSize(width, height)
+        fun fromRgba(width: Int, height: Int, bytes: ByteArray, rowBytes: Int = width * 4): RasterImage =
+            fromRgba(width, height, bytes, rowBytes, MAX_IMAGE_PIXELS)
+
+        /** Copy into a tightly packed image. The caller owns the source, including any row padding. */
+        fun fromRgba(
+            width: Int, height: Int, bytes: ByteArray, rowBytes: Int = width * 4, maxPixels: Int,
+        ): RasterImage {
+            checkSize(width, height, maxPixels)
             require(rowBytes >= width * 4 && (height - 1L) * rowBytes + width * 4 <= bytes.size) {
                 "Incomplete RGBA buffer or invalid row stride"
             }
@@ -108,11 +125,16 @@ fun offscreen(width: Int, height: Int, scale: Double = 1.0, paint: (Canvas) -> U
 internal const val MAX_IMAGE_PIXELS = 32_000_000
 internal const val MAX_IMAGE_SIDE = 32767
 
-internal fun validImageSize(width: Int, height: Int) = width in 1..MAX_IMAGE_SIDE &&
-    height in 1..MAX_IMAGE_SIDE && width.toLong() * height <= MAX_IMAGE_PIXELS
+internal fun checkPixelBudget(maxPixels: Int) {
+    require(maxPixels in 1..RasterImage.LARGE_IMAGE_PIXELS) { "Invalid image pixel budget: $maxPixels" }
+}
 
-internal fun checkSize(width: Int, height: Int) {
-    require(validImageSize(width, height)) { "Invalid or oversized image: ${width}x$height" }
+internal fun validImageSize(width: Int, height: Int, maxPixels: Int = MAX_IMAGE_PIXELS) =
+    width in 1..MAX_IMAGE_SIDE && height in 1..MAX_IMAGE_SIDE && width.toLong() * height <= maxPixels
+
+internal fun checkSize(width: Int, height: Int, maxPixels: Int = MAX_IMAGE_PIXELS) {
+    checkPixelBudget(maxPixels)
+    require(validImageSize(width, height, maxPixels)) { "Invalid or oversized image: ${width}x$height" }
 }
 
 internal inline fun allocate(
@@ -140,4 +162,4 @@ internal interface ImagePixels : AutoCloseable {
 }
 
 internal expect fun newPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): ImagePixels
-internal expect fun decodePixels(path: String?, bytes: ByteArray?): ImagePixels?
+internal expect fun decodePixels(path: String?, bytes: ByteArray?, maxPixels: Int): ImagePixels?

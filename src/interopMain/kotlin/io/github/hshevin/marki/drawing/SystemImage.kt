@@ -17,9 +17,9 @@ private class SystemPixels(ptr: CPointer<KitImage>) : NativePixels(
 internal actual fun newPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): ImagePixels =
     SystemPixels(checkNotNull(marki_image_new(width, height, rowBytes, if (opaque) 1 else 0)) { "Cannot allocate a bitmap" })
 
-internal actual fun decodePixels(path: String?, bytes: ByteArray?): ImagePixels? {
-    val data = if (bytes == null) marki_image_decode(path, null, 0, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS)
-        else bytes.usePinned { marki_image_decode(null, it.addressOf(0), bytes.size, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS) }
+internal actual fun decodePixels(path: String?, bytes: ByteArray?, maxPixels: Int): ImagePixels? {
+    val data = if (bytes == null) marki_image_decode(path, null, 0, MAX_IMAGE_SIDE, maxPixels)
+        else bytes.usePinned { marki_image_decode(null, it.addressOf(0), bytes.size, MAX_IMAGE_SIDE, maxPixels) }
     return data?.let(::SystemPixels)
 }
 

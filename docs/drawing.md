@@ -179,7 +179,22 @@ fun paintRegion(target: COpaquePointer, picture: RasterImage, box: Rect) {
 | Linux x64 | GdkPixbuf 解码，Cairo 的 RGB24 或 ARGB32 表面直接使用框架持有的像素。原生写入后标记内容更新，读回前刷新表面 |
 | Windows x64 | WIC 解码，Direct2D 使用设备无关的原始图像创建当前目标的位图。只上传源矩形覆盖的像素。离屏局部绘制使用更新区大小的 WIC 目标，经 Direct2D 恢复原像素，`EndDraw` 后读回有效行。首次使用遮罩时检查两像素实际结果，提供程序忽略遮罩时改用兼容位图合成 |
 
-2048 × 2048 紧密排列的四通道图像占 16 MiB。`fromNative` 直接接收生产者的写入，`fromRgba` 要拷贝和预乘，`copyRgba` 和 `snapshot` 都会分配整张图的副本。系统解码、滤波、设备上传和 PNG 编码仍可能分配额外内存。单边限 32,767 像素，总像素限 32,000,000，原生写入含行尾填充最多 128,000,000 字节。设备资源不足或不支持目标尺寸时，创建和绘制可能失败。尺寸、缩放、透明度、路径顺序和行距不合法会抛 `IllegalArgumentException`。
+2048 × 2048 紧密排列的四通道图像占 16 MiB。`fromNative` 直接接收生产者的写入，`fromRgba` 要拷贝和预乘，`copyRgba` 和 `snapshot` 都会分配整张图的副本。单边始终限 32,767 像素。默认导入和离屏画布限 32,000,000 像素，默认原生写入含行尾填充最多 128,000,000 字节。
+
+### 显式导入大图
+
+需要时只对这一次导入传 `maxPixels`。范围为 1 到 `RasterImage.LARGE_IMAGE_PIXELS`（134,217,728），不改变同进程的其他导入或离屏分配。例如读取一张 16,384 × 8,192 的全景图并只显示可见区域。
+
+```kotlin
+val panorama = RasterImage.load(path, maxPixels = RasterImage.LARGE_IMAGE_PIXELS)
+    ?: error("无法解码图片或图像超出预算")
+// 保存图像直到不再绘制，换图或关窗时调用 panorama.close()
+canvas.image(panorama, destination, source = visiblePixels)
+```
+
+`decode(bytes, maxPixels = …)`、`fromRgba(width, height, bytes, rowBytes, maxPixels = …)` 和 `fromNative(width, height, format, rowBytes, maxPixels = …) { base, stride -> … }` 使用同一预算。`fromNative` 把行填充也计入预算，`rowBytes × height` 不得超过 `4 × maxPixels`。`fromRgba` 只分配紧密排列的目标。512 MiB 是单份最大像素缓冲区的大小。解码、缩放、上传、新旧图交接和导出都会增加峰值，避免同时保留多份原图。
+
+无效预算、手动写入时的非法尺寸和行距会抛 `IllegalArgumentException`。解码器拒绝图片或无法创建目标时返回 `null`，原生写入分配失败时不会调用 `fill`，`fill` 抛错时回收未发布的图像。设备资源不足时绘制仍可能失败。Direct2D 会依据目标的位图上限分块上传大源区，在线性采样的内边缘多取一个相邻像素。应用仍应只提交可见的源区。
 
 [Canvas](../src/commonMain/kotlin/io/github/hshevin/marki/Canvas.kt) 原有必需方法和 `Scene` 构造方式不变。MarkI 原生画布实现 [DrawingCanvas](../src/commonMain/kotlin/io/github/hshevin/marki/drawing/Drawing.kt)。旧宿主和仅用于输入布局的画布上，`scene.supportsDrawing` 为假，新增图像和路径操作不绘制，变换与路径裁剪跳过整块，避免意外绘制未裁剪的内容。要支持新能力，自定义后端可实现 `DrawingCanvas`，用 `VectorPath.replay` 读取命令，按 `ImageRegion` 的有效源、目标矩形及透明度绘制，保存并恢复裁剪和变换。
 
