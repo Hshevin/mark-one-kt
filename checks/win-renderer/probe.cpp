@@ -295,7 +295,7 @@ static void monitorMove(Probe &p) {
     check(t.monitor == origin && !p.retained, "original output");
 }
 
-static void exercise(Probe &p, bool requireHardware) {
+static void exercise(Probe &p, bool requireHardware, bool observe) {
     Kit *k = p.kit;
     auto &t = k->target;
     HWND window = k->window;
@@ -308,6 +308,10 @@ static void exercise(Probe &p, bool requireHardware) {
     if (!p.frame("initial")) return;
     const bool gpu = k->drawing.hardware;
     check(!requireHardware || gpu, "hardware required");
+    if (observe) {
+        if (gpu) observeRecovery(p);
+        return;
+    }
     if (gpu) {
         checkRecovery(k);
         if (!p.frame("after-recovery-checks")) return;
@@ -407,7 +411,7 @@ static void exercise(Probe &p, bool requireHardware) {
         t.forced ? "software" : "auto", p.paints, p.reads, gpu, p.accepted, p.occluded, p.checking, p.busy);
 }
 
-static void run(bool software, bool requireHardware) {
+static void run(bool software, bool requireHardware, bool observe = false) {
     check(SetEnvironmentVariableW(L"MARKI_WIN_RENDERER", software ? L"software" : L"auto"), "set process mode");
     Probe p = {};
     p.source = marki_image_new(8192, 8, (8192 + 13) * 4, 1);
@@ -429,7 +433,7 @@ static void run(bool software, bool requireHardware) {
     check(p.kit, "create probe window");
     if (p.kit) {
         check(p.kit->target.forced == software, "renderer selection");
-        exercise(p, requireHardware);
+        exercise(p, requireHardware, observe);
         DestroyWindow(p.kit->window);
         auto &t = p.kit->target;
         check(!t.timer && !t.watch && !t.owner && !t.busyUntil && !t.occluded, "cleanup on WM_DESTROY");
@@ -439,17 +443,18 @@ static void run(bool software, bool requireHardware) {
 }
 
 int main(int argc, char **argv) {
+    const bool observe = argc == 2 && !strcmp(argv[1], "--observe-recovery");
     const bool requireHardware = argc == 2 && !strcmp(argv[1], "--require-hardware");
     const bool software = argc == 2 && !strcmp(argv[1], "--software");
-    if (argc > 1 && !requireHardware && !software) {
-        fprintf(stderr, "Usage: MarkIWinTarget.exe [--software|--require-hardware]\n");
+    if (argc > 1 && !requireHardware && !software && !observe) {
+        fprintf(stderr, "Usage: MarkIWinTarget.exe [--software|--require-hardware|--observe-recovery]\n");
         return 2;
     }
     const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
     printf("runtime=%s verification=own-render-target desktopCapture=0\n", wine ? "wine" : "win32");
     marki_prepare_window();
-    if (!software) run(false, requireHardware);
-    run(true, false);
+    if (!software) run(false, requireHardware || observe, observe);
+    if (!observe) run(true, false);
     printf("result=%s\n", passed ? "PASS" : "FAIL");
     return passed ? 0 : 1;
 }
