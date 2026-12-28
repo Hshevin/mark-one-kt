@@ -57,6 +57,26 @@ class NativeImageTest {
         assertTrue(image.isClosed)
     }
 
+    @Test fun largePaddedSourceCropsTheFinalPhysicalPixelAndLeavesItsNeighboursUntouched() {
+        val size = 2048
+        RasterImage.fromNative(size, size, RasterFormat.BGRX, size * 4 + 64) { base, stride ->
+            val last = checkNotNull(base + (size - 1L) * stride + (size - 1L) * 4)
+            last[0] = 255u
+            last[3] = 0u
+            for (i in 4..67) last[i] = 0x7fu
+        }.use { source ->
+            val edge = Rect(2047.0, 2047.0, 1.0, 1.0)
+            assertEquals(blue, source.pixel(2047, 2047))
+            assertEquals(Rgba(0, 0, 0), source.pixel(2046, 2047))
+            offscreen(32, 32) { canvas ->
+                canvas.image(source, Rect(0.0, 0.0, 32.0, 32.0), edge)
+            }.use {
+                assertEquals(blue, it.pixel(0, 0))
+                assertEquals(blue, it.pixel(31, 31))
+            }
+        }
+    }
+
     @Test fun workerPublishesPremultipliedPixelsBeforeClosingOnTheConsumerThread() {
         val worker = Worker.start()
         val image = try {

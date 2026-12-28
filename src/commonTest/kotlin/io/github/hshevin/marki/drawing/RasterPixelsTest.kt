@@ -47,6 +47,22 @@ class RasterPixelsTest {
         }
     }
 
+    @Test fun grayscaleJpegUsesTheEncodedDimensionsAndKeepsRowOrder() {
+        // A single-channel 8 x 16 JPEG with a dark top half and a light bottom half.
+        val jpeg = "/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwc" +
+            "KDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAQAAgBAREA/8QAFQABAQAAAAAAAAAAAAAAAAAABwj/xAAUEAEAAAAAAAAA" +
+            "AAAAAAAAAAAA/9oACAEBAAA/AB9WD//Z"
+        assertNotNull(RasterImage.decode(Base64.decode(jpeg))).use { image ->
+            assertEquals(8, image.width)
+            assertEquals(16, image.height)
+            val dark = image.pixel(0, 0)
+            val light = image.pixel(7, 15)
+            assertEquals(255, dark.a)
+            assertEquals(255, light.a)
+            assertTrue(dark.r < 90 && light.r > 165, "$dark to $light")
+        }
+    }
+
     @Test fun straightRgbaStrideEndsAtTheLastActivePixelAndIsCopiedOnce() {
         val bytes = byteArrayOf(-1, 0, 0, -1, 0, -1, 0, -128, 52, 53, 54,
             0, 0, -1, -1, 80, 20, 40, 0)
