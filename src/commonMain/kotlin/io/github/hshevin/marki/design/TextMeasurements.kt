@@ -62,6 +62,7 @@ internal class TextMeasurements {
 
     private var entries: Array<MeasuredLabel?>? = null
     private var lifetime: Cancellation? = null
+    private var active = false
     var environment: TextMeasurementEnvironment? = null
         private set
     val count get() = entries?.count { it != null } ?: 0
@@ -69,11 +70,14 @@ internal class TextMeasurements {
     fun within(scene: Scene, host: Surface?, draw: () -> Unit) {
         val previous = Measuring.cache
         val canvas = Measuring.canvas
-        val next = if (previous === this) null else scene.textMeasurementEnvironment(host)
+        // A preview may re-enter this same region through an intermediate nested region.
+        val nested = active
+        val next = if (nested) null else scene.textMeasurementEnvironment(host)
         if (next != environment) {
             clear()
             environment = next
         }
+        active = true
         Measuring.cache = if (next == null) null else this
         Measuring.canvas = scene.canvas
         var complete = false
@@ -81,6 +85,7 @@ internal class TextMeasurements {
             draw()
             complete = true
         } finally {
+            active = nested
             Measuring.canvas = canvas
             Measuring.cache = previous
             if (!complete || host?.closed == true) clear()

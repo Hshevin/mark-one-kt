@@ -69,6 +69,38 @@ class NativeTextMeasurementsTest {
         }
     }
 
+    @Test fun oneAdvancePerControlGivesAnExactColdHotAndEditedHitRate() {
+        val titles = MutableList(12) { "Document $it" }
+        val ui = UiState()
+        fun render(reuse: Boolean): Int {
+            var calls = 0
+            offscreen(320, 240) { canvas ->
+                val meter = Meter(canvas, reuse)
+                val scene = Scene(meter, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+                ui.paint(scene, Rect(0.0, 0.0, 320.0, 240.0), theme) {
+                    for ((index, name) in titles.withIndex()) {
+                        title("name.$index", name)
+                        text("state.$index", if (index % 2 == 0) "Draft" else "Published", overflow = Overflow.ELLIPSIS)
+                        button("open.$index", "Open") {}
+                        switch("pin.$index", "Pinned", false) {}
+                    }
+                }
+                calls = meter.calls
+            }.close()
+            return calls
+        }
+        val requests = render(false)
+        val cold = render(true)
+        val hot = render(true)
+        titles[0] = "Renamed"
+        val edited = render(true)
+        assertEquals(48, requests)
+        assertEquals(16, cold)
+        assertEquals(0, hot)
+        assertEquals(1, edited)
+        println("NativeTextMeasurements requests=$requests coldCalls=$cold hotCalls=$hot editedCalls=$edited")
+    }
+
     @Test fun styleAndWhitespaceMatchTheSystemIncludingCeilAndSingleLineRules() {
         val samples = listOf("iii", "WWW", "A  ", "X\nY", "同一文字", "e\u0301", "👨‍👩‍👧", "العربية")
         val cache = TextMeasurements()

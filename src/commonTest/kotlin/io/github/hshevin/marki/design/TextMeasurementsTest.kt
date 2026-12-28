@@ -52,7 +52,7 @@ class TextMeasurementsTest {
         assertEquals(8, meter.calls)
     }
 
-    @Test fun exactKeysIncludeTextFaceScaleAndEnvironmentButNotColorOrLineSpacing() {
+    @Test fun exactKeysIncludeTextFaceScaleAndEnvironmentButNotLineSpacing() {
         val cache = ui.textMeasurements
         fun measure(value: String, size: Double = 14.0, lineHeight: Double = 24.0, weight: Weight = Weight.REGULAR,
                     scale: Double = 1.0, canvas: Canvas = meter): Double {
@@ -61,31 +61,31 @@ class TextMeasurementsTest {
             cache.within(drawing, null) { result = drawing.measure(value, TextStyle(size, lineHeight, weight)) }
             return result
         }
-        assertEquals("Aa".hashCode(), "BB".hashCode())
-        assertEquals(14.0, measure("Aa"))
-        assertEquals(14.0, measure("BB"))
+        assertEquals("Ai".hashCode(), "BJ".hashCode())
+        assertEquals(11.0, measure("Ai"))
+        assertEquals(14.0, measure("BJ"))
         assertEquals(2, meter.calls)
-        assertEquals(14.0, measure("Aa", lineHeight = 40.0))
+        assertEquals(14.0, measure("BJ", lineHeight = 40.0))
         assertEquals(2, meter.calls)
-        assertEquals(15.0, measure("Aa", size = 14.01))
-        assertEquals(16.0, measure("Aa", weight = Weight.BOLD))
+        assertEquals(15.0, measure("BJ", size = 14.01))
+        assertEquals(16.0, measure("BJ", weight = Weight.BOLD))
         assertEquals(4, meter.calls)
         val old = cache.environment
-        assertEquals(14.0, measure("Aa", scale = 1.25))
+        assertEquals(14.0, measure("BJ", scale = 1.25))
         assertNotEquals(old, cache.environment)
         meter.factor = 2.0
         meter.textMeasurementKey = Any()
-        assertEquals(28.0, measure("Aa", scale = 1.25))
+        assertEquals(28.0, measure("BJ", scale = 1.25))
         assertEquals(6, meter.calls)
         val other = Meter().apply { factor = 3.0 }
-        assertEquals(42.0, measure("Aa", scale = 1.25, canvas = other))
+        assertEquals(42.0, measure("BJ", scale = 1.25, canvas = other))
         assertEquals(1, other.calls)
         assertEquals(1, cache.count)
         // Delegating Canvas alone cannot promise stable metrics.
         val unknown = object : Canvas by other {}
-        assertEquals(42.0, measure("Aa", canvas = unknown))
+        assertEquals(42.0, measure("BJ", canvas = unknown))
         other.factor = .5
-        assertEquals(7.0, measure("Aa", canvas = unknown))
+        assertEquals(7.0, measure("BJ", canvas = unknown))
         assertNull(cache.environment)
         assertEquals(0, cache.count)
     }
@@ -127,12 +127,32 @@ class TextMeasurementsTest {
         ui.textMeasurements.within(drawing, null) {
             for (key in keys) drawing.measure(key, theme.type.body)
         }
-        assertTrue(ui.textMeasurements.count in 1..TextMeasurements.CAPACITY)
+        assertEquals(TextMeasurements.CAPACITY, ui.textMeasurements.count)
         val before = meter.calls
         ui.textMeasurements.within(drawing, null) {
             assertEquals(ceil(7.0 * keys.last().length), drawing.measure(keys.last(), theme.type.body))
         }
         assertEquals(before, meter.calls)
+    }
+
+    @Test fun aCollidingBucketChecksExactContentAndEvictsItsLeastRecentlyUsedLabel() {
+        val keys = List(5) { row ->
+            (0..2).joinToString("") { bit -> if ((row shr bit) and 1 == 0) "Ai" else "BJ" }
+        }
+        assertEquals(1, keys.map { it.hashCode() }.distinct().size)
+        val drawing = scene()
+        ui.textMeasurements.within(drawing, null) {
+            fun measure(index: Int) = drawing.measure(keys[index], theme.type.body)
+            repeat(4) { measure(it) }
+            assertEquals(32.0, measure(0))
+            assertEquals(4, meter.calls)
+            measure(4)
+            assertEquals(32.0, measure(0))
+            assertEquals(5, meter.calls)
+            assertEquals(35.0, measure(1))
+            assertEquals(6, meter.calls)
+        }
+        assertEquals(4, ui.textMeasurements.count)
     }
 
     @Test fun observerAndAllFieldValuesBypassTheCacheEvenForOneCharacter() {
@@ -175,5 +195,101 @@ class TextMeasurementsTest {
         assertNull(drawing.textMeasurements)
         assertNull(cache.environment)
         assertEquals(0, cache.count)
+    }
+
+    @Test fun fractionalWidthsOnEitherSideOfABreakPreserveSpacesAndLineHeight() {
+        fun render(width: Double, lineHeight: Double, dark: Boolean): List<String> {
+            meter.output.labels.clear()
+            ui.paint(scene(), bounds.copy(w = width), Theme(dark)) {
+                text("phrase", "ab cd", TextStyle(14.0, lineHeight))
+            }
+            return meter.output.labels.toList()
+        }
+        assertEquals(listOf("ab cd"), render(35.0, 22.0, false))
+        assertEquals(listOf("ab", "cd"), render(34.999, 22.0, false))
+        val before = meter.calls
+        assertEquals(listOf("ab cd"), render(35.0, 42.0, true))
+        assertEquals(listOf("ab", "cd"), render(34.999, 42.0, true))
+        assertEquals(before, meter.calls)
+    }
+
+    @Test fun nestedRegionsRestoreTheirOwnCanvasAndNeverMixAnOffscreenLayer() {
+        val inner = UiState()
+        val other = Meter().apply { factor = 2.0 }
+        val drawing = scene()
+        val nested = scene(other)
+        val face = theme.type.body
+        ui.textMeasurements.within(drawing, null) {
+            assertEquals(14.0, drawing.measure("W", face))
+            inner.textMeasurements.within(nested, null) {
+                assertEquals(28.0, nested.measure("W", face))
+                assertNull(drawing.textMeasurements)
+            }
+            drawing.groupLayer(bounds, null, other) {
+                assertNull(drawing.textMeasurements)
+                assertEquals(28.0, drawing.measure("W", face))
+            }
+            assertEquals(14.0, drawing.measure("W", face))
+        }
+        assertNull(drawing.textMeasurements)
+        assertEquals(1, meter.calls)
+        assertEquals(2, other.calls)
+    }
+
+    @Test fun anIndirectlyReentrantPreviewCannotOverwriteTheOuterEnvironment() {
+        val intermediate = TextMeasurements()
+        val alternate = Meter().apply { factor = 2.0 }
+        val outer = scene()
+        val inner = scene(alternate)
+        val a = ui.textMeasurements
+        val face = theme.type.body
+        a.within(outer, null) {
+            assertEquals(14.0, outer.measure("W", face))
+            intermediate.within(inner, null) {
+                a.within(inner, null) { assertEquals(28.0, inner.measure("W", face)) }
+            }
+            assertEquals(14.0, outer.measure("W", face))
+        }
+        assertNull(a.environment)
+        assertEquals(0, a.count)
+    }
+
+    @Test fun hostMismatchZeroAreaAndSurfaceClosureRetireTheRegionCache() {
+        fun host() = Surface(object : SurfacePeer {
+            override fun redraw() {}
+            override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = false
+            override fun place(box: Rect, style: FieldStyle) {}
+            override fun endEdit() = null
+            override fun copy(text: String) = false
+        }, object : SurfaceContent {})
+        val first = host()
+        val second = host()
+        val state = UiState(first, animate = false)
+        fun render(surface: Surface, width: Double = bounds.w) {
+            val drawing = scene()
+            surface.describe(drawing, bounds) {
+                state.paint(drawing, bounds.copy(w = width), theme) { title("heading", "Hello") }
+            }
+        }
+        try {
+            render(first)
+            render(first)
+            assertEquals(1, meter.calls)
+            render(second)
+            assertNull(state.textMeasurements.environment)
+            assertEquals(0, state.textMeasurements.count)
+            render(first)
+            assertEquals(3, meter.calls)
+            render(first, 0.0)
+            assertEquals(0, state.textMeasurements.count)
+            render(first)
+            assertEquals(1, state.textMeasurements.count)
+            first.close()
+            assertEquals(0, state.textMeasurements.count)
+            assertNull(state.textMeasurements.environment)
+        } finally {
+            first.close()
+            second.close()
+        }
     }
 }
