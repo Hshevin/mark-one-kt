@@ -90,17 +90,32 @@ val Scene.supportsDrawing get() = canvas is DrawingCanvas
 fun Scene.image(
     image: RasterImage, destination: Rect, source: Rect = image.bounds,
     opacity: Double = 1.0, sampling: ImageSampling = ImageSampling.LINEAR,
-) = canvas.image(image, destination, source, opacity, sampling)
+) {
+    paintTrace?.complex()
+    canvas.image(image, destination, source, opacity, sampling)
+}
 
-fun Scene.fill(path: VectorPath, color: Rgba) = canvas.fill(path, color)
+fun Scene.fill(path: VectorPath, color: Rgba) {
+    paintTrace?.complex()
+    canvas.fill(path, color)
+}
 
-fun Scene.stroke(path: VectorPath, color: Rgba, width: Double = 1.5) = canvas.stroke(path, color, width)
+fun Scene.stroke(path: VectorPath, color: Rgba, width: Double = 1.5) {
+    paintTrace?.complex()
+    canvas.stroke(path, color, width)
+}
 
 /** Drawing only. Use [Scene.inside] for rectangular layout, hit testing and local coordinates. */
-fun Scene.clipped(path: VectorPath, draw: () -> Unit) = canvas.clipped(path) { bitmapOnly(draw) }
+fun Scene.clipped(path: VectorPath, draw: () -> Unit) {
+    paintTrace?.complex()
+    canvas.clipped(path) { bitmapOnly(draw) }
+}
 
 /** Drawing only. The transform never changes control, input or accessibility coordinates. */
-fun Scene.transformed(transform: Affine, draw: () -> Unit) = canvas.transformed(transform) { bitmapOnly(draw) }
+fun Scene.transformed(transform: Affine, draw: () -> Unit) {
+    paintTrace?.complex()
+    canvas.transformed(transform) { bitmapOnly(draw) }
+}
 
 private fun Scene.bitmapOnly(draw: () -> Unit) {
     val previous = suspendNative
