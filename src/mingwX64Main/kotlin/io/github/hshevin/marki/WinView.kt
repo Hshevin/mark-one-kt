@@ -62,7 +62,17 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         }
 
         override fun selectAllText() {
-            editor?.let { SendMessageW(it, EM_SETSEL.toUInt(), 0uL, -1L) }
+            val input = editor ?: return
+            val focus = GetFocus()
+            // An explicit Find Again may follow a panel that returned focus to its host.
+            // Never show a hidden EDIT or move focus away from a sibling or another window.
+            if ((focus == window || focus == null) && IsWindowVisible(input) != 0 &&
+                IsWindowEnabled(input) != 0 && IsWindowEnabled(window) != 0 && !composing) {
+                val root = GetAncestor(input, GA_ROOT.toUInt())
+                if (root != null && root == GetActiveWindow() && IsIconic(root) == 0) SetFocus(input)
+            }
+            // SetFocus synchronously notifies the shell, which can end or replace this edit.
+            if (editor == input && !composing) SendMessageW(input, EM_SETSEL.toUInt(), 0uL, -1L)
         }
 
         override fun endEdit(): String? {

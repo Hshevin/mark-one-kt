@@ -231,6 +231,7 @@ class WinViewTest {
                 assertEquals(other, GetFocus())
                 view.surface.cover(null)
                 assertNotEquals(0, IsWindowVisible(input))
+                view.surface.focus(field, selectAll = true)
                 assertEquals(other, GetFocus())
 
                 SetActiveWindow(parent)
@@ -239,11 +240,55 @@ class WinViewTest {
                 SetFocus(sibling)
                 view.surface.cover(area)
                 view.surface.cover(null)
+                view.surface.focus(field, selectAll = true)
                 assertEquals(sibling, GetFocus())
                 SetFocus(parent)
                 view.surface.resume()
                 assertEquals(input, GetFocus())
             } finally { DestroyWindow(other) }
+        }
+
+    @Test fun explicitFindRestoresFocusToTheVisibleEditorOnlyFromItsActiveParent() =
+        embedded(object : SurfaceContent {}) { view, parent ->
+            val outside = GetSystemMetrics(SM_XVIRTUALSCREEN) - 1000
+            SetWindowPos(parent, null, outside, 0, 440, 180, (SWP_NOZORDER or SWP_SHOWWINDOW).toUInt())
+            SetActiveWindow(parent)
+            SetFocus(parent)
+            val field = TextField("query", "Find", "draft")
+            val box = Rect(10.0, 20.0, 152.0, 30.0)
+            val style = FieldStyle(false, palette.paper, palette.text)
+            view.surface.focus(field, box, style)
+            val input = assertNotNull(view.editor)
+            assertEquals(input, GetFocus())
+            val sibling = assertNotNull(CreateWindowExW(0u, "EDIT", "Other", (WS_CHILD or WS_VISIBLE).toUInt(),
+                190, 20, 100, 30, parent, null, GetModuleHandleW(null), null))
+            SetFocus(sibling)
+            view.surface.focus(field, selectAll = true)
+            assertEquals(sibling, GetFocus())
+            DestroyWindow(sibling)
+            SetFocus(parent)
+            SendMessageW(input, EM_SETSEL.toUInt(), 1uL, 2L)
+            view.surface.focus(field)
+            assertEquals(parent, GetFocus())
+            assertEquals((2L shl 16) or 1L, SendMessageW(input, EM_GETSEL.toUInt(), 0uL, 0L))
+            view.surface.focus(field, selectAll = true)
+            assertEquals(input, GetFocus(), "Find again must restore the existing editor")
+            assertEquals(input, view.editor)
+            assertEquals(5L shl 16, SendMessageW(input, EM_GETSEL.toUInt(), 0uL, 0L))
+            SetFocus(null)
+            assertNull(GetFocus())
+            view.surface.focus(field, selectAll = true)
+            assertEquals(input, GetFocus())
+            view.surface.cover(box)
+            view.surface.focus(field, selectAll = true)
+            assertEquals(0, IsWindowVisible(input))
+            assertEquals(parent, GetFocus())
+            view.surface.cover(null)
+            SetFocus(parent)
+            SendMessageW(input, WM_IME_STARTCOMPOSITION.toUInt(), 0uL, 0L)
+            view.surface.focus(field, selectAll = true)
+            assertEquals(parent, GetFocus())
+            SendMessageW(input, WM_IME_ENDCOMPOSITION.toUInt(), 0uL, 0L)
         }
 
     @Test fun embeddedPointerUsesLocalUnitsAndRestoresTheHostsDrawingState() {
