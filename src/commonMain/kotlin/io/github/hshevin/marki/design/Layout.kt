@@ -60,7 +60,7 @@ internal class Group(
 
 /** Only explicit regions have a memo. A scrollbar probe needs aggregate sizes only. The live
  * children (including wrapped lines in text declarations) belong to exactly one width. */
-internal class RegionLayout {
+internal class RegionLayout(private val nested: List<RegionLayout>) {
     class Flow(val width: Double, val height: Double, val minHeight: Double, val reads: StateReads)
 
     val intrinsic = StateReads()
@@ -70,7 +70,17 @@ internal class RegionLayout {
     var arranged: Rect? = null
     var changed = false
 
-    fun valid() = intrinsic.current() && current?.reads?.current() != false && probe?.reads?.current() != false
+    fun valid() = intrinsic.current() && current?.reads?.current() != false &&
+        (probe === current || probe?.reads?.current() != false)
+
+    /** The previous content width can become the next full width. Reuse the corresponding
+     * subtree reads before the narrower pass replaces them, even across ordinary containers. */
+    fun probeCurrent() {
+        if (probe === current) return
+        changed = true
+        probe = current
+        for (child in nested) child.probeCurrent()
+    }
 
     fun subscribe(area: Rect?) {
         intrinsic.subscribe(area)
@@ -151,24 +161,42 @@ internal class Node(
 
     private fun gaps(gap: Double) = (children.size - 1).coerceAtLeast(0) * gap
 
-    fun reflow(scene: Scene, available: Double, probe: Boolean = false) {
+    /** Each scroll owner chooses its final width independently. Only nodes that borrowed
+     * aggregate heights from a different width can need materialization after that choice. */
+    fun measurePage(scene: Scene, available: Double, viewport: Double): Double {
+        measureTree(scene)
+        val deferred = mutableListOf<Node>()
+        reflow(scene, available, deferred)
+        val bar = if (minHeight > viewport) minOf(10.0, available / 4) else 0.0
+        if (bar > 0) reflow(scene, available - bar)
+        for (node in deferred) {
+            if (node.regionLayout?.current?.width != node.width) node.reflow(scene, node.width)
+        }
+        return bar
+    }
+
+    fun reflow(scene: Scene, available: Double) = reflow(scene, available, null)
+
+    private fun reflow(scene: Scene, available: Double, probe: MutableList<Node>?) {
         width = available
         val layout = regionLayout ?: return flowContent(scene, probe)
-        val known = if (layout.current?.width == available) layout.current else if (probe) layout.probe else null
+        val known = if (layout.current?.width == available) layout.current else if (probe != null) layout.probe else null
         if (known?.width == available) {
             height = known.height
             minHeight = known.minHeight
-            if (probe) layout.probe = known
+            if (probe != null) {
+                if (known === layout.current) layout.probeCurrent() else probe.add(this)
+            }
             return
         }
         layout.discardFlow()
         val reads = StateReads()
         reads.collect { flowContent(scene, probe) }
         layout.current = RegionLayout.Flow(width, height, minHeight, reads)
-        if (probe) layout.probe = layout.current
+        if (probe != null || layout.probe?.width == available) layout.probe = layout.current
     }
 
-    private fun flowContent(scene: Scene, probe: Boolean) {
+    private fun flowContent(scene: Scene, probe: MutableList<Node>?) {
         val g = group
         if (g == null) {
             height = size.height(heightAt?.invoke(scene, width) ?: measured)
@@ -228,13 +256,6 @@ internal class Node(
             height = size.height(top + g.padding)
             minHeight = height
         }
-    }
-
-    /** If a scrollbar disappeared, its former probe width is now the selected width. */
-    fun finishProbe(scene: Scene, hasScrollbar: Boolean) {
-        val layout = regionLayout ?: return
-        if (layout.measured && layout.current?.width != width) reflow(scene, width)
-        if (!hasScrollbar) layout.probe = null
     }
 
     fun arrange(at: Rect) {
