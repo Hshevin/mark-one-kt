@@ -31,6 +31,10 @@ $app = ".\checks\drawing\build\bin\mingwX64\debugExecutable\MarkIDrawing.exe"
 
 交叉构建 Linux x64 时，根构建与独立工程均传 `-PlinuxSysroot=/绝对路径`。独立工程通过 `includeBuild` 解析框架。传入 `-PmarkiRepo` 可以改用已有本地 Maven 仓库。
 
+## 曲线接缝
+
+二次曲线在路径中等价提升为三次曲线。Windows 首次描边含相接曲线的路径时，在独立目标检查一次圆角外的像素。检测到切线向外延伸时，仅对此类描边调用 Direct2D 的几何简化。容差随当前变换和设备缩放调整，路径仍按原来的线宽、端点和连接方式一次描边。正常后端、单段曲线、直线、填充和裁剪保留原有实现。可用 `JoinedStrokeTest` 在 1、1.25、2 倍下复验。
+
 ## 图像和坐标
 
 只需 `import io.github.hshevin.marki.*`。`Canvas.image` 与 `Scene.image` 的参数相同。`source` 用**源图物理像素**，默认整张图。`destination` 用**当前画布逻辑单位**，窗口或离屏画布会应用设备缩放。原点在左上，向右、向下为正。输入文件的 DPI 元数据不改变源像素坐标。
