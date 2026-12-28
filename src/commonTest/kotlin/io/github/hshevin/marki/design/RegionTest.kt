@@ -369,4 +369,62 @@ class RegionTest {
         paint()
         assertEquals(listOf(1, 1, 1, 1), work.counts())
     }
+
+    @Test fun aBatchRebuildsOnlyTheTwoReadersOfOneSharedValueAcross128VisibleRegions() {
+        val counters = List(128) { Work() }
+        val change = stateOf(0)
+        val fixed = stateOf(1)
+        val readers = setOf(7, 105)
+        val pageHeight = counters.size * 48.0
+        body = {
+            for ((index, work) in counters.withIndex()) {
+                val source = if (index in readers) change else fixed
+                region("line$index", source, Size(height = 48.0)) {
+                    probe(work)
+                    button("plus", "$index / " + source.value) { source.value++ }
+                }
+            }
+        }
+        paint(height = pageHeight)
+        assertEquals(1, change.observerCount)
+        assertEquals(1, fixed.observerCount)
+        repeat(100) { change.value++ }
+        assertTrue(surface.refreshActions())
+        paint(height = pageHeight)
+        for ((index, work) in counters.withIndex()) {
+            val expected = if (index in readers) 2 else 1
+            assertEquals(List(4) { expected }, work.counts(), "line $index")
+            assertEquals(passes, work.draws)
+        }
+        assertEquals(128, surface.targets.size)
+        assertEquals("105 / 100", hit("line105/plus").name)
+        assertEquals("7 / 100", hit("line7/plus").name)
+        assertEquals("8 / 1", hit("line8/plus").name)
+    }
+
+    @Test fun clearAndZeroSizeNeverRepublishAnInFlightCapture() {
+        val value = stateOf("record")
+        var mounts = 0
+        var unmount = false
+        body = {
+            region("pane", value) {
+                mounts++
+                text("text", value.value)
+                custom("finish", Size(height = 30.0)) { if (unmount) ui.clear() }
+            }
+        }
+        paint()
+        assertEquals(1, value.observerCount)
+        unmount = true
+        paint()
+        assertEquals(0, value.observerCount)
+        unmount = false
+        paint()
+        assertEquals(2, mounts)
+        ui.paint(Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null),
+            Rect(0.0, 0.0, 0.0, 0.0), theme) { fail("No declarations when the region has no area") }
+        assertEquals(0, value.observerCount)
+        paint()
+        assertEquals(3, mounts)
+    }
 }

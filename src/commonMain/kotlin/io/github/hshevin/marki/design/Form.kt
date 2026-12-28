@@ -36,6 +36,7 @@ internal class FormAction(
 
 internal class Forms(private val state: UiState) {
     private val actions = mutableMapOf<String, FormAction>()
+    val present get() = actions.isNotEmpty()
 
     fun bind(action: FormAction, scope: String?) {
         actions[action.id] = action
@@ -43,7 +44,11 @@ internal class Forms(private val state: UiState) {
         action.owner = state
     }
 
-    fun clear() = actions.clear()
+    fun clear() {
+        if (actions.isEmpty()) return
+        for (action in actions.values) action.owner = null
+        actions.clear()
+    }
 
     fun enter(field: TextField): Boolean {
         val action = actions.values.firstOrNull { form -> form.inputs.any { it.editor === field } } ?: return false
@@ -63,7 +68,8 @@ internal class Forms(private val state: UiState) {
         // A field's onEnd may replace the entire form or open a different dialog.
         if (host?.closed == true || host?.focused != null) return
         if (host?.relayout != null) host.refreshActions()
-        val current = actions[action.id] ?: return
+        // A synchronous input layout may have committed a different set of form actions.
+        val current = state.forms.actions[action.id] ?: return
         if (current.enabled && current.compatible(action) && state.popup == null &&
             current.inputs.none { it.error() != null }) {
             current.submit()

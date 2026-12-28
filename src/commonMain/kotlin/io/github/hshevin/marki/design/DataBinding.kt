@@ -21,6 +21,26 @@ internal class DataBinding<T : Any>(
     private val live get() = owner.data[id] === this
     val viewport = DataViewport(model.columns)
 
+    /** A draft editor keeps this binding's identity even if a later declaration aborts. */
+    fun checkpoint(): () -> Unit {
+        val oldLayer = layer
+        val oldActivation = activation
+        val oldFollowed = followed
+        val oldOrdered = ordered
+        val oldIndex = previousIndex
+        val oldCursor = cursor
+        val restore = viewport.checkpoint()
+        return {
+            layer = oldLayer
+            activation = oldActivation
+            followed = oldFollowed
+            ordered = oldOrdered
+            previousIndex = oldIndex
+            cursor = oldCursor
+            restore()
+        }
+    }
+
     fun rowId(key: String) = "$id.row.${key.segment()}"
     fun cellId(key: String, column: Int) = "${rowId(key)}.cell.${model.columns[column].id.segment()}"
     fun headerId(column: Int) = "$id.header.${model.columns[column].id.segment()}"

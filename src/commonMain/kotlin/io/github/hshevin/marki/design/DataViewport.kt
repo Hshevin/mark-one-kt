@@ -25,6 +25,23 @@ internal class DataViewport(columns: List<DataColumn<*>>) {
     var rowHeight = 0.0
         private set
 
+    fun checkpoint(): () -> Unit {
+        val area = bounds
+        val content = body
+        val height = rowHeight
+        val surplus = extra
+        val restoreX = horizontal.checkpoint()
+        val restoreY = vertical.checkpoint()
+        return {
+            bounds = area
+            body = content
+            rowHeight = height
+            extra = surplus
+            restoreX()
+            restoreY()
+        }
+    }
+
     fun layout(area: Rect, count: Int, height: Double, heading: Double) {
         bounds = area
         rowHeight = height

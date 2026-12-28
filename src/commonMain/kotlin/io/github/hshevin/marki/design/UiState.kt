@@ -24,6 +24,31 @@ internal class Popup(val id: String, val name: String, val menu: MenuState) {
     var anchor: Rect? = null
 }
 
+/** Build keyboard routes alongside the frame. A failed draw must never publish its providers. */
+private class UiBindings(state: UiState) {
+    val forms = Forms(state)
+    val lists = mutableMapOf<String, ListBinding>()
+    val data = mutableMapOf<String, DataBinding<*>>()
+    val retained get() = forms.present || lists.isNotEmpty() || data.isNotEmpty()
+
+    fun clear() {
+        forms.clear()
+        lists.clear()
+        data.clear()
+    }
+}
+
+/** Reuse the live scroll object for pointer capture, including a drag spanning multiple frames. */
+internal fun ScrollState.checkpoint(): () -> Unit {
+    val position = offset
+    val height = viewport
+    val content = maximum + height
+    return {
+        layout(content, height)
+        scrollTo(position)
+    }
+}
+
 /** Retain one per content region. [regionId] names the root and its optional scroll bar.
  * Set [animate] to false for snapshots, including nested themes, without changing theme values.
  * With no Surface, paint is a read-only preview for native fields. */
@@ -43,8 +68,12 @@ class UiState(
     init { require(regionId.isNotBlank()) }
 
     val scroll = ScrollState()
-    internal val forms = Forms(this)
     internal val textMeasurements = TextMeasurements()
+    private var bindings = UiBindings(this)
+    private var pending = UiBindings(this)
+    private var collecting = false
+    private val rollback = mutableListOf<() -> Unit>()
+    internal val forms get() = if (collecting) pending.forms else bindings.forms
     private val dialogs = Dialogs(this)
     private val observation = host?.let(::UiObservation)
     private val regions = RegionStore()
@@ -52,9 +81,8 @@ class UiState(
         private set
     private var timeline = host?.let { Timeline(it::invalidateObserved) }
     private var lifetime: Cancellation? = null
-    private val lists = mutableMapOf<String, ListBinding>()
-    internal val data = mutableMapOf<String, DataBinding<*>>()
-    private val visible = mutableSetOf<String>()
+    private val lists get() = bindings.lists
+    internal val data get() = bindings.data
     private var activeCollection: String? = null
     private var region: Rect? = null
     internal var popup: Popup? = null
@@ -77,8 +105,10 @@ class UiState(
         scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver?, body: Ui.() -> Unit,
     ) {
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
+        check(!collecting) { "A UiState cannot paint itself recursively" }
         val pass = RegionPass(regions, textMeasurements.environment, scene.scoped(null))
-        val previousRegion = region
+        val previousPopup = popup
+        val previousAnchor = previousPopup?.anchor
         val previousViewport = scroll.viewport
         val previousContent = scroll.maximum + previousViewport
         val previousOffset = scroll.offset
@@ -87,6 +117,7 @@ class UiState(
         val effects = timeline
         effects?.begin(transitions?.now ?: 0L)
         val registry = IdRegistry(regionId, effects, reduced, pass)
+        collecting = true
         try {
             contents(scene, bounds, theme, observer, body, registry)
             effects?.end()
@@ -94,21 +125,32 @@ class UiState(
             transitions?.end(effects?.running == true)
             pass.commit(textMeasurements.environment)
             region = bounds
-            if (effects?.retained == true || regions.entries.isNotEmpty()) {
+            val old = bindings
+            bindings = pending
+            pending = old
+            if (activeCollection !in lists && activeCollection !in data) activeCollection = null
+            if (effects?.retained == true || regions.entries.isNotEmpty() || bindings.retained ||
+                dialogs.present || popup != null) {
                 if (lifetime == null && host != null) lifetime = host.whenClosed(::clear)
             } else endLifetime()
         } catch (failure: Throwable) {
             pass.abort()
             if (!pass.cancelled) {
-                region = previousRegion
+                for (i in rollback.indices.reversed()) rollback[i]()
+                popup = previousPopup
+                previousPopup?.anchor = previousAnchor
                 scroll.layout(previousContent, previousViewport)
                 scroll.scrollTo(previousOffset)
             }
-            if (regions.entries.isEmpty()) endLifetime()
             effects?.clear()
             transitions?.clear()
             throw failure
-        } finally { registry.finish() }
+        } finally {
+            collecting = false
+            pending.clear()
+            rollback.clear()
+            registry.finish()
+        }
     }
 
     private fun endLifetime() {
@@ -132,8 +174,6 @@ class UiState(
         scroll.layout(height, bounds.h)
         root.arrange(Rect(0.0, -scroll.offset, width, height))
         registry.regions?.placed(scene, bounds, theme, host, registry.dialog != null || popup != null)
-        visible.clear()
-        forms.clear()
         popup?.anchor = null
         scene.inside(bounds) {
             val frame = Frame(scene, this, bounds, observer)
@@ -141,10 +181,10 @@ class UiState(
             frame.paint(root, null, theme.palette.background)
             if (bar > 0) scroll.bar(scene, barId, "页面滚动条", Rect(width, 0.0, bar, bounds.h), ::invalidate)
             if (registry.dialog != null) {
-                visible.clear()
-                forms.clear()
+                pending.clear()
                 popup?.anchor = null
             }
+            if (dialogs.present || registry.dialog != null) rollback += dialogs.checkpoint()
             dialogs.paint(registry.dialog, frame)
             popup?.let { popup ->
                 val anchor = popup.anchor
@@ -152,31 +192,27 @@ class UiState(
                 else popup.menu.paint(scene, "${popup.id}.menu", popup.name, anchor, frame.viewport, ::dismiss, ::invalidate)
             }
         }
-        lists.keys.retainAll(visible)
-        data.keys.retainAll(visible)
-        if (activeCollection !in visible) activeCollection = null
     }
 
     internal fun bindList(
         id: String, at: Rect, count: Int, height: Double, selected: Int, row: (Int) -> ListRow,
         layer: SceneLayer? = null,
     ): ListView {
-        visible.add(id)
-        data.remove(id)
-        val view = lists[id]?.view ?: ListView()
-        lists[id] = ListBinding(view, at, count, height, selected, row, layer)
+        val view = lists[id]?.view?.also { rollback += it.scroll.checkpoint() } ?: ListView()
+        pending.lists[id] = ListBinding(view, at, count, height, selected, row, layer)
         return view
     }
 
     internal fun <T : Any> bindData(id: String, model: DataModel<T>, tree: Boolean, scope: String?): DataBinding<T> {
-        visible.add(id)
-        lists.remove(id)
         val previous = data[id]
         // A binding has exactly the generic type of its immutable model reference.
         @Suppress("UNCHECKED_CAST")
-        if (previous?.model === model && previous.tree == tree && previous.scope == scope)
-            return previous as DataBinding<T>
-        return DataBinding(this, id, model, tree, scope).also { data[id] = it }
+        val binding = if (previous?.model === model && previous.tree == tree && previous.scope == scope) {
+            rollback += previous.checkpoint()
+            previous as DataBinding<T>
+        } else DataBinding(this, id, model, tree, scope)
+        pending.data[id] = binding
+        return binding
     }
 
     internal fun useData(id: String) { activeCollection = id }
@@ -283,16 +319,15 @@ class UiState(
     fun clear() {
         textMeasurements.clear()
         dialogs.clear()
-        forms.clear()
+        bindings.clear()
+        pending.clear()
+        rollback.clear()
         endLifetime()
         timeline?.clear()
         observation?.clear()
         regions.clear()
         dismiss()
         transitions?.clear()
-        lists.clear()
-        data.clear()
-        visible.clear()
         activeCollection = null
         region = null
         scroll.layout(0.0, 0.0)
