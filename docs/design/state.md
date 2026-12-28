@@ -1,5 +1,7 @@
 # 可观察状态
 
+希望各组控件独立更新时，参见[复用独立声明区域](regions.md)。给 `region` 指定稳定 ID 和外部输入，就可以跳过未变区域的声明和排版。
+
 需要自动刷新时，在窗口工厂里用 `stateOf` 创建状态。读取 `value`、使用 Kotlin 委托或 [observe](components/Observe.md) 都能建立订阅。把下面的代码保存成 `Counter.kt`，执行 `./marki preview --recipe Counter.kt`，也可以直接运行 `./marki preview Observe`。
 
 ```kotlin
