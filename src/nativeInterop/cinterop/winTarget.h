@@ -1,7 +1,26 @@
 #pragma once
 #include <d3d11.h>
+#include <dxgi1_2.h>
 
 static void drawLayerProbe(WinCanvas *canvas);
+
+// Windows SDK dxgi1_2.h, IDXGIFactory2 through UnregisterOcclusionStatus.
+// Kotlin/Native's older MinGW swaps the two *Window slots. Calling that header's
+// RegisterOcclusionStatusWindow would successfully subscribe to stereo changes.
+struct WinOcclusionFactory : IDXGIFactory1 {
+    virtual BOOL STDMETHODCALLTYPE IsWindowedStereoEnabled() = 0;
+    virtual HRESULT STDMETHODCALLTYPE CreateSwapChainForHwnd(IUnknown *, HWND, const DXGI_SWAP_CHAIN_DESC1 *,
+        const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *, IDXGIOutput *, IDXGISwapChain1 **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE CreateSwapChainForCoreWindow(IUnknown *, IUnknown *,
+        const DXGI_SWAP_CHAIN_DESC1 *, IDXGIOutput *, IDXGISwapChain1 **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetSharedResourceAdapterLuid(HANDLE, LUID *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE RegisterStereoStatusWindow(HWND, UINT, DWORD *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE RegisterStereoStatusEvent(HANDLE, DWORD *) = 0;
+    virtual void STDMETHODCALLTYPE UnregisterStereoStatus(DWORD) = 0;
+    virtual HRESULT STDMETHODCALLTYPE RegisterOcclusionStatusWindow(HWND, UINT, DWORD *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE RegisterOcclusionStatusEvent(HANDLE, DWORD *) = 0;
+    virtual void STDMETHODCALLTYPE UnregisterOcclusionStatus(DWORD) = 0;
+};
 
 // Private to standalone HWNDs. A WIC or borrowed WinCanvas has no presentation state.
 static bool forceSoftwareRendering() {
@@ -35,26 +54,62 @@ static bool hardwareAdapter(const DXGI_ADAPTER_DESC1 &adapter) {
 
 struct WinTarget {
     enum class Failure { None, Hardware, Software };
+    static constexpr UINT resumeMessage = WM_APP + 0x4b1;
     HMODULE runtime;
     ID3D11Device *device;
     IDXGISwapChain *swap;
+    ID3D11Texture2D *maskCopy;
+    HWND owner;
+    WinOcclusionFactory *watch;
+    DWORD cookie;
+    UINT_PTR timer;
+    ULONGLONG busyUntil;
     HMONITOR monitor;
     bool forced, fallback, reset, retains, valid, painting, repaint;
+    bool occluded, legacyPresent;
     HRESULT hardwareError, maskResult, lastResult;
     unsigned generation;
     Failure failure;
 
+    bool arm(UINT delay) {
+        // KillTimer does not retract messages already queued for a previous target.
+        static volatile LONG next;
+        if (timer) return true;
+        const UINT_PTR id = 0x4d4b000000000000ull | (UINT)InterlockedIncrement(&next);
+        if (!SetTimer(owner, id, delay, nullptr)) return false;
+        timer = id;
+        return true;
+    }
+
+    void stopTimer() {
+        if (timer) KillTimer(owner, timer);
+        timer = 0;
+    }
+
+    void cancelWait() {
+        stopTimer();
+        busyUntil = 0;
+        occluded = false;
+        if (watch) {
+            watch->UnregisterOcclusionStatus(cookie);
+            release(watch);
+        }
+    }
+
     void discard(WinCanvas &canvas) {
+        cancelWait();
+        release(maskCopy);
         release(canvas.brush);
         release(canvas.target);
         release(swap);
         release(device);
         if (runtime) FreeLibrary(runtime);
         runtime = nullptr;
-        canvas.hardware = retains = valid = false;
+        canvas.hardware = retains = valid = legacyPresent = false;
     }
 
     void invalidate() {
+        cancelWait();
         valid = false;
         if (painting) repaint = true;
     }
@@ -81,11 +136,10 @@ struct WinTarget {
         return retry;
     }
 
-    // A one-time device check and the standalone probe use the same staging path.
-    // Never map the back buffer during normal window paints or expose screen pixels.
-    template<class Read> HRESULT readBuffer(UINT width, UINT height, Read read) {
-        ID3D11DeviceContext *context = nullptr;
-        ID3D11Texture2D *buffer = nullptr, *staging = nullptr;
+    // Submit the copy once. Retries must map this same texture, never recopy a
+    // back buffer that may already contain the application's first frame.
+    HRESULT copyBuffer(UINT width, UINT height, ID3D11Texture2D **staging) {
+        ID3D11Texture2D *buffer = nullptr;
         D3D11_TEXTURE2D_DESC desc = {};
         HRESULT hr = swap->GetBuffer(0, IID_PPV_ARGS(&buffer));
         if (SUCCEEDED(hr)) {
@@ -99,23 +153,50 @@ struct WinTarget {
             desc.Usage = D3D11_USAGE_STAGING;
             desc.BindFlags = desc.MiscFlags = 0;
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-            hr = device->CreateTexture2D(&desc, nullptr, &staging);
+            hr = device->CreateTexture2D(&desc, nullptr, staging);
         }
         if (SUCCEEDED(hr)) {
+            ID3D11DeviceContext *context = nullptr;
             device->GetImmediateContext(&context);
             D3D11_BOX box = {0, 0, 0, width, height, 1};
-            context->CopySubresourceRegion(staging, 0, 0, 0, 0, buffer, 0, &box);
-            D3D11_MAPPED_SUBRESOURCE map = {};
-            hr = context->Map(staging, 0, D3D11_MAP_READ, 0, &map);
-            if (SUCCEEDED(hr)) {
-                read((const unsigned *)map.pData, map.RowPitch);
-                context->Unmap(staging, 0);
-            }
+            context->CopySubresourceRegion(*staging, 0, 0, 0, 0, buffer, 0, &box);
+            context->Flush(); // Queue the copy even if no Present follows for a while.
+            release(context);
         }
-        release(context);
-        release(staging);
         release(buffer);
         return hr;
+    }
+
+    template<class Read> HRESULT mapCopy(ID3D11Texture2D *staging, UINT flags, Read read) {
+        ID3D11DeviceContext *context = nullptr;
+        device->GetImmediateContext(&context);
+        D3D11_MAPPED_SUBRESOURCE map = {};
+        HRESULT hr = context->Map(staging, 0, D3D11_MAP_READ, flags, &map);
+        if (SUCCEEDED(hr)) {
+            read((const unsigned *)map.pData, map.RowPitch);
+            context->Unmap(staging, 0);
+        }
+        release(context);
+        return hr;
+    }
+
+    // Synchronous snapshots are instantiated only by the standalone pixel probes.
+    template<class Read> HRESULT readBuffer(UINT width, UINT height, Read read) {
+        ID3D11Texture2D *staging = nullptr;
+        HRESULT hr = copyBuffer(width, height, &staging);
+        if (SUCCEEDED(hr)) hr = mapCopy(staging, 0, read);
+        release(staging);
+        return hr;
+    }
+
+    HRESULT checkMask() {
+        bool clipped = false;
+        HRESULT hr = mapCopy(maskCopy, D3D11_MAP_FLAG_DO_NOT_WAIT, [&](const unsigned *row, UINT) {
+            clipped = (row[0] & 0xffffff) == 0xff0000 && (row[1] & 0xffffff) == 0x0000ff;
+        });
+        if (hr != DXGI_ERROR_WAS_STILL_DRAWING) release(maskCopy);
+        if (FAILED(hr)) return hr;
+        return clipped ? S_OK : HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     }
 
     HRESULT verifyMask(WinCanvas &canvas) {
@@ -128,12 +209,8 @@ struct WinTarget {
         drawLayerProbe(&canvas);
         HRESULT hr = canvas.target->EndDraw();
         if (FAILED(hr)) return hr;
-        bool clipped = false;
-        hr = readBuffer(2, 1, [&](const unsigned *row, UINT) {
-            clipped = (row[0] & 0xffffff) == 0xff0000 && (row[1] & 0xffffff) == 0x0000ff;
-        });
-        if (FAILED(hr)) return hr;
-        return clipped ? S_OK : HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        hr = copyBuffer(2, 1, &maskCopy);
+        return FAILED(hr) ? hr : checkMask();
     }
 
     HRESULT attachBuffer(WinCanvas &canvas) {
@@ -190,11 +267,12 @@ struct WinTarget {
         hr = attachBuffer(canvas);
         if (FAILED(hr)) return hr;
         maskResult = verifyMask(canvas);
-        if (SUCCEEDED(maskResult)) {
-            canvas.hardware = retains = true;
-            ++generation;
-        }
-        return maskResult;
+        if (FAILED(maskResult) && !(maskResult == DXGI_ERROR_WAS_STILL_DRAWING && maskCopy)) return maskResult;
+        // A synchronous WM_PAINT must still establish input layout. The candidate
+        // can receive drawing commands, but cannot present before checkMask succeeds.
+        canvas.hardware = retains = true;
+        ++generation;
+        return S_OK;
     }
 
     HRESULT software(WinCanvas &canvas, HWND window, D2D1_SIZE_U size) {
@@ -231,6 +309,7 @@ struct WinTarget {
     }
 
     HRESULT prepare(WinCanvas &canvas, HWND window, D2D1_SIZE_U size) {
+        owner = window;
         HMONITOR current = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
         if (reset || current != monitor) {
             reset = fallback = false;
@@ -248,7 +327,7 @@ struct WinTarget {
             }
             discard(canvas);
         }
-        maskResult = S_FALSE;
+        if (!fallback || SUCCEEDED(maskResult)) maskResult = S_FALSE;
         if (!forced && !fallback && size.width >= 2) {
             hardwareError = hardware(canvas, window, size);
             if (SUCCEEDED(hardwareError)) return S_OK;
@@ -258,6 +337,83 @@ struct WinTarget {
         return software(canvas, window, size);
     }
 
+    HRESULT submitted(HRESULT hr) {
+        valid = hr == S_OK && retains && !reset && !repaint;
+        if (SUCCEEDED(hr)) failure = Failure::None;
+        if (!swap || (hr != DXGI_STATUS_OCCLUDED && hr != DXGI_ERROR_WAS_STILL_DRAWING)) {
+            cancelWait();
+            return hr;
+        }
+        const HRESULT removed = device->GetDeviceRemovedReason();
+        if (FAILED(removed)) return removed;
+        if (!owner || !IsWindowVisible(owner) || IsIconic(owner) || reset || repaint) {
+            cancelWait(); // Show, restore or the deferred full repaint will resume work.
+            return hr;
+        }
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
+            const ULONGLONG now = GetTickCount64();
+            if (!busyUntil) {
+                cancelWait();
+                busyUntil = now + 2000;
+            }
+            if (now >= busyUntil) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+            return arm(USER_TIMER_MINIMUM) ? hr : E_OUTOFMEMORY;
+        }
+        if (!occluded) {
+            cancelWait();
+            occluded = true;
+            WinOcclusionFactory *factory = nullptr;
+            if (SUCCEEDED(swap->GetParent(__uuidof(IDXGIFactory2), (void **)&factory))) {
+                if (SUCCEEDED(factory->RegisterOcclusionStatusWindow(owner, resumeMessage, &cookie)))
+                    watch = factory;
+                else release(factory);
+            }
+            // One status test closes the race between Present and registration.
+            // Only a system without notifications keeps the low-frequency timer.
+            if (!arm(250) && !watch) return E_OUTOFMEMORY;
+        }
+        return hr;
+    }
+
+    HRESULT present() {
+        if (maskCopy) {
+            maskResult = checkMask();
+            if (FAILED(maskResult)) return submitted(maskResult);
+        }
+        HRESULT hr = swap->Present(0, legacyPresent ? 0 : DXGI_PRESENT_DO_NOT_WAIT);
+        // Older DXGI runtimes may reject the flag on a blt-model swap chain.
+        // Never turn a busy or lost device into a blocking Present.
+        if (!legacyPresent && (hr == DXGI_ERROR_INVALID_CALL || hr == DXGI_ERROR_UNSUPPORTED ||
+                hr == E_INVALIDARG || hr == E_NOTIMPL)) {
+            const HRESULT removed = device->GetDeviceRemovedReason();
+            if (FAILED(removed)) return removed;
+            legacyPresent = true;
+            hr = swap->Present(0, 0);
+        }
+        return submitted(hr);
+    }
+
+    HRESULT resume() {
+        // Retry the completed frame without repeating the application's paint.
+        if (busyUntil) return lastResult = present();
+        if (!occluded) return S_FALSE;
+        // A delayed window message might belong to an older registration. Only
+        // the current swap chain can tell us when a full repaint is appropriate.
+        HRESULT hr = swap->Present(0, DXGI_PRESENT_TEST);
+        if (hr == DXGI_STATUS_OCCLUDED) {
+            if (watch) stopTimer();
+        } else if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
+            const HRESULT removed = device->GetDeviceRemovedReason();
+            if (FAILED(removed)) return removed;
+            if (!arm(250)) return E_OUTOFMEMORY;
+        } else if (SUCCEEDED(hr)) {
+            cancelWait();
+            valid = false;
+            if (owner) InvalidateRect(owner, nullptr, FALSE);
+        }
+        return hr; // A status test is never a presentation.
+    }
+
     HRESULT finish(WinCanvas &canvas) {
         HRESULT hr = canvas.target->EndDraw();
         if (SUCCEEDED(hr) && canvas.failed) {
@@ -265,11 +421,7 @@ struct WinTarget {
             hr = device ? device->GetDeviceRemovedReason() : E_FAIL;
             if (SUCCEEDED(hr)) hr = E_FAIL;
         }
-        if (SUCCEEDED(hr) && swap) hr = swap->Present(0, 0);
-        // DXGI_STATUS_OCCLUDED is not a submitted frame. Wait for the next real
-        // invalidation instead of manufacturing paints while the HWND is covered.
-        valid = hr == S_OK && retains && !reset && !repaint;
-        if (SUCCEEDED(hr)) failure = Failure::None;
-        return hr;
+        if (FAILED(hr)) return hr;
+        return swap ? present() : submitted(hr);
     }
 };
