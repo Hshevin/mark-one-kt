@@ -19,9 +19,10 @@ else
     fi
     set -- "$clang" -target x86_64-w64-windows-gnu "--sysroot=$sdk" -fuse-ld=lld "-L$1"
 fi
-# Keep the probe independent of the application, Kotlin runtime and MinGW DLLs.
+# The paint damage scope uses thread_local. Link MinGW's TLS support statically
+# so the native probe only needs the Windows system DLLs.
 # shellcheck disable=SC2046
 "$@" -std=c++17 -fno-exceptions -fno-rtti -O2 -Wall -Wextra -static -s \
     -ffunction-sections -fdata-sections -Wl,--gc-sections,--no-insert-timestamp \
     checks/win-renderer/probe.cpp $(sed -n 's/^linkerOpts = //p' src/nativeInterop/cinterop/win32.def) \
-    -o build/win-renderer/MarkIWinTarget.exe
+    -lgcc_eh -lwinpthread -o build/win-renderer/MarkIWinTarget.exe
