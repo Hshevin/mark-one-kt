@@ -148,7 +148,7 @@ fun updateHeader(photo: RasterImage): RasterImage =
 
 | 平台 | 图像、绘制与复制 |
 | --- | --- |
-| macOS ARM64 | ImageIO 解码到 sRGB 位图，Core Graphics 绘制。首次画图或导出后复用 CGImage 快照。离屏回调结束时恢复 AppKit 当前上下文，临时包装对象在原生自动释放池内回收 |
+| macOS ARM64 | ImageIO 解码到 sRGB 位图，Core Graphics 绘制。原生 BGRX 在交付时只遍历有效像素一次，原地将 X 写为 255，避免每次裁切都生成格式转换副本。首次画图或导出后复用 CGImage 快照。离屏回调结束时恢复 AppKit 当前上下文，临时包装对象在原生自动释放池内回收 |
 | Linux x64 | GdkPixbuf 解码，Cairo 的 RGB24 或 ARGB32 表面直接使用框架持有的像素。原生写入后标记内容更新，读回前刷新表面 |
 | Windows x64 | WIC 解码，Direct2D 使用设备无关的原始图像创建当前目标的位图。只上传源矩形覆盖的像素。离屏局部绘制使用更新区大小的 WIC 目标，经 Direct2D 恢复原像素，`EndDraw` 后读回有效行。首次使用遮罩时检查两像素实际结果，提供程序忽略遮罩时改用兼容位图合成 |
 

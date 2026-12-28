@@ -31,6 +31,16 @@ static void marki_mac_pop_context(void) {
     [NSGraphicsContext restoreGraphicsState];
 }
 
+// One in-place pass on producer completion. Quartz can then sample any number of
+// subimages without caching an alpha-converted copy for each distinct source rectangle.
+static void marki_mac_opaque(CGContextRef context) {
+    size_t w = CGBitmapContextGetWidth(context), h = CGBitmapContextGetHeight(context);
+    size_t stride = CGBitmapContextGetBytesPerRow(context) / sizeof(uint32_t);
+    uint32_t *row = CGBitmapContextGetData(context);
+    for (size_t y = 0; y < h; ++y, row += stride)
+        for (size_t x = 0; x < w; ++x) row[x] |= 0xff000000u;
+}
+
 // Preflight dimensions before ImageIO decompresses the first frame. The caller releases the CGImage.
 static CGImageRef marki_mac_decode(NSString *path, const void *bytes, int count, int side, int limit) {
     CGImageSourceRef source = NULL;

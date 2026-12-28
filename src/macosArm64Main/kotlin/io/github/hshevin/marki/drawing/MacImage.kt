@@ -3,6 +3,7 @@
 package io.github.hshevin.marki
 
 import io.github.hshevin.marki.mac.marki_mac_decode
+import io.github.hshevin.marki.mac.marki_mac_opaque
 import io.github.hshevin.marki.mac.marki_mac_png
 import io.github.hshevin.marki.mac.marki_mac_pop_context
 import io.github.hshevin.marki.mac.marki_mac_push_context
@@ -23,13 +24,16 @@ private class MacStorage(val context: CGContextRef) {
 }
 
 private class MacPixels(
-    context: CGContextRef, opaque: Boolean, private val storage: MacStorage = MacStorage(context),
+    context: CGContextRef, private val normalizeAlpha: Boolean, private val storage: MacStorage = MacStorage(context),
 ) : NativePixels(
     CGBitmapContextGetWidth(context).toInt(), CGBitmapContextGetHeight(context).toInt(),
     checkNotNull(CGBitmapContextGetData(context)).reinterpret(), CGBitmapContextGetBytesPerRow(context).toInt() / 4,
-    opaque, storage::close,
+    false, storage::close,
 ) {
     val context get() = storage.context
+    override fun commit() {
+        if (normalizeAlpha) marki_mac_opaque(context)
+    }
     fun image() = storage.image()
     override fun writePng(path: String) = autoreleasepool {
         image()?.let { marki_mac_png(it, path) != 0 } ?: false
@@ -38,10 +42,9 @@ private class MacPixels(
 
 internal actual fun newPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): ImagePixels {
     val space = checkNotNull(CGColorSpaceCreateWithName(kCGColorSpaceSRGB))
-    val alpha = if (opaque) CGImageAlphaInfo.kCGImageAlphaNoneSkipFirst else CGImageAlphaInfo.kCGImageAlphaPremultipliedFirst
     val ctx = try {
         checkNotNull(CGBitmapContextCreate(null, width.toULong(), height.toULong(), 8u, rowBytes.toULong(), space,
-            kCGBitmapByteOrder32Little or alpha.value)) {
+            kCGBitmapByteOrder32Little or CGImageAlphaInfo.kCGImageAlphaPremultipliedFirst.value)) {
             "Cannot allocate a bitmap"
         }
     } finally { CGColorSpaceRelease(space) }
