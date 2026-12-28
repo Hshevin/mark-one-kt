@@ -98,8 +98,11 @@ int marki_image_png(KitImage *image, const char *path) {
     return cairo_surface_write_to_png(image->surface, path) == CAIRO_STATUS_SUCCESS;
 }
 
-void *marki_bitmap_begin(KitImage *image, double scale) {
+void *marki_bitmap_begin(KitImage *image, double scale, int x, int y, int w, int h, int preserve) {
+    (void)preserve;
     cairo_t *cr = cairo_create(image->surface);
+    cairo_rectangle(cr, x, y, w, h);
+    cairo_clip(cr);
     cairo_scale(cr, scale, scale);
     if (cairo_status(cr) == CAIRO_STATUS_SUCCESS) return cr;
     cairo_destroy(cr);

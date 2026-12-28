@@ -23,9 +23,12 @@ internal actual fun decodePixels(path: String?, bytes: ByteArray?): ImagePixels?
     return data?.let(::SystemPixels)
 }
 
-internal actual fun paintPixels(target: ImagePixels, scale: Double, paint: (DrawingCanvas) -> Unit) {
+internal actual fun paintPixels(
+    target: ImagePixels, scale: Double, update: PixelUpdate, paint: (DrawingCanvas) -> Unit,
+) {
     val image = (target as SystemPixels).handle
-    val context = checkNotNull(marki_bitmap_begin(image, scale)) { "Cannot create an offscreen drawing context" }
+    val context = checkNotNull(marki_bitmap_begin(image, scale, update.x, update.y, update.width, update.height,
+        if (update.preserve) 1 else 0)) { "Cannot create an offscreen drawing context" }
     var painted = false
     try {
         paint(systemCanvas(context) as DrawingCanvas)

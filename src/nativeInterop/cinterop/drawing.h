@@ -16,7 +16,7 @@ void marki_image_commit(KitImage *image);
 KitImage *marki_image_decode(const char *path, const void *bytes, int count, int max_side, int max_pixels);
 void marki_image_release(KitImage *image);
 int marki_image_png(KitImage *image, const char *path);
-void *marki_bitmap_begin(KitImage *image, double scale);
+void *marki_bitmap_begin(KitImage *image, double scale, int x, int y, int w, int h, int preserve);
 int marki_bitmap_end(void *canvas, KitImage *image, int keep);
 
 int marki_draw_image(void *canvas, KitImage *image, double sx, double sy, double sw, double sh,

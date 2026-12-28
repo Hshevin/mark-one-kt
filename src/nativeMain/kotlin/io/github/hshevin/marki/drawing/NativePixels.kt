@@ -4,6 +4,7 @@ package io.github.hshevin.marki
 
 import kotlinx.cinterop.*
 import kotlin.native.ref.createCleaner
+import platform.posix.memcpy
 
 /** Only plain pixel storage may survive a paint or cross threads. Device and COM state never do. */
 internal abstract class NativePixels(
@@ -26,6 +27,15 @@ internal abstract class NativePixels(
         return if (opaque) value or 0xff000000.toInt() else value
     }
     final override fun set(x: Int, y: Int, argb: Int) { data[y * stride + x] = argb }
+}
+
+internal actual fun copyPixels(source: ImagePixels, destination: ImagePixels) {
+    val src = source as NativePixels
+    val dst = destination as NativePixels
+    val bytes = src.width.toULong() * 4u
+    for (y in 0 until src.height) {
+        memcpy(dst.data + y.toLong() * dst.stride, src.data + y.toLong() * src.stride, bytes)
+    }
 }
 
 /** Native byte order, left to right, top row first. BGRX ignores byte 3, even when zero. */

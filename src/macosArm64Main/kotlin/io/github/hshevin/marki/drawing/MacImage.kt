@@ -64,18 +64,22 @@ internal actual fun decodePixels(path: String?, bytes: ByteArray?): ImagePixels?
     } finally { CGImageRelease(source) }
 }
 
-internal actual fun paintPixels(target: ImagePixels, scale: Double, paint: (DrawingCanvas) -> Unit) =
-    autoreleasepool {
-        val ctx = (target as MacPixels).context
-        CGContextSaveGState(ctx)
-        try {
-            CGContextTranslateCTM(ctx, 0.0, target.height.toDouble())
-            CGContextScaleCTM(ctx, scale, -scale)
-            marki_mac_push_context(ctx)
-            try { paint(MacCanvas(ctx)) } finally { marki_mac_pop_context() }
-        } finally { CGContextRestoreGState(ctx) }
-        CGContextFlush(ctx)
-    }
+internal actual fun paintPixels(
+    target: ImagePixels, scale: Double, update: PixelUpdate, paint: (DrawingCanvas) -> Unit,
+) = autoreleasepool {
+    val ctx = (target as MacPixels).context
+    CGContextSaveGState(ctx)
+    try {
+        CGContextTranslateCTM(ctx, 0.0, target.height.toDouble())
+        CGContextScaleCTM(ctx, 1.0, -1.0)
+        CGContextClipToRect(ctx, CGRectMake(update.x.toDouble(), update.y.toDouble(),
+            update.width.toDouble(), update.height.toDouble()))
+        CGContextScaleCTM(ctx, scale, scale)
+        marki_mac_push_context(ctx)
+        try { paint(MacCanvas(ctx)) } finally { marki_mac_pop_context() }
+    } finally { CGContextRestoreGState(ctx) }
+    CGContextFlush(ctx)
+}
 
 internal fun CGContextRef.image(image: RasterImage, region: ImageRegion) = image.withPixels { pixels ->
     val source = region.source

@@ -99,16 +99,11 @@ private fun straight(component: Int, alpha: Int) =
  * Render once into a transparent [width] by [height] physical pixel buffer. [scale] is pixels
  * per logical unit. The canvas expires at the end of [paint], including on failure.
  */
-fun offscreen(width: Int, height: Int, scale: Double = 1.0, paint: (Canvas) -> Unit): RasterImage {
-    checkSize(width, height)
-    require(scale.toFloat() > 0f && (96 * scale).toFloat().isFinite()) { "Invalid pixel scale" }
-    return allocate(width, height) { target ->
-        paintPixels(target, scale) { canvas ->
-            val frame = OffscreenCanvas(canvas)
-            try { paint(frame) } finally { frame.finish() }
-        }
+fun offscreen(width: Int, height: Int, scale: Double = 1.0, paint: (Canvas) -> Unit): RasterImage =
+    OffscreenBuffer(width, height, scale).use { buffer ->
+        buffer.paint(draw = paint)
+        buffer.finish()
     }
-}
 
 internal const val MAX_IMAGE_PIXELS = 32_000_000
 internal const val MAX_IMAGE_SIDE = 32767
@@ -146,4 +141,3 @@ internal interface ImagePixels : AutoCloseable {
 
 internal expect fun newPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): ImagePixels
 internal expect fun decodePixels(path: String?, bytes: ByteArray?): ImagePixels?
-internal expect fun paintPixels(target: ImagePixels, scale: Double, paint: (DrawingCanvas) -> Unit)

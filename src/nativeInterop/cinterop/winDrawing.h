@@ -107,6 +107,7 @@ int marki_image_png(KitImage *image, const char *path) {
 
 struct Offscreen {
     WinCanvas canvas;
+    int x, y, width, height;
     Imaging codec;
     IWICBitmap *bitmap;
 };
@@ -121,13 +122,13 @@ static void dropOffscreen(Offscreen *frame) {
     free(frame);
 }
 
-void *marki_bitmap_begin(KitImage *image, double scale) {
+void *marki_bitmap_begin(KitImage *image, double scale, int x, int y, int w, int h, int preserve) {
     Offscreen *frame = (Offscreen *)calloc(1, sizeof(Offscreen));
     if (!frame) return nullptr;
     WinCanvas &canvas = frame->canvas;
     if (!GetUserDefaultLocaleName(canvas.locale, LOCALE_NAME_MAX_LENGTH)) wcscpy(canvas.locale, L"en-US");
     if (!frame->codec.open() ||
-        FAILED(frame->codec.factory->CreateBitmap(image->width, image->height, GUID_WICPixelFormat32bppPBGRA,
+        FAILED(frame->codec.factory->CreateBitmap(w, h, GUID_WICPixelFormat32bppPBGRA,
             WICBitmapCacheOnLoad, &frame->bitmap)) ||
         FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &canvas.d2d)) ||
         FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)&canvas.write)) ||
@@ -137,9 +138,21 @@ void *marki_bitmap_begin(KitImage *image, double scale) {
         dropOffscreen(frame);
         return nullptr;
     }
+    frame->x = x;
+    frame->y = y;
+    frame->width = w;
+    frame->height = h;
     canvas.target->SetDpi((float)(96 * scale), (float)(96 * scale));
     canvas.target->BeginDraw();
     canvas.target->Clear(D2D1::ColorF(0u, 0.f));
+    // Direct2D may keep a private copy of the WIC pixels between BeginDraw calls.
+    // Restore just the update through Direct2D and never mutate the WIC bitmap behind it.
+    if (preserve && !marki_draw_image(&canvas, image, x, y, w, h, 0, 0, w / scale, h / scale, 1, 1)) {
+        canvas.target->EndDraw();
+        dropOffscreen(frame);
+        return nullptr;
+    }
+    canvas.target->SetTransform(D2D1::Matrix3x2F::Translation((float)(-x / scale), (float)(-y / scale)));
     return &canvas;
 }
 
@@ -147,8 +160,10 @@ int marki_bitmap_end(void *canvas, KitImage *image, int keep) {
     Offscreen *frame = (Offscreen *)canvas;
     finishClips(&frame->canvas);
     const UINT pitch = image->stride * 4;
+    const UINT bytes = (frame->height - 1) * pitch + frame->width * 4;
+    int *dest = image->pixels + frame->y * image->stride + frame->x;
     const bool ok = SUCCEEDED(frame->canvas.target->EndDraw()) && !frame->canvas.failed &&
-        (!keep || SUCCEEDED(frame->bitmap->CopyPixels(nullptr, pitch, pitch * image->height, (BYTE *)image->pixels)));
+        (!keep || SUCCEEDED(frame->bitmap->CopyPixels(nullptr, pitch, bytes, (BYTE *)dest)));
     dropOffscreen(frame);
     return ok;
 }
@@ -189,7 +204,7 @@ static bool layersClip() {
     if (known) return known > 0;
     int pixels[2] = {};
     KitImage probe = {2, 1, 2, 0, pixels, nullptr};
-    WinCanvas *canvas = (WinCanvas *)marki_bitmap_begin(&probe, 1);
+    WinCanvas *canvas = (WinCanvas *)marki_bitmap_begin(&probe, 1, 0, 0, 2, 1, 0);
     if (!canvas) return false;
     ID2D1RectangleGeometry *left = nullptr;
     ID2D1Layer *layer = nullptr;
