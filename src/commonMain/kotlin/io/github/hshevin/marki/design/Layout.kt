@@ -61,13 +61,22 @@ internal class Group(
 /** Only explicit regions have a memo. A scrollbar probe needs aggregate sizes only. The live
  * children (including wrapped lines in text declarations) belong to exactly one width. */
 internal class RegionLayout {
-    class Flow(val width: Double, val height: Double, val minHeight: Double)
+    class Flow(val width: Double, val height: Double, val minHeight: Double, val reads: StateReads)
 
+    val intrinsic = StateReads()
     var measured = false
     var current: Flow? = null
     var probe: Flow? = null
     var arranged: Rect? = null
     var changed = false
+
+    fun valid() = intrinsic.current() && current?.reads?.current() != false && probe?.reads?.current() != false
+
+    fun subscribe(area: Rect?) {
+        intrinsic.subscribe(area)
+        current?.reads?.subscribe(area)
+        if (probe !== current) probe?.reads?.subscribe(area)
+    }
 
     fun discardFlow() {
         changed = true
@@ -114,7 +123,13 @@ internal class Node(
         private set
 
     fun measureTree(scene: Scene) {
-        if (regionLayout?.measured == true) return
+        val layout = regionLayout ?: return measureContent(scene)
+        if (layout.measured) return
+        layout.intrinsic.collect { measureContent(scene) }
+        layout.measured = true
+    }
+
+    private fun measureContent(scene: Scene) {
         val g = group
         if (g == null) {
             val content = measure(scene)
@@ -132,23 +147,28 @@ internal class Node(
             else children.maxOfOrNull { it.preferred } ?: 0.0
         minimum = size.width(min + 2 * g.padding)
         preferred = size.width(ideal + 2 * g.padding).coerceAtLeast(minimum)
-        regionLayout?.measured = true
     }
 
     private fun gaps(gap: Double) = (children.size - 1).coerceAtLeast(0) * gap
 
     fun reflow(scene: Scene, available: Double, probe: Boolean = false) {
         width = available
-        val layout = regionLayout
-        if (layout != null) {
-            val known = if (layout.current?.width == available) layout.current else if (probe) layout.probe else null
-            if (known?.width == available) {
-                height = known.height
-                minHeight = known.minHeight
-                return
-            }
-            layout.discardFlow()
+        val layout = regionLayout ?: return flowContent(scene, probe)
+        val known = if (layout.current?.width == available) layout.current else if (probe) layout.probe else null
+        if (known?.width == available) {
+            height = known.height
+            minHeight = known.minHeight
+            if (probe) layout.probe = known
+            return
         }
+        layout.discardFlow()
+        val reads = StateReads()
+        reads.collect { flowContent(scene, probe) }
+        layout.current = RegionLayout.Flow(width, height, minHeight, reads)
+        if (probe) layout.probe = layout.current
+    }
+
+    private fun flowContent(scene: Scene, probe: Boolean) {
         val g = group
         if (g == null) {
             height = size.height(heightAt?.invoke(scene, width) ?: measured)
@@ -208,16 +228,13 @@ internal class Node(
             height = size.height(top + g.padding)
             minHeight = height
         }
-        if (layout != null) {
-            layout.current = RegionLayout.Flow(width, height, minHeight)
-            if (probe) layout.probe = layout.current
-        }
     }
 
     /** If a scrollbar disappeared, its former probe width is now the selected width. */
-    fun finishProbe(scene: Scene) {
+    fun finishProbe(scene: Scene, hasScrollbar: Boolean) {
         val layout = regionLayout ?: return
         if (layout.measured && layout.current?.width != width) reflow(scene, width)
+        if (!hasScrollbar) layout.probe = null
     }
 
     fun arrange(at: Rect) {
