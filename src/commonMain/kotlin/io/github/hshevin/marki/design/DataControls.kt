@@ -6,13 +6,13 @@ import io.github.hshevin.marki.*
 fun <T : Any> Ui.table(
     id: String, name: String, model: DataModel<T>, size: Size = Size(minHeight = theme.sizes.row * 3, weight = 1.0),
     emptyText: String = "暂无数据", onActivate: ((T) -> Unit)? = null,
-) = dataControl(id, name, model, size, emptyText, onActivate, tree = false, header = true)
+) = dataControl(ids[id], name, model, size, emptyText, onActivate, tree = false, header = true)
 
 /** 按层级缩进首列的虚拟树。左右键展开或返回父项，筛选保留匹配路径，支持多列与原生编辑。 */
 fun <T : Any> Ui.tree(
     id: String, name: String, model: DataModel<T>, size: Size = Size(minHeight = theme.sizes.row * 3, weight = 1.0),
     showHeader: Boolean = model.columns.size != 1, emptyText: String = "暂无数据", onActivate: ((T) -> Unit)? = null,
-) = dataControl(id, name, model, size, emptyText, onActivate, tree = true, header = showHeader)
+) = dataControl(ids[id], name, model, size, emptyText, onActivate, tree = true, header = showHeader)
 
 private fun <T : Any> Ui.dataControl(
     id: String, name: String, model: DataModel<T>, size: Size, emptyText: String,

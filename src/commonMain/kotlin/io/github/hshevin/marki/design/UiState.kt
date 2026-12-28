@@ -54,7 +54,7 @@ class UiState(
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
         val root = Node(regionId, "Root", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
         val barId = "$regionId.scroll"
-        Ui(root, theme, mutableSetOf(root.id, barId)).body()
+        Ui(root, theme, IdRegistry(root.id)).body()
         root.measureTree(scene)
         root.reflow(scene, bounds.w)
         val bar = if (root.minHeight > bounds.h) minOf(10.0, bounds.w / 4) else 0.0

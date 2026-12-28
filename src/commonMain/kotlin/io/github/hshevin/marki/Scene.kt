@@ -163,17 +163,17 @@ open class Scene(
         return occluders.any { it.intersection(at) != null }
     }
 
-    internal fun fieldBounds(field: TextField, box: Rect, focused: Boolean, native: Boolean): Rect? {
+    internal fun fieldBounds(field: TextField, box: Rect, focused: Boolean, native: Boolean, id: String = field.id): Rect? {
         val at = visible(box) ?: return null
         if (acceptsInput) onField?.invoke(field)
-        if (describing) record(ControlInfo(field.id, at, field.label, Role.FIELD, focused = focused,
+        if (describing) record(ControlInfo(id, at, field.label, Role.FIELD, focused = focused,
             subject = scope, value = field.text.takeUnless { field.password }, readOnly = field.readOnly,
             password = field.password, multiline = field.multiline, nativeEditor = native), field = field)
         return at
     }
 
-    internal fun fieldHit(field: TextField, at: Rect, action: () -> Unit) {
-        addHit(Hit(field.id, at, field.label, Role.FIELD, action, subject = scope))
+    internal fun fieldHit(field: TextField, at: Rect, id: String = field.id, action: () -> Unit) {
+        addHit(Hit(id, at, field.label, Role.FIELD, action, subject = scope))
     }
 
     /** Clip drawing and hit testing to [at]. Within [draw], its top left becomes the origin. */

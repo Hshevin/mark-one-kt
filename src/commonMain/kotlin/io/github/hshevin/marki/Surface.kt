@@ -50,7 +50,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         this.content = content
     }
 
-    private data class Placement(val box: Rect, val style: FieldStyle, val density: Double)
+    private data class Placement(val box: Rect, val style: FieldStyle, val density: Double, val id: String)
 
     init { MainLoop.start() }
 
@@ -81,6 +81,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     val editing get() = if (placed != null) focused else null
     /** Last placement in this surface's logical coordinates, including any Scene offsets and clip. */
     internal val editingBounds: Rect? get() = placed?.box
+    internal val editingId: String? get() = placed?.id
     var closed = false
         private set
 
@@ -175,13 +176,16 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private fun refresh() { if (dirty) relayout?.invoke() }
 
     /** Register a field for this frame, in Tab order. Returns the visible part of its box. */
-    fun field(scene: Scene, field: TextField, box: Rect, style: FieldStyle): Rect? {
+    fun field(scene: Scene, field: TextField, box: Rect, style: FieldStyle): Rect? =
+        namedField(scene, field, box, style, field.id)
+
+    internal fun namedField(scene: Scene, field: TextField, box: Rect, style: FieldStyle, id: String): Rect? {
         if (scene.fieldCovered(box)) {
             if (scene.acceptsInput && focused === field) coveredField = field
             return null
         }
-        val visible = scene.fieldBounds(field, box, focused === field, focused === field && cover == null) ?: return null
-        if (scene.acceptsInput) fields[field] = Placement(visible, style, density)
+        val visible = scene.fieldBounds(field, box, focused === field, focused === field && cover == null, id) ?: return null
+        if (scene.acceptsInput) fields[field] = Placement(visible, style, density, id)
         return visible
     }
 
@@ -193,7 +197,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** Attach immediately using known view-local bounds, before the next frame registers this field. */
     fun focus(field: TextField, box: Rect, style: FieldStyle) {
-        val initial = if (box.w > 0 && box.h > 0) Placement(box, style, density) else null
+        val initial = if (box.w > 0 && box.h > 0) Placement(box, style, density, field.id) else null
         focus(field, initial)
     }
 

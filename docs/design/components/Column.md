@@ -40,4 +40,4 @@ fun Ui.exampleColumn() {
 ./marki inspect Column --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Ui.kt#L36) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L68) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Ui.kt#L43) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L83) · [组件索引](README.md) · [接入指南](../README.md)

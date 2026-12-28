@@ -22,8 +22,9 @@ fun Ui.text(
 ) = copyText(id, "Text", value, style, tone, overflow, size)
 
 private fun Ui.copyText(
-    id: String, component: String, value: String, style: TextStyle, tone: Tone, overflow: Overflow, size: Size,
+    local: String, component: String, value: String, style: TextStyle, tone: Tone, overflow: Overflow, size: Size,
 ) {
+    val id = ids[local]
     val paragraphs = value.lines()
     var lines = paragraphs
     add(Node(id, component, theme, size, measure = { scene ->

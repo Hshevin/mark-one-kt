@@ -86,7 +86,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         nodes = next.nodes.associateBy { it.serial }
         groups = next.nodes.groupBy { it.parent }
         val input = editor
-        val fieldId = input?.accessibilityIdentifier()
+        val fieldId = (source as? Surface)?.editingId ?: input?.accessibilityIdentifier()
         nativeSerial = if (input == null) null else next.nodes.firstOrNull {
             it.info.role == Role.FIELD && (if (fieldId == null) it.info.nativeEditor else it.info.id == fieldId)
         }?.serial

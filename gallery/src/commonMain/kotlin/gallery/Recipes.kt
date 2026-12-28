@@ -3,6 +3,27 @@ package gallery
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
+internal fun Ui.exampleIdScope(model: GalleryModel) {
+    for (part in listOf("本机", "云端")) idScope(part) {
+        panel("options") {
+            title("name", part, style = theme.type.heading)
+            button("save", "保存$part") { model.status = "已保存$part" }
+        }
+    }
+    text("scope.result", model.status)
+}
+
+private val recordKey = StableKey<String>("record") { it }
+
+internal fun Ui.exampleKeyed(model: GalleryModel) {
+    button("swap", "交换顺序") { model.pinned = !model.pinned }
+    val records = listOf("笔记", "归档")
+    for (record in if (model.pinned) records.asReversed() else records) keyed(recordKey, record) { name ->
+        button("open", "打开$name", subject = name) { model.status = "已打开$name" }
+    }
+    text("key.result", model.status)
+}
+
 internal fun Ui.exampleToolbar(model: GalleryModel) {
     toolbar {
         iconButton("back", Icon.BACK, "返回") { model.status = "已返回文件列表" }

@@ -5,6 +5,21 @@ import io.github.hshevin.marki.design.*
 
 // The component reference includes these complete, public-API-only functions verbatim.
 
+// 在作用域内使用局部名。只有对接外部查看器或自绘命中时才需要用 ids 查询完整标识。
+fun Ui.exampleIdScope(save: (String) -> Unit) {
+    for (section in listOf("local", "cloud")) idScope(section) {
+        button("save", "保存 $section") { save(section) }
+    }
+}
+
+// 使用不可变的业务键。下标和标题在重排或改名时会改变。
+fun Ui.exampleKeyed(records: List<Pair<String, String>>, open: (String) -> Unit) {
+    val key = StableKey<Pair<String, String>>("record") { it.first }
+    for (record in records) keyed(key, record) { item ->
+        button("open", item.second, subject = item.first) { open(item.first) }
+    }
+}
+
 // 不要用选中状态表达主要操作。删除等操作应设置 subject 并在回调中再次核对目标。
 fun Ui.exampleButton(save: () -> Unit) {
     button("save", "保存", ButtonStyle.PRIMARY, action = save)

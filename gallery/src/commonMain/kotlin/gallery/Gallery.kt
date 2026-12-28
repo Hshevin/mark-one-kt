@@ -15,6 +15,8 @@ internal val examples = listOf(
     Example("SettingsPanel", "设置页", "把相关选项放在同一组，开关和按钮直接更新本地状态。", Ui::exampleSettingsPanel),
     Example("MasterDetail", "主从布局", "选择文件查看详情。窗口变窄时，两栏按阅读顺序排列。", Ui::exampleMasterDetail),
     Example("Button", "按钮", "试用主要、次要、弱化和危险操作，禁用按钮不能执行。", Ui::exampleButton),
+    Example("IdScope", "局部标识", "两组设置复用相同的局部名称，分别操作互不影响。", Ui::exampleIdScope),
+    Example("Keyed", "稳定键", "交换两项的位置，再操作同一项，确认它仍对应原来的记录。", Ui::exampleKeyed),
     Example("IconButton", "图标按钮", "图标使用矢量路径。悬停显示名称，读屏也会读出此名称。", Ui::exampleIconButton),
     Example("Switch", "开关", "开关按复选框发布选中状态，按空格也能切换。", Ui::exampleSwitch),
     Example("MenuButton", "菜单", "用方向键移动，回车确认。按 Esc 关闭并保留当前页面。", Ui::exampleMenuButton),
