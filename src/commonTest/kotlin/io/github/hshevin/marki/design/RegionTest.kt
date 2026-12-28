@@ -427,4 +427,70 @@ class RegionTest {
         paint()
         assertEquals(3, mounts)
     }
+
+    @Test fun failedReflowCannotLeaveAChildAtTheOffsetOfAnUncommittedParent() {
+        var padding = Space.NONE
+        var top = 0.0
+        var abort = false
+        val child = Work()
+        body = {
+            custom("top", Size(height = top)) {}
+            region("outer", padding) {
+                column("column", padding = padding) {
+                    region("inner", Unit, Size(width = 120.0, height = 50.0)) {
+                        probe(child)
+                        button("run", "Run") {}
+                    }
+                }
+            }
+            if (abort) add(Node("bad", "Probe", theme, Size.Natural, heightAt = { _, _ -> error("stop") }))
+        }
+        paint()
+        val initial = hit("outer/inner/run").at
+        padding = Space.LG
+        abort = true
+        assertFailsWith<IllegalStateException> { paint() }
+        padding = Space.NONE
+        top = 12.0
+        abort = false
+        paint()
+        assertEquals(initial.translate(0.0, top), hit("outer/inner/run").at)
+        assertEquals(1, child.declared)
+    }
+
+    @Test fun damageUsesSurfaceCoordinatesUnionsReadersAndNeverUsesAPreviewAsThePaintedBase() {
+        val shared = stateOf(0)
+        val observer = assertNotNull(ui.observation)
+        fun draw(y: Double, layout: Boolean = false, outside: Boolean = false, abort: Boolean = false) {
+            val render = { hits: MutableList<Hit>, hover: String?, down: String? ->
+                val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, hover, down)
+                scene.layoutOnly = layout
+                surface.describe(scene, Rect(0.0, 0.0, 680.0, 500.0)) {
+                    scene.inside(Rect(11.0, 17.0, 380.0, 300.0)) {
+                        ui.paint(scene, Rect(7.0, y, 230.0, 140.0), theme) {
+                            if (outside) shared.value
+                            region("a", Unit, Size(height = 40.0)) { text("value", shared.value.toString()) }
+                            custom("gap", Size(height = 20.0)) {}
+                            region("b", Unit, Size(height = 60.0)) { text("value", shared.value.toString()) }
+                            if (abort) custom("bad", Size(height = 8.0)) { error("discard") }
+                        }
+                    }
+                }
+            }
+            if (layout) surface.layout(render) else surface.frame(1.0, render)
+        }
+        val first = Rect(18.0, 26.0, 230.0, 120.0)
+        draw(9.0)
+        assertEquals(first, observer.areaFor(shared))
+        assertFailsWith<IllegalStateException> { draw(19.0, abort = true) }
+        assertEquals(first, observer.areaFor(shared))
+        draw(19.0, layout = true)
+        assertNull(observer.areaFor(shared))
+        draw(9.0, layout = true)
+        assertEquals(first, observer.areaFor(shared))
+        draw(9.0, outside = true)
+        assertNull(observer.areaFor(shared))
+        draw(19.0)
+        assertEquals(first.translate(0.0, 10.0), observer.areaFor(shared))
+    }
 }

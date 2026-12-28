@@ -74,7 +74,7 @@ class UiState(
     private val rollback = mutableListOf<() -> Unit>()
     internal val forms get() = if (collecting) pending.forms else bindings.forms
     private val dialogs = Dialogs(this)
-    private val observation = host?.let(::UiObservation)
+    internal val observation = host?.let(::UiObservation)
     private val regions = RegionStore()
     internal var transitions = if (host != null && animate) Transitions({ _, ready -> host.nextFrame(ready) }) {} else null
         private set

@@ -89,7 +89,8 @@ class UiObservation(private val host: Surface) {
     private var revision = 0
     private var reading = false
 
-    internal fun changed(state: ObservableState<*>) = host.invalidateReads(subscriptions[state])
+    internal fun areaFor(state: ObservableState<*>) = subscriptions[state]
+    internal fun changed(state: ObservableState<*>) = host.invalidateReads(areaFor(state))
 
     fun <T> observe(draw: () -> T): T {
         check(!reading && !host.closed) { "An observation requires a live, non-reentrant region" }
