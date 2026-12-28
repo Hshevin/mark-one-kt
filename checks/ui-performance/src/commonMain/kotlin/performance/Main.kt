@@ -104,7 +104,7 @@ private fun json(value: Any?): String = when (value) {
 
 private fun probe(page: Page, counted: Client, native: Client, reference: Client) {
     var first: Snapshot? = null
-    var previous: Snapshot? = null
+    var beforeEdit: Snapshot? = null
     for ((step, view) in views(page)) {
         val name = "$page/$step"
         val calls = Calls()
@@ -124,9 +124,10 @@ private fun probe(page: Page, counted: Client, native: Client, reference: Client
             "first" -> first = frame
             "repeat", "home", "restore" -> checkNotNull(first).verify(frame, "$name replay", view.pixelWidth)
             "end" -> check(frame.offset == frame.maximum && layout.visible.last() == page.rows - 1)
-            "edited", "undo" -> check(!checkNotNull(previous).rgba.contentEquals(frame.rgba))
+            "scaled" -> if (page == Page.TEXT) beforeEdit = frame
+            "edited" -> check(!checkNotNull(beforeEdit).rgba.contentEquals(frame.rgba)) { "$name text did not change" }
+            "undo" -> checkNotNull(beforeEdit).verify(frame, "$name undo", view.pixelWidth)
         }
-        previous = frame
         println(json(mapOf(
             "page" to page, "step" to step, "rows" to layout.rows, "heights" to layout.heights.size,
             "width" to view.width, "height" to view.height, "scale" to view.scale, "dark" to view.dark,
