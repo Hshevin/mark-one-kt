@@ -734,7 +734,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_SHOWWINDOW:
-            k->target.valid = false;
+            k->target.invalidate();
             break;
         case WM_MOVE:
             if (!k->target.monitor ||
@@ -746,7 +746,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             marki_invalidate(k);
             break;
         case WM_SIZE: case WM_SETTINGCHANGE: case WM_THEMECHANGED:
-            k->target.valid = false;
+            k->target.invalidate();
             if (msg == WM_SIZE && wp == SIZE_MINIMIZED) cancelPointer(k);
             marki_invalidate(k);
             return 0;

@@ -115,35 +115,22 @@ struct Probe {
     }
 
     HRESULT readHardware() {
-        auto &t = kit->target;
-        ID3D11DeviceContext *context = nullptr;
-        ID3D11Texture2D *src = nullptr, *staging = nullptr;
-        D3D11_TEXTURE2D_DESC desc = {};
-        D3D11_MAPPED_SUBRESOURCE map = {};
-        HRESULT hr = t.swap->GetBuffer(0, IID_PPV_ARGS(&src));
-        if (SUCCEEDED(hr)) {
-            src->GetDesc(&desc);
-            desc.Width = width;
-            desc.Height = height;
-            desc.Usage = D3D11_USAGE_STAGING;
-            desc.BindFlags = desc.MiscFlags = 0;
-            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-            hr = t.device->CreateTexture2D(&desc, nullptr, &staging);
-        }
-        if (SUCCEEDED(hr)) {
-            t.device->GetImmediateContext(&context);
-            D3D11_BOX box = {0, 0, 0, width, height, 1};
-            context->CopySubresourceRegion(staging, 0, 0, 0, 0, src, 0, &box);
-            hr = context->Map(staging, 0, D3D11_MAP_READ, 0, &map);
-        }
-        if (SUCCEEDED(hr)) {
-            pixels(map.pData, map.RowPitch, "dxgi");
-            context->Unmap(staging, 0);
-        }
-        release(context);
-        release(staging);
-        release(src);
-        return hr;
+        return kit->target.readBuffer(width, height, [&](const unsigned *row, UINT pitch) {
+            pixels(row, pitch, "dxgi");
+        });
+    }
+
+    // An occluded present must not enable partial repaint in the application. Still
+    // exercise preservation of the actual GPU buffer independently of presentation.
+    void occludedPatch() {
+        auto &canvas = kit->drawing;
+        check(!kit->target.valid, "occluded frame excluded from damage");
+        canvas.target->BeginDraw();
+        scene(&canvas, scale, true);
+        HRESULT hr = canvas.target->EndDraw();
+        if (SUCCEEDED(hr)) hr = readHardware();
+        printf("phase=occluded-patch present=not-requested readHR=0x%08lx\n", (unsigned long)hr);
+        check(SUCCEEDED(hr) && !canvas.failed, "preserved GPU pixels under occlusion");
     }
 
     HRESULT readResult;
@@ -172,11 +159,12 @@ struct Probe {
         check(drawn, "window frame completed");
         check(!t.forced || (!gpu && !t.device && !t.swap && !t.runtime), "forced software");
         check(gpu == !!t.swap && gpu == !!t.device, "render target and device agree");
+        check(!gpu || t.maskResult == S_OK, "same-device mask verification");
         if (drawn && gpu) readResult = readHardware();
         printf("phase=%s mode=%s backend=%s generation=%u dpi=%.0f retained=%d nextRetained=%d "
-            "result=0x%08lx gpuError=0x%08lx present=%s readback=%s readHR=0x%08lx\n",
+            "result=0x%08lx gpuError=0x%08lx maskHR=0x%08lx present=%s readback=%s readHR=0x%08lx\n",
             phase, t.forced ? "software" : "auto", !drawn ? "none" : gpu ? "d2d-d3d11" : "d2d-hwnd-software",
-            t.generation, 96 * scale, retained, t.valid, (unsigned long)t.lastResult, (unsigned long)t.hardwareError,
+            t.generation, 96 * scale, retained, t.valid, (unsigned long)t.lastResult, (unsigned long)t.hardwareError, (unsigned long)t.maskResult,
             !drawn ? "failed" : !gpu ? "hwnd-EndDraw" : t.lastResult == S_OK ? "dxgi-accepted" :
                 t.lastResult == DXGI_STATUS_OCCLUDED ? "occluded" : "status",
             !drawn || FAILED(readResult) ? "unavailable" : gpu ? "dxgi-staging" : "d2d-cpu",
@@ -214,6 +202,7 @@ static void exercise(Probe &p, bool requireHardware) {
     check(!requireHardware || gpu, "hardware required");
     const bool saved = t.valid;
     p.incremental = true;
+    if (gpu && t.lastResult == DXGI_STATUS_OCCLUDED) p.occludedPatch();
     p.frame("patch");
     check(p.retained == saved, "incremental content validity");
     p.incremental = false;

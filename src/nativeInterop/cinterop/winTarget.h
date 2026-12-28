@@ -1,6 +1,8 @@
 #pragma once
 #include <d3d11.h>
 
+static void drawLayerProbe(WinCanvas *canvas);
+
 // Private to standalone HWNDs. A WIC or borrowed WinCanvas has no presentation state.
 static bool forceSoftwareRendering() {
     wchar_t name[16];
@@ -37,7 +39,7 @@ struct WinTarget {
     IDXGISwapChain *swap;
     HMONITOR monitor;
     bool forced, fallback, reset, retains, valid, painting, repaint;
-    HRESULT hardwareError, lastResult;
+    HRESULT hardwareError, maskResult, lastResult;
     unsigned generation;
 
     void discard(WinCanvas &canvas) {
@@ -50,10 +52,70 @@ struct WinTarget {
         canvas.hardware = retains = valid = false;
     }
 
+    void invalidate() {
+        valid = false;
+        if (painting) repaint = true;
+    }
+
     void displayChanged() {
         // This can happen inside a callback. Never release an active BeginDraw target.
         reset = true;
-        valid = false;
+        invalidate();
+    }
+
+    // A one-time device check and the standalone probe use the same staging path.
+    // Never map the back buffer during normal window paints or expose screen pixels.
+    template<class Read> HRESULT readBuffer(UINT width, UINT height, Read read) {
+        ID3D11DeviceContext *context = nullptr;
+        ID3D11Texture2D *buffer = nullptr, *staging = nullptr;
+        D3D11_TEXTURE2D_DESC desc = {};
+        HRESULT hr = swap->GetBuffer(0, IID_PPV_ARGS(&buffer));
+        if (SUCCEEDED(hr)) {
+            buffer->GetDesc(&desc);
+            if (desc.Width < width || desc.Height < height || desc.SampleDesc.Count != 1 ||
+                desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM) hr = DXGI_ERROR_UNSUPPORTED;
+        }
+        if (SUCCEEDED(hr)) {
+            desc.Width = width;
+            desc.Height = height;
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.BindFlags = desc.MiscFlags = 0;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            hr = device->CreateTexture2D(&desc, nullptr, &staging);
+        }
+        if (SUCCEEDED(hr)) {
+            device->GetImmediateContext(&context);
+            D3D11_BOX box = {0, 0, 0, width, height, 1};
+            context->CopySubresourceRegion(staging, 0, 0, 0, 0, buffer, 0, &box);
+            D3D11_MAPPED_SUBRESOURCE map = {};
+            hr = context->Map(staging, 0, D3D11_MAP_READ, 0, &map);
+            if (SUCCEEDED(hr)) {
+                read((const unsigned *)map.pData, map.RowPitch);
+                context->Unmap(staging, 0);
+            }
+        }
+        release(context);
+        release(staging);
+        release(buffer);
+        return hr;
+    }
+
+    HRESULT verifyMask(WinCanvas &canvas) {
+        // Use the actual, still unpresented surface. A compatibility driver can
+        // expose a HAL and a LUID yet silently paint through every geometry clip.
+        canvas.target->SetDpi(96, 96);
+        canvas.target->BeginDraw();
+        canvas.brush->SetColor(D2D1::ColorF(0x0000ffu));
+        canvas.target->FillRectangle(D2D1::RectF(0, 0, 2, 1), canvas.brush);
+        drawLayerProbe(&canvas);
+        HRESULT hr = canvas.target->EndDraw();
+        if (FAILED(hr)) return hr;
+        bool clipped = false;
+        hr = readBuffer(2, 1, [&](const unsigned *row, UINT) {
+            clipped = (row[0] & 0xffffff) == 0xff0000 && (row[1] & 0xffffff) == 0x0000ff;
+        });
+        if (FAILED(hr)) return hr;
+        return clipped ? S_OK : HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     }
 
     HRESULT attachBuffer(WinCanvas &canvas) {
@@ -66,10 +128,6 @@ struct WinTarget {
         }
         release(buffer);
         if (SUCCEEDED(hr)) hr = canvas.target->CreateSolidColorBrush(D2D1::ColorF(0u), &canvas.brush);
-        if (SUCCEEDED(hr)) {
-            canvas.hardware = retains = true;
-            ++generation;
-        }
         return hr;
     }
 
@@ -107,7 +165,14 @@ struct WinTarget {
         }
         release(factory);
         if (FAILED(hr)) return hr;
-        return attachBuffer(canvas);
+        hr = attachBuffer(canvas);
+        if (FAILED(hr)) return hr;
+        maskResult = verifyMask(canvas);
+        if (SUCCEEDED(maskResult)) {
+            canvas.hardware = retains = true;
+            ++generation;
+        }
+        return maskResult;
     }
 
     HRESULT software(WinCanvas &canvas, HWND window, D2D1_SIZE_U size) {
@@ -138,7 +203,9 @@ struct WinTarget {
         context->ClearState();
         release(context);
         HRESULT hr = swap->ResizeBuffers(0, size.width, size.height, DXGI_FORMAT_UNKNOWN, 0);
-        return FAILED(hr) ? hr : attachBuffer(canvas);
+        if (SUCCEEDED(hr)) hr = attachBuffer(canvas);
+        if (SUCCEEDED(hr)) ++generation;
+        return hr;
     }
 
     HRESULT prepare(WinCanvas &canvas, HWND window, D2D1_SIZE_U size) {
@@ -151,11 +218,15 @@ struct WinTarget {
         if (canvas.target) {
             const auto old = canvas.target->GetPixelSize();
             if (old.width == size.width && old.height == size.height) return S_OK;
-            HRESULT hr = resize(canvas, size);
-            if (SUCCEEDED(hr)) return hr;
+            // A one-pixel startup window cannot yet run the two-pixel check.
+            if (swap || forced || fallback || size.width < 2) {
+                HRESULT hr = resize(canvas, size);
+                if (SUCCEEDED(hr)) return hr;
+            }
             discard(canvas);
         }
-        if (!forced && !fallback) {
+        maskResult = S_FALSE;
+        if (!forced && !fallback && size.width >= 2) {
             hardwareError = hardware(canvas, window, size);
             if (SUCCEEDED(hardwareError)) return S_OK;
             discard(canvas);
