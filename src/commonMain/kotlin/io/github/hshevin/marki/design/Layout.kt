@@ -70,6 +70,10 @@ internal class Node(
     var layoutMotion: LayoutMotion? = null
     var layer: GroupLayer? = null
     var field: TextField? = null
+    var form: FormAction? = null
+
+    fun fieldBox(target: TextField): Rect? = if (field === target) bounds
+        else children.firstNotNullOfOrNull { it.fieldBox(target) }
 
     fun ownsEditor(editor: TextField, state: UiState): Boolean =
         field === editor || state.data[id]?.owns(editor) == true || children.any { it.ownsEditor(editor, state) }

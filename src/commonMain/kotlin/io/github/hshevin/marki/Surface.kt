@@ -451,10 +451,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             if (!open || access.coveredByHost) return false
             // Menus keep their own keys. A field declared by the top layer uses the same
             // editor, field commands and Tab order as any other field.
-            if (access.modal && focused !in fields && !(tab && fields.isNotEmpty())) return content.key(event)
+            if (access.modal && focused !in fields && !(tab && fields.isNotEmpty()) &&
+                (!access.navigable || fieldCommand && focused != null)) return content.key(event)
             if (obscured && !tab) return false
         }
-        if (!access.modal && access.key(event)) return true
+        if (access.navigable && access.key(event)) return true
         val field = focused
         if (tab && (field != null || relayout != null || access.modal)) {
             // An embedded editor may already have focus before its first frame replaces the old Tab order.

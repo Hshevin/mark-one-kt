@@ -8,6 +8,7 @@ fun DesignSystem.content(window: Window, body: Ui.() -> Unit): WindowContent {
     return object : WindowContent {
         override fun paint(scene: Scene, bounds: Rect) = ui.paint(scene, bounds, theme(window.dark), body = body)
         override fun key(event: Key) = ui.key(event)
+        override fun fieldKey(field: TextField, event: Key) = ui.fieldKey(field, event)
         override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = ui.wheel(at, dx, dy, zoom)
         override fun blur() = ui.blur()
         override fun closed() = ui.clear()
@@ -42,6 +43,8 @@ class UiState(
     init { require(regionId.isNotBlank()) }
 
     val scroll = ScrollState()
+    internal val forms = Forms(this)
+    private val dialogs = Dialogs(this)
     private val observation = host?.let(::UiObservation)
     internal var transitions = if (host != null && animate) Transitions({ _, ready -> host.nextFrame(ready) }) {} else null
         private set
@@ -111,12 +114,19 @@ class UiState(
         scroll.layout(height, bounds.h)
         root.arrange(Rect(0.0, -scroll.offset, width, height))
         visible.clear()
+        forms.clear()
         popup?.anchor = null
         scene.inside(bounds) {
             val frame = Frame(scene, this, bounds, observer)
             scene.fill(frame.viewport, theme.palette.background)
             frame.paint(root, null, theme.palette.background)
             if (bar > 0) scroll.bar(scene, barId, "页面滚动条", Rect(width, 0.0, bar, bounds.h), ::invalidate)
+            if (registry.dialog != null) {
+                visible.clear()
+                forms.clear()
+                popup?.anchor = null
+            }
+            dialogs.paint(registry.dialog, frame)
             popup?.let { popup ->
                 val anchor = popup.anchor
                 if (anchor == null || anchor.intersection(frame.viewport) == null) dismiss()
@@ -173,10 +183,18 @@ class UiState(
 
     private fun dismiss() { popup = null }
 
+    override fun fieldKey(field: TextField, event: Key): Boolean {
+        if (popup != null) return false
+        if (event.name == "escape" && dialogs.present) return dialogs.escape()
+        return event.name == "enter" && !event.alt && !event.shift && forms.enter(field)
+    }
+
     override fun key(event: Key): Boolean {
         // Consecutive keys can arrive before a paint. Use the current selection and live row provider.
         if (host?.relayout != null) host.refreshActions()
         popup?.let { return it.menu.key(event, ::dismiss, ::invalidate) }
+        if (dialogs.present && event.name == "escape") return dialogs.escape()
+        if (dialogs.exiting) return true
         if (event.command || event.alt || event.control) return false
         val focus = host?.semantics?.let { tree -> tree.nodes.firstOrNull { it.serial == tree.focus }?.info }
         val target = focus?.parent?.takeIf { it in lists || it in data } ?: activeCollection ?: when {
@@ -199,6 +217,7 @@ class UiState(
                 return true
             }
         }
+        if (dialogs.present) return dialogs.key(event)
         if (scroll.maximum <= 0) return false
         val moved = when (event.name) {
             "pageUp" -> scroll.scroll(-scroll.viewport * 0.85)
@@ -216,7 +235,7 @@ class UiState(
     override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
         if (zoom || region?.contains(at) != true) return
         // A manually framed embedded region may have no standalone window bounds yet.
-        if (host?.relayout != null && timeline?.retained == true) host.refreshActions()
+        if (host?.relayout != null && host.needsFrame) host.refreshActions()
         popup?.let {
             if (it.menu.scroll(dy)) invalidate()
             return
@@ -230,7 +249,8 @@ class UiState(
         if (list != null && list.value.view.scroll.scroll(dy)) {
             activeCollection = list.key
             invalidate()
-        } else if (scroll.scroll(dy)) invalidate()
+        } else if (dialogs.present) dialogs.wheel(dy)
+        else if (scroll.scroll(dy)) invalidate()
     }
 
     override fun blur() {
@@ -242,6 +262,8 @@ class UiState(
 
     /** Release captured row providers and menu callbacks when replacing this region. */
     fun clear() {
+        dialogs.clear()
+        forms.clear()
         endLifetime()
         timeline?.clear()
         observation?.clear()

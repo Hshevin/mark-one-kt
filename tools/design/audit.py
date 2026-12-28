@@ -7,7 +7,8 @@ import re
 from catalog import GALLERY, STARTER, closing, code_only, location, relative
 
 
-CHECK_SOURCES = (GALLERY / "Gallery.kt", GALLERY / "Pages.kt", GALLERY / "Recipes.kt", GALLERY / "DataRecipes.kt", STARTER)
+RECIPES = tuple(sorted(GALLERY.glob("*Recipe*.kt")))
+CHECK_SOURCES = (GALLERY / "Gallery.kt", GALLERY / "Pages.kt", *RECIPES, STARTER)
 FIXTURES = ("Broken", "Intentional", "Subpixel")
 ACTIONABLE = {"BUTTON", "FIELD", "ITEM", "MENU_ITEM", "CHECK_BOX", "SCROLL_BAR", "SPLITTER"}
 NAMED = ACTIONABLE | {"LIST", "MENU", "DRAG_HANDLE"}
@@ -64,8 +65,8 @@ def source_issues(paths):
 
 @lru_cache(maxsize=None)
 def source_at(key, page):
-    for name in ("Snapshot", "DataRecipes", "Recipes", "Pages", "Gallery", "Model"):
-        path = GALLERY / (name + ".kt")
+    stories = (*RECIPES, GALLERY / "Pages.kt")
+    for path in (GALLERY / "Snapshot.kt", *stories, GALLERY / "Gallery.kt", GALLERY / "Model.kt"):
         source = path.read_text(encoding="utf-8")
         # Prefer the story itself when short ids such as 'save' are reused between examples.
         start = source.find("fun Ui.example" + page + "(")
@@ -75,8 +76,7 @@ def source_at(key, page):
             offset = source.find(token)
         if offset >= 0:
             return location(path, source, offset)
-    for name in ("DataRecipes", "Recipes", "Pages"):
-        path = GALLERY / (name + ".kt")
+    for path in stories:
         source = path.read_text(encoding="utf-8")
         offset = source.find("fun Ui.example" + page + "(")
         if offset >= 0:
@@ -195,8 +195,13 @@ def check_frame(frame, recipe=None):
         if a["parent"] == b["parent"] and intersects(a["bounds"], b["bounds"]):
             report("access.overlap", b["id"], f'与可操作控件 {a["id"]} 重叠，检查命中区域和弹层')
     if not any(n["role"] == "MENU" for n in frame["accessibility"]):
-        for key, item in boxes.items():
-            if item["component"] in INTERACTIVE:
+        # Scene.modal retires the previous layer. Require the live dialog and
+        # its controls, including when the page behind it has other actions.
+        dialog = any(n["component"] == "Dialog" and n["layer"] == "OVERLAY" for n in frame["layout"])
+        visible = (n for n in frame["layout"] if (n["layer"] == "OVERLAY") == dialog)
+        for item in visible:
+            key = item["id"]
+            if item["component"] in INTERACTIVE or item["component"] == "Dialog":
                 if intersects(item["bounds"], viewport) and key not in ids:
                     report("access.missing", key, "可见组件缺少语义节点，检查 ID、父项与裁剪")
     return issues

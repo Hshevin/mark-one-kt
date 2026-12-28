@@ -190,3 +190,29 @@ fun Ui.exampleAnimatedLayout(wide: ObservableState<Boolean>) {
         button("toggle", if (wide.value) "收窄" else "展开") { wide.value = !wide.value }
     }
 }
+
+// 打开时传入希望聚焦的同一个字段。关闭只修改调用方状态，遮罩和退出画面由框架维护。
+fun Ui.exampleDialog(open: ObservableState<Boolean>, name: TextField) {
+    button("open", "编辑") { open.value = true }
+    dialog("editor", open.value, "编辑资料", initialFocus = name, onDismiss = { open.value = false }) {
+        textField(name)
+        button("done", "完成") { open.value = false }
+    }
+}
+
+// 校验只返回文字。在事件里保存稳定业务键指向的对象。密码提示中不要包含输入值。
+fun Ui.exampleForm(id: String, name: TextField, save: (String, String) -> Unit) {
+    form("profile", "个人资料", subject = id, onSubmit = { save(id, name.text) }) {
+        field(name) { if (it.isBlank()) "请填写名称" else null }
+    }
+}
+
+// 选择项和列表由宿主持有。详情自动跟随稳定键，使用同一局部名称即可。
+fun Ui.exampleNavigation(
+    books: List<Pair<String, String>>, selected: Pair<String, String>?, choose: (Pair<String, String>) -> Unit,
+) {
+    val key = StableKey<Pair<String, String>>("book") { it.first }
+    navigation("library", "书架", books, key, selected, label = { it.second }, onSelect = choose) { item ->
+        title("book", item.second)
+    }
+}
