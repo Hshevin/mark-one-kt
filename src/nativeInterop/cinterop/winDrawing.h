@@ -287,7 +287,7 @@ void marki_concat(void *canvas, double a, double b, double c, double d, double t
 }
 
 // Some software drawing providers accept PushLayer and then ignore its mask. Check the
-// pixels once. All window and bitmap targets here use the same software Direct2D provider.
+// pixels once. Never use the software probe to determine a DXGI device's capabilities.
 static bool layersClip() {
     static volatile LONG supported;
     const LONG known = InterlockedCompareExchange(&supported, 0, 0);
@@ -379,7 +379,7 @@ static void popMask(WinCanvas *k, Mask *entry) {
 static bool pushMask(WinCanvas *k, ID2D1Geometry *mask) {
     auto *entry = (Mask *)calloc(1, sizeof(Mask));
     if (!entry) return false;
-    if (layersClip() && SUCCEEDED(k->target->CreateLayer(&entry->layer))) {
+    if ((k->hardware || layersClip()) && SUCCEEDED(k->target->CreateLayer(&entry->layer))) {
         k->target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), mask), entry->layer);
     } else if (!beginMaskBitmap(k, entry, mask)) {
         free(entry);
@@ -511,7 +511,7 @@ int marki_path(void *canvas, const double *commands, int count, int even_odd, in
         const auto round = D2D1_CAP_STYLE_ROUND;
         ok = SUCCEEDED(k->d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(round, round, round,
             D2D1_LINE_JOIN_ROUND), nullptr, 0, &style));
-        ID2D1PathGeometry *line = ok && joined && brokenCurveJoins() ? linearStroke(k, path) : nullptr;
+        ID2D1PathGeometry *line = ok && joined && !k->hardware && brokenCurveJoins() ? linearStroke(k, path) : nullptr;
         if (ok) k->target->DrawGeometry(line ? line : path, ink(k, argb), (float)width, style);
         release(line);
         release(style);
