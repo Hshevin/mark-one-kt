@@ -492,6 +492,12 @@ class RegionTest {
         assertNull(observer.areaFor(shared))
         draw(19.0)
         assertEquals(first.translate(0.0, 10.0), observer.areaFor(shared))
+        val borrowed = Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+        ui.paint(borrowed, Rect(0.0, 0.0, 200.0, 80.0), theme) {
+            region("detached", Unit, Size(height = 40.0)) { text("count", shared.value.toString()) }
+        }
+        assertEquals(1, shared.observerCount)
+        assertNull(observer.areaFor(shared))
     }
 
     @Test fun measurementsAndBothScrollbarWidthsContributeTheirOwnDependencies() {

@@ -124,10 +124,15 @@ internal class RegionPass(
     }
 
     fun placed(scene: Scene, bounds: Rect, theme: Theme, host: Surface?, overlay: Boolean) {
-        if (store.paintedTheme != null && store.paintedTheme != theme) host?.expandRegionDamage()
+        if (host == null) return
+        // A borrowed or detached scene has no proven coordinates in this Surface. It must not
+        // advance the reference frame for the next real paint.
+        if (scene.nativeSurface !== host) return host.expandRegionDamage()
+        if (store.paintedTheme != null && store.paintedTheme != theme) host.expandRegionDamage()
         if (!scene.layoutOnly) paintedTheme = theme
         if (active.isEmpty() && store.painted.isEmpty()) return
-        val clip = if (overlay || scene.layer != null) null else scene.nativeClip(bounds)
+        val clip = if (overlay || scene.layer != null || scene.capturesLayer || scene.suspendNative) null
+            else scene.nativeClip(bounds)
         val origin = scene.offset + bounds.topLeft
         val next = mutableMapOf<String, RegionPlacement>()
         for ((path, region) in active) {
@@ -136,7 +141,7 @@ internal class RegionPass(
             next[path] = RegionPlacement(region.identity, at, area)
         }
         val moved = store.painted != next
-        if (moved) host?.expandRegionDamage()
+        if (moved) host.expandRegionDamage()
         if (!scene.layoutOnly || !moved) hints = next
         if (!scene.layoutOnly) painted = next
     }
