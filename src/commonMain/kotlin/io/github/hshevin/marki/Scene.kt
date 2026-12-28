@@ -162,7 +162,8 @@ open class Scene(
         bindings?.add(Binding(placed, hit, field, onFocus, action))
     }
 
-    protected fun absolute(area: Rect) = area.translate(origin.x, origin.y)
+    protected fun absolute(area: Rect) =
+        if (origin.x == 0.0 && origin.y == 0.0) area else area.translate(origin.x, origin.y)
     internal fun nativeClip(area: Rect) = visible(area)
 
     protected fun visible(area: Rect): Rect? {

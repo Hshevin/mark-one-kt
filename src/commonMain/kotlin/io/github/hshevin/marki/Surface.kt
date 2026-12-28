@@ -166,6 +166,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Automatic post-action refresh. An explicit [invalidate] always wins. */
     internal fun invalidateContent() {
         if (!open) return
+        staleLayout = true
         dirty = true
         controlRedraw()
     }
@@ -417,7 +418,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         focused = field
         selectOnAttach = selectAll
         if (initial != null || field in fields) arrange(initial)
-        invalidateContent()
+        if (open) {
+            dirty = true
+            controlRedraw()
+        }
     }
 
     private fun arrange(initial: Placement? = null) {
@@ -559,7 +563,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         changing(targets.hitAt(at)?.at) {
             controls.release(at) { hit ->
                 finishText()
-                activate(hit)
+                if (open) {
+                    content.activate(hit)
+                    // A standalone surface can resolve a second click before drawing. A bare
+                    // embedded Hit keeps its existing contract until the owner invalidates.
+                    if (relayout != null) invalidateContent()
+                }
             }
         }
     }

@@ -99,6 +99,7 @@ class SurfaceDamageTest {
                 assertTrue(area.bottom >= 49.0)
                 buffer.paint(area) { paint(area, it, scale) }
                 val local = assertNotNull(surface.lastPaint)
+                assertEquals(51, local.requests)
                 assertEquals(1, local.layoutPasses)
                 assertTrue(local.partial && local.pixels < first.pixels / 4)
                 assertTrue(local.submitted < first.submitted && local.skipped >= 30)
@@ -161,6 +162,58 @@ class SurfaceDamageTest {
         assertTrue(surface.perform(id, Act.PRESS))
         assertNotNull(issued()).includes(right)
         assertEquals(4, calls)
+    }
+
+    @Test fun theSurfaceClipsAnOtherwiseUnrestrictedRetainedTargetAndRestoresTheHostState() {
+        var tile = red
+        val sentinel = Rgba(44, 150, 70)
+        val marker = Rect(272.0, 124.0, 4.0, 4.0)
+        val after = marker.translate(12.0, 0.0)
+        body = { fill(left, tile); fill(right, red) }
+        OffscreenBuffer(400, 200, 1.25).use { buffer ->
+            buffer.paint {
+                paint(null, it, 1.25)
+                it.fill(marker, sentinel)
+            }
+            window.invalidate(left)
+            tile = blue
+            val local = assertNotNull(issued())
+            // No OffscreenBuffer dirty argument here. The outer canvas can write anywhere.
+            buffer.paint {
+                paint(local, it, 1.25)
+                it.fill(after, sentinel)
+            }
+            buffer.snapshot().use { result ->
+                fun center(box: Rect) = result.pixel((box.centerX * 1.25).toInt(), (box.centerY * 1.25).toInt())
+                assertEquals(blue, center(left))
+                assertEquals(red, center(right))
+                assertEquals(sentinel, center(marker), "the whole-window background escaped the update")
+                assertEquals(sentinel, center(after), "the surface leaked its clip into the shell")
+            }
+        }
+    }
+
+    @Test fun unknownInkAndOversizedScenesDoNotReusePreviousPixels() {
+        body = { fill(left, red) }
+        paint()
+        body = { transformed(Affine.translation(2.0, 5.0)) { fill(left, red) } }
+        surface.invalidateObserved(left)
+        assertNull(issued(), "a transform appearing in the input pass cannot use the old clip")
+        paint()
+        body = { repeat(4097) { fill(left, red) } }
+        paint()
+        window.invalidate(left)
+        assertNull(issued(), "bounded recording must not trust a truncated suffix")
+        val embedded = Surface(peer, object : SurfaceContent {})
+        try {
+            embedded.frame(1.0, null) { hits, hover, down ->
+                val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, down)
+                embedded.describe(scene, bounds) { scene.fill(left, blue) }
+            }
+            embedded.invalidate(left)
+            embedded.flushRedraw()
+            assertNull(requests.single(), "an uncovered backing is not an opaque base")
+        } finally { embedded.close() }
     }
 
     @Test fun inputOnlyLayoutExpandsThePendingRegionWithoutConsumingOrRepeatingIt() {

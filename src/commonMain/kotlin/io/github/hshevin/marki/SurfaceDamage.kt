@@ -10,6 +10,7 @@ import kotlin.native.ref.WeakReference
 internal data class SurfacePaint(
     val bounds: Rect, val area: Rect, val pixels: Long,
     val submitted: Int, val skipped: Int, val layoutPasses: Int, val layoutMeasurements: Int,
+    val requests: Int,
 ) {
     val partial get() = area != bounds
 }
@@ -30,7 +31,7 @@ private fun Colors.matches(other: Colors) = this === other ||
     strong == other.strong && onStrong == other.onStrong && danger == other.danger
 
 /** Null is a full repaint. A pre-paint input layout can grow this request, never consume it. */
-internal class SurfaceDamage(area: Rect?, var checkLayout: Boolean) {
+internal class SurfaceDamage(area: Rect?, var checkLayout: Boolean, var requests: Int = 1) {
     var area = area?.takeIf { it.valid() }
         private set
     var layouts = 0
@@ -58,14 +59,19 @@ private class Ink(
 ) {
     private val text = words?.let { WeakReference(it) }
 
-    fun same(other: Ink): Boolean {
-        if (area != other.area || clip != other.clip || kind != other.kind || size != other.size ||
-            color != other.color || curve != other.curve) return false
-        if (text == null) return other.text == null
+    fun matches(
+        box: Rect, limit: Rect?, paint: Rgba, operation: Int, width: Double, words: String?, points: List<Pt>?,
+    ): Boolean {
+        if (area != box || clip != limit || kind != operation || size != width ||
+            color != paint || curve != points) return false
+        if (text == null) return words == null
         // A collected string is unknown. Equality of hashes is not evidence of equality of ink.
         val line = text.get() ?: return false
-        return line == other.text?.get()
+        return line == words
     }
+
+    fun same(other: Ink) = this === other || matches(other.area, other.clip, other.color, other.kind,
+        other.size, other.text?.get(), other.curve)
 }
 
 /**
@@ -76,6 +82,7 @@ internal class PaintTrace(
     val bounds: Rect, val density: Double, private val colors: Colors, val clip: Rect?,
 ) {
     private val ink = ArrayList<Ink>()
+    private var previousInk: List<Ink>? = null
     private var planes: MutableList<Rect>? = null
     private var comparable = bounds.valid() && density > 0 && density.isFinite()
     val safe get() = comparable && ink.isNotEmpty()
@@ -85,6 +92,9 @@ internal class PaintTrace(
 
     fun matches(box: Rect, scale: Double, palette: Colors) =
         safe && bounds == box && density == scale && colors.matches(palette)
+
+    // Share unchanged records, including their weak labels, without retaining a chain of frames.
+    fun reuse(previous: PaintTrace?) { previousInk = previous?.ink }
 
     fun complex() {
         comparable = false
@@ -109,7 +119,11 @@ internal class PaintTrace(
             if (color.a != 255 || !box.valid() || ink.size >= MAX_INK ||
                 ink.isEmpty() && (kind != FILL || !box.covers(bounds) || limit?.covers(bounds) == false)) {
                 complex()
-            } else ink.add(Ink(box, limit, color, kind, size, words, curve))
+            } else {
+                val old = previousInk?.getOrNull(ink.size)
+                ink += if (old != null && old.matches(box, limit, color, kind, size, words, curve)) old
+                else Ink(box, limit, color, kind, size, words, curve)
+            }
         }
         if (comparable && clip != null && (!clip.intersects(box) || limit?.intersects(clip) == false)) {
             skipped++
@@ -162,7 +176,8 @@ internal class PaintTrace(
         val area = clip ?: bounds
         val width = ceil(area.right * density).toLong() - floor(area.left * density).toLong()
         val height = ceil(area.bottom * density).toLong() - floor(area.top * density).toLong()
-        return SurfacePaint(bounds, area, width * height, submitted, skipped, change.layouts, change.measurements)
+        return SurfacePaint(bounds, area, width * height, submitted, skipped, change.layouts, change.measurements,
+            change.requests)
     }
 
     companion object {
@@ -183,7 +198,6 @@ internal class SurfacePaintState {
     private var painting: SurfaceDamage? = null
     private var displayed: PaintTrace? = null
     private var candidate: PaintTrace? = null
-    private var requestedFrame = false
     private var retry = false
     private var recovering = false
     var last: SurfacePaint? = null
@@ -195,6 +209,7 @@ internal class SurfacePaintState {
         val next = pending
         if (next == null) pending = SurfaceDamage(area, checkLayout)
         else {
+            next.requests++
             next.include(area)
             if (checkLayout) next.checkLayout = true
         }
@@ -207,7 +222,9 @@ internal class SurfacePaintState {
 
     fun requested(refresh: () -> Unit): Rect? {
         val change = pending ?: return null
-        if (canRetain && change.area != null && change.checkLayout) refresh()
+        val initial = change.request(displayed)
+        if (initial == null || !change.checkLayout) return initial
+        refresh()
         return pending?.request(displayed)
     }
 
@@ -218,8 +235,7 @@ internal class SurfacePaintState {
     }
 
     fun begin() {
-        requestedFrame = pending != null
-        painting = pending ?: SurfaceDamage(null, false)
+        painting = pending ?: SurfaceDamage(null, false, requests = 0)
         pending = null
         candidate = null
         retry = false
@@ -253,7 +269,7 @@ internal class SurfacePaintState {
             trace.extend(displayed, frame)
             val required = frame.request(displayed)
             retry = required == null || !clip.outset(1e-7).covers(required)
-        } else if (exposed != null && requestedFrame) retry = true
+        } else if (exposed != null && (frame.requests > 0 || displayed == null)) retry = true
         candidate = trace
     }
 
@@ -263,9 +279,11 @@ internal class SurfacePaintState {
         if (clip != null) canvas.save()
         try {
             if (clip != null) canvas.clip(clip)
+            reuse(displayed)
             scene.paintTrace = this
             draw()
         } finally {
+            reuse(null)
             scene.paintTrace = old
             if (clip != null) canvas.restore()
         }
