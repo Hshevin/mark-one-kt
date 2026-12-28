@@ -43,10 +43,7 @@ private fun Ui.copyText(
             Tone.MUTED -> theme.palette.muted
             Tone.DANGER -> theme.palette.danger
         }
-        for ((index, line) in lines.withIndex()) {
-            val at = Rect(box.x, box.y + index * style.lineHeight, box.w, style.lineHeight)
-            label(id, line, at, style, ink, background, overflow)
-        }
+        paragraph(id, lines, box, style, ink, background, overflow)
         if (scene.describing && value.isNotEmpty()) scene.describe(ControlInfo(id, box, value, Role.TEXT))
     }))
 }
