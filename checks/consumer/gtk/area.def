@@ -1,0 +1,39 @@
+package = consumer.gtk
+---
+#include <gtk/gtk.h>
+
+static int start_gtk(void) { return gtk_init_check(NULL, NULL); }
+static void *mount_area(void *area) {
+    GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_default_size(GTK_WINDOW(window), 420, 180);
+    gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(area));
+    gtk_widget_show_all(window);
+    gtk_widget_grab_focus(area);
+    gdk_window_focus(gtk_widget_get_window(window), GDK_CURRENT_TIME);
+    for (int i = 0; i < 100 && !gtk_window_is_active(GTK_WINDOW(window)); ++i) {
+        while (g_main_context_iteration(NULL, FALSE)) {}
+        g_usleep(5000);
+    }
+    return window;
+}
+static void unmount_area(void *window) { gtk_widget_destroy(window); }
+static int child_count(void *area) {
+    return atk_object_get_n_accessible_children(gtk_widget_get_accessible(area));
+}
+static void *child(void *area, int index) {
+    return atk_object_ref_accessible_child(gtk_widget_get_accessible(area), index);
+}
+static void release_child(void *child) { g_object_unref(child); }
+static const char *child_name(void *child) { return atk_object_get_name(child); }
+static int child_left(void *child) {
+    int x, y, w, h;
+    atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &w, &h, ATK_XY_PARENT);
+    return x;
+}
+static int click_child(void *child) { return atk_action_do_action(ATK_ACTION(child), 0); }
+static int defunct(void *child) {
+    AtkStateSet *set = atk_object_ref_state_set(child);
+    gboolean retired = atk_state_set_contains_state(set, ATK_STATE_DEFUNCT);
+    g_object_unref(set);
+    return retired;
+}

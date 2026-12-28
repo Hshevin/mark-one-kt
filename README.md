@@ -157,12 +157,15 @@ override fun paint(scene: Scene, bounds: Rect) {
 ```kotlin
 val style = TabStripStyle(minPitch = 80.0, maxPitch = 180.0, compactMaxPitch = 260.0, gap = 3.0)
 val strip = TabStrip(bar, tabs, selectedId, style, forceCompact = narrow)
-for (slot in strip.visible) {
+if (scene.describing) scene.describe(ControlInfo("tabs", bar, "文档", Role.LIST))
+for ((index, slot) in strip.visible.withIndex()) {
     val tab = slot.item
     scene.label(tab.title, slot.label, strong = slot.selected)
-    scene.item("tab/${tab.id}", slot.bounds, tab.title, selected = slot.selected) { select(tab.id) }
+    scene.item("tab/${tab.id}", slot.bounds, tab.title, selected = slot.selected, parent = "tabs",
+        index = if (strip.compact) tabs.indexOf(tab) else index,
+        count = tabs.size, subject = tab.id) { select(tab.id) }
     slot.close?.let { box ->
-        scene.button("close/${tab.id}", "×", box, name = "关闭${tab.title}") { close(tab.id) }
+        scene.button("close/${tab.id}", "×", box, name = "关闭${tab.title}", subject = tab.id) { close(tab.id) }
     }
 }
 strip.overflow?.let { box ->
@@ -192,6 +195,27 @@ strip.overflow?.let { box ->
 3. 系统保存描述和编号，动作只在 UI 线程使用当前布局的回调。请勿在动作中捕获 `Scene` 或临时绘制上下文。独立窗口可重算布局。嵌入视图等待重绘时只接受一项待复核请求，交给绘制之后的事件循环处理。失焦、遮挡、关闭和新指针操作会取消它。
 4. 输入框未编辑时可通过控件动作换焦或修改文字。读屏光标移到编辑器旁的按钮时保留会话，执行按钮动作时再结束编辑。编辑期间由原生控件处理选区、组字和文字操作，避免重复发布。只读字段拒绝改写，密码值不写进控件树。
 5. 独立面板可以用 `controls.describe(scene, bounds) { … }`，在数据变化时调 `invalidateSemantics()` 并请求重绘。销毁前解除平台绑定并调用 `clear()`。与内容共用一个宿主的浮层可用 `surface.overlay(panel, origin)`，关闭后传 `null`。
+
+### 同一窗口的多个常驻区域
+
+标题栏、正文和侧栏共享一个原生读屏入口时，为宿主保留一个 [AccessRegions](src/commonMain/kotlin/io/github/hshevin/marki/AccessRegions.kt)。在 UI 线程按绘制顺序从底到顶提交完整列表。首次读屏查询前，合并器不会启用或读取子树。[独立消费示例](checks/consumer/src/commonMain/kotlin/consumer/Regions.kt) 演示了重名标签、可选侧栏与窄窗切换。
+
+```kotlin
+val merged = AccessRegions()
+fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side: Controls?, focus: String?) {
+    val regions = buildList {
+        add(AccessRegion("tabs", tabs))
+        add(AccessRegion("body", body, origin, documentId))
+        if (side != null) add(AccessRegion("side", side, subject = documentId))
+    }
+    merged.update(regions, focusedRegion = focus)
+}
+```
+
+- 使用宿主逻辑坐标的区域保留默认原点，使用局部坐标的区域只加一次 `origin`。各区域的控件可以同名，合并后控件和父项的 ID 会加区域前缀。给 `focusedRegion` 传入拥有键盘焦点的区域 ID。该区不存在或无焦点时不指定焦点。省略时优先使用最近接受读屏聚焦的区域，再选最上层有焦点的区域。
+- 移动、换序和改名会保留同一控件的编号。移除、换源或更换区域 `subject` 会使旧动作失效。切换文档时立即 `update`，撤下全部区域时调用 `clear()`。二者都不会关闭子视图。子源仍自行请求重绘，宿主在实际绘制各区后再次提交列表。
+- Windows 用一个 `WinAccess(hwnd, merged)`，对完整客户区调用 `place(client, scale)`。把 `WM_GETOBJECT` 交给这个入口，每次更新后调用 `sync()`。弹窗独占时先 `hide()`，关闭后重新 `place`。不要把同一条查询继续转给正文的 `WinView`。
+- GTK 3 将 `GtkAccess.widget` 放入容器，绘制后调用 `showRegions(merged)`。状态变化时用 `invalidate()` 立即挡住旧动作，并由宿主请求下一帧。独占面板沿用 `show(controls, offset)`，关闭后再 `showRegions(merged)`。用 `show(null)` 撤下当前树，移除控件前调用 `close()`。
 
 ## 嵌入已有窗口
 

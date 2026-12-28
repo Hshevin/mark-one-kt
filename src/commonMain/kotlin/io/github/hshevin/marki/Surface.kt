@@ -103,6 +103,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal val focusedControlId: String? get() = focusedNode?.info?.id
     override fun enableSemantics() = access.enable()
     override fun perform(serial: Long, act: Act, text: String?) = access.perform(serial, act, text)
+    internal fun performInRegion(serial: Long, act: Act, text: String?, active: () -> Boolean) =
+        access.perform(serial, act, text, active)
 
     /** Wrap the live scene inside [frame]. Snapshots and background renders must skip this call. */
     fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
@@ -201,7 +203,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         return open && (relayout == null || field in fields) && (!selectAll || !access.blocksContent)
     }
 
-    private fun focus(field: TextField, initial: Placement?, selectAll: Boolean = false) {
+    internal fun focusFromReader(field: TextField, active: (() -> Boolean)?) = focus(field, null, active = active)
+
+    private fun focus(
+        field: TextField, initial: Placement?, selectAll: Boolean = false, active: (() -> Boolean)? = null,
+    ) {
         if (!open) return
         if ((focused !== field || selectAll) && !canFocus(field, selectAll)) return
         if (focused === field) {
@@ -213,8 +219,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return
         }
         finishText()
-        if (!open || focused != null || !canFocus(field, selectAll)) return
+        if (!open || focused != null || !canFocus(field, selectAll) || active?.invoke() == false) return
         access.leave()
+        if (active?.invoke() == false) return
         // An embedded field already owns commands while waiting for its first placement.
         // A callback can finish and request the very same field again before either is painted.
         serial++

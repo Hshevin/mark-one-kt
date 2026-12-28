@@ -74,6 +74,16 @@ checks/consumer/check-gtk.sh /绝对路径/linux-sysroot
 
 这项检查无需显示器或 D-Bus。实际窗口和跨进程读屏行为由 Linux 上的 `sample/check-access-linux.sh` 验证。
 
+独立消费端的 [GTK 多区域测试](checks/consumer/src/linuxX64Test/kotlin/consumer/GtkRegionsTest.kt) 使用真实窗口和 ATK 控件引用，覆盖首次查询、位置偏移、复用源、同步关闭侧栏和模态切换。Linux 本机可运行以下命令。交叉编译时先在 `checks/consumer` 构建 `linkDebugTestLinuxX64`，再将 `build/bin/linuxX64/debugTest/test.kexe` 放入 Linux，以相同环境运行。
+
+```sh
+./gradlew -p checks/consumer linkDebugTestLinuxX64
+for scale in 1 2; do
+    GDK_BACKEND=x11 GDK_SCALE="$scale" NO_AT_BRIDGE=1 G_DEBUG=fatal-criticals \
+        xvfb-run -a checks/consumer/build/bin/linuxX64/debugTest/test.kexe
+done
+```
+
 ## 来源
 
 初次导入从 Rhenium 的 `6ccc5d0ad922ff8589c03365a204659d54f5b60e` 提取 `desktop/kit` 的 22 次相关提交。筛选历史会改变提交号，提取后的末次提交是 `217c4c6`。同一版本的 `Pt`、`Rect`、`Rgba`、Gradle Wrapper 及许可单独导入。历史中早期提交用于溯源，独立构建从 `b5675f1` 起可用。

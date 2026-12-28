@@ -6,12 +6,13 @@ import io.github.hshevin.marki.system.*
 
 /**
  * An accessible GtkDrawingArea for a host that supplies its own drawing, events and native editors.
- * Mount [widget] once, call [show] after drawing the exposed panel and [close] before removal.
+ * Mount [widget] once, call [show] or [showRegions] after drawing, and [close] before removal.
  */
 class GtkAccess(private val requestFrame: () -> Unit, private val acceptsInput: () -> Boolean) : AccessibilitySource {
     val widget = checkNotNull(marki_gtk_area_create())
     private val link = AccessLink(this)
-    private var panel: Controls? = null
+    private var panel: AccessibilitySource? = null
+    private var current = false
     private var last = Semantics.EMPTY
     private var origin = Pt.ZERO
     private var queried = false
@@ -23,28 +24,44 @@ class GtkAccess(private val requestFrame: () -> Unit, private val acceptsInput: 
         if (closed || queried) return
         queried = true
         panel?.enableSemantics()
+        // Already-enabled regions may have a complete tree and no reason to request a new paint.
+        if (!closed && panel is AccessRegions) requestFrame()
     }
 
     override val semantics get() = last.translated(origin)
-    override fun perform(serial: Long, act: Act, text: String?) =
-        !closed && acceptsInput() && panel?.perform(serial, act, text) == true
+    override fun perform(serial: Long, act: Act, text: String?): Boolean {
+        val source = panel ?: return false
+        if (!current || !acceptsInput()) return false
+        // The host may have opened a modal panel while checking input ownership.
+        return current && panel === source && source.perform(serial, act, text)
+    }
 
-    fun invalidate() { panel?.invalidateSemantics() }
+    /** Block actions until the next publication. The host schedules the repaint. */
+    fun invalidate() {
+        current = false
+        (panel as? Controls)?.invalidateSemantics()
+    }
 
-    fun show(controls: Controls?, offset: Pt = Pt.ZERO) {
+    fun show(controls: Controls?, offset: Pt = Pt.ZERO) = publish(controls, offset)
+
+    /** Each child keeps its own frame callback. Supply offsets in [AccessRegion.origin]. */
+    fun showRegions(source: AccessRegions) = publish(source, Pt.ZERO)
+
+    private fun publish(source: AccessibilitySource?, offset: Pt) {
         if (closed) return
-        if (panel !== controls) {
-            // Serial numbers belong to a single Controls instance. Retire the old subtree even
-            // when two successive panels happen to have the same revision or serial numbers.
-            panel?.requestFrame = null
+        if (panel !== source) {
+            // Serial numbers are local to a source. Retire ATK objects before changing owners.
+            current = false
+            (panel as? Controls)?.requestFrame = null
             if (last.nodes.isNotEmpty()) marki_gtk_area_update(widget, null, 0, 0L)
             last = Semantics.EMPTY
-            panel = controls
-            controls?.requestFrame = requestFrame
-            if (queried) controls?.enableSemantics()
+            panel = source
+            (source as? Controls)?.requestFrame = requestFrame
+            if (queried) source?.enableSemantics()
         }
-        if (!queried || controls == null) return
-        val next = controls.semantics
+        if (!queried || source == null || panel !== source) return
+        val next = source.semantics
+        current = true
         if (last === next && offset == origin) return
         last = next
         origin = offset
@@ -54,7 +71,8 @@ class GtkAccess(private val requestFrame: () -> Unit, private val acceptsInput: 
     fun close() {
         if (closed) return
         closed = true
-        panel?.requestFrame = null
+        current = false
+        (panel as? Controls)?.requestFrame = null
         panel = null
         last = Semantics.EMPTY
         marki_gtk_area_release(widget)

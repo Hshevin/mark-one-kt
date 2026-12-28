@@ -154,11 +154,55 @@ class SemanticsTest {
         view.cover(null)
         draw("b", "covered")
         drain()
+        // The same surface and the same local button can be reused for another document.
+        // Even if no native sync happened in between, a pending press belongs to the old mount.
+        val merged = AccessRegions()
+        val body = AccessRegion("body", view, subject = "one")
+        merged.update(listOf(body))
+        merged.enableSemantics()
+        val first = merged.semantics.nodes.single().serial
+        view.invalidate()
+        assertTrue(merged.perform(first, Act.PRESS))
+        draw("b", "posted before replacement")
+        merged.update(listOf(body.copy(subject = "two")))
+        drain()
+        assertFalse(merged.perform(first, Act.PRESS))
+        val second = merged.semantics.nodes.single().serial
+        view.invalidate()
+        assertTrue(merged.perform(second, Act.PRESS))
+        merged.clear()
+        merged.update(listOf(body))
+        // A retired request cannot occupy the new region's only pending slot.
+        assertTrue(merged.perform(merged.semantics.nodes.single().serial, Act.PRESS))
+        draw("b", "new document")
+        drain()
+        assertEquals(listOf("activate", "fresh", "activate", "replacement", "activate", "new document"), events)
+        draw("b", "close")
         queue()
         draw("b", "closed")
         view.close()
         drain()
-        assertEquals(listOf("activate", "fresh", "activate", "replacement", "detach"), events)
+        assertEquals(listOf("activate", "fresh", "activate", "replacement", "activate", "new document", "detach"), events)
+    }
+
+    @Test fun changingTheDocumentWhileEndingAnEditCannotFocusItsReplacement() {
+        val merged = AccessRegions()
+        val region = AccessRegion("doc", view, subject = "page 1")
+        val first = TextField("one", "Before", onEnd = {
+            merged.update(listOf(region.copy(subject = "page 2")))
+        })
+        val second = TextField("two", "After")
+        merged.update(listOf(region))
+        merged.enableSemantics()
+        view.focus(first)
+        frame {
+            view.field(this, first, box, style)
+            view.field(this, second, box.translate(0.0, 40.0), style)
+        }
+        val target = merged.semantics.nodes.single { it.info.id == "doc/two" }
+        assertFalse(merged.perform(target.serial, Act.FOCUS))
+        assertNull(view.focused)
+        view.close()
     }
 
     internal fun deferredTextChange(pump: (() -> Boolean) -> Unit) {

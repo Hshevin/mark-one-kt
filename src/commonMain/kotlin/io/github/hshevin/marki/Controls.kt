@@ -75,7 +75,9 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     override fun perform(serial: Long, act: Act, text: String?): Boolean =
         dispatch(serial, act, text) { it.run() }
 
-    internal fun dispatch(serial: Long, act: Act, text: String?, activate: (Hit) -> Unit): Boolean {
+    internal fun dispatch(
+        serial: Long, act: Act, text: String?, active: (() -> Boolean)? = null, activate: (Hit) -> Unit,
+    ): Boolean {
         val entry = target(serial, act) ?: return false
         val custom = entry.action
         if (custom != null) return custom(act, text)
@@ -90,6 +92,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
             Act.PRESS -> {
                 current = false
                 invalidate()
+                if (active?.invoke() == false) return false
                 activate(hit)
             }
             else -> return false

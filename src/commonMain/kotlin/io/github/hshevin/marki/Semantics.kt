@@ -74,12 +74,13 @@ interface AccessibilitySource {
 internal class Binding(
     val info: ControlInfo, val hit: Hit? = null, val field: TextField? = null,
     val onFocus: (() -> Unit)? = null, val action: ((Act, String?) -> Boolean)? = null,
+    val identity: Any? = field,
 )
 
 internal class SemanticTree {
     // A row may move, but replacing it, its parent or a field instance retires its old serial.
     private data class Identity(
-        val id: String, val role: Role, val parent: Long, val subject: String?, val field: TextField?,
+        val id: String, val role: Role, val parent: Long, val subject: String?, val owner: Any?,
     )
     private var next = 0L
     private var identities: Map<Identity, Long> = emptyMap()
@@ -107,7 +108,7 @@ internal class SemanticTree {
             val info = entry.info
             if (info.id in duplicate) continue
             val parent = if (info.parent == null) 0L else parents[info.parent] ?: continue
-            val key = Identity(info.id, info.role, parent, info.subject, entry.field)
+            val key = Identity(info.id, info.role, parent, info.subject, entry.identity)
             val serial = identities[key] ?: ++next
             ids[key] = serial
             parents[info.id] = serial

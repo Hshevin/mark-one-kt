@@ -37,7 +37,14 @@ class WinAccess(private var window: HWND, private val source: AccessibilitySourc
         val box = area ?: return null
         if (marki_win_access_request(l) == 0) return null
         if (binding == null) {
-            val owner = AccessLink(source)
+            val owner = AccessLink(object : AccessibilitySource by source {
+                override fun enableSemantics() {
+                    source.enableSemantics()
+                    // A returning tab or a composite of already-enabled panels can have a
+                    // complete frame now, with no subsequent paint scheduled by its children.
+                    sync()
+                }
+            })
             val handle = marki_win_access(window, owner.owner, owner.callback)
             if (handle == null) {
                 owner.close()
@@ -46,8 +53,6 @@ class WinAccess(private var window: HWND, private val source: AccessibilitySourc
             link = owner
             binding = handle
             marki_win_access_place(handle, box.x, box.y, box.w, box.h, density)
-            // A returning tab can already have a published frame.
-            sync()
         }
         return marki_win_access_object(binding, w, l).takeUnless { it == 0L }
     }

@@ -10,7 +10,7 @@ internal class SurfaceAccess(
     private var described = false
     private var navigating = false
     private var dispatching = false
-    private class Request(val serial: Long, val act: Act, val text: String?)
+    private class Request(val serial: Long, val act: Act, val text: String?, val active: (() -> Boolean)?)
     private var pending: Request? = null
     private var posted = false
     var modal = false
@@ -47,7 +47,7 @@ internal class SurfaceAccess(
         if (!described && panel == null) controls.showPanel(null)
         // A second invalidation may postpone dispatch for another frame. Retire a missing target
         // immediately so a stale request cannot block the replacement's first action.
-        pending?.let { if (controls.target(it.serial, it.act) == null) cancelPending() }
+        pending?.let { if (it.active?.invoke() == false || controls.target(it.serial, it.act) == null) cancelPending() }
         send()
     }
 
@@ -108,37 +108,39 @@ internal class SurfaceAccess(
             val request = pending ?: return@post
             if (surface.needsFrame) return@post
             pending = null
-            perform(request.serial, request.act, request.text)
+            perform(request.serial, request.act, request.text, request.active)
         }
     }
 
-    private fun defer(serial: Long, act: Act, text: String?): Boolean {
+    private fun defer(serial: Long, act: Act, text: String?, active: (() -> Boolean)?): Boolean {
         if (surface.relayout != null || !surface.canAct || controls.target(serial, act) == null) return false
-        if (act == Act.SET_TEXT && text == null) return false
-        pending = Request(serial, act, text)
+        if (act == Act.SET_TEXT && text == null || active?.invoke() == false) return false
+        pending = Request(serial, act, text, active)
         surface.redraw()
         return true
     }
 
-    fun perform(serial: Long, act: Act, text: String?): Boolean {
+    fun perform(serial: Long, act: Act, text: String?, active: (() -> Boolean)? = null): Boolean {
         if (dispatching || !surface.canAct || surface.pressed || peer.composing || covered && panel == null) return false
         dispatching = true
         try {
-            if (pending != null) return false
-            if (panel == null && !surface.refreshActions()) return defer(serial, act, text)
+            if (pending?.active?.invoke() == false) cancelPending()
+            if (pending != null || active?.invoke() == false) return false
+            if (panel == null && !surface.refreshActions()) return defer(serial, act, text, active)
+            if (active?.invoke() == false) return false
             val target = controls.target(serial, act) ?: return false
             val field = target.field
             if (field != null) {
                 if (act == Act.PRESS || act == Act.FOCUS) {
-                    surface.focus(field)
+                    surface.focusFromReader(field, active)
                     return surface.focused === field
                 }
                 if (act != Act.SET_TEXT || text == null || field.readOnly || surface.editing === field) return false
                 if (surface.focused != null) {
                     surface.finishText()
-                    if (surface.focused != null) return false
-                    if (!surface.refreshActions()) return defer(serial, act, text)
-                    if (controls.target(serial, act)?.field !== field) return false
+                    if (surface.focused != null || active?.invoke() == false) return false
+                    if (!surface.refreshActions()) return defer(serial, act, text, active)
+                    if (active?.invoke() == false || controls.target(serial, act)?.field !== field) return false
                 }
                 if (field.update(text)) {
                     field.onEnd()
@@ -148,9 +150,9 @@ internal class SurfaceAccess(
             }
             // Moving the accessibility cursor must not detach an editor. A Done button can
             // disappear as soon as the edit ends, so only PRESS commits the current text.
-            return controls.dispatch(serial, act, text) { hit ->
+            return controls.dispatch(serial, act, text, active) { hit ->
                 surface.finishText()
-                surface.activate(hit)
+                if (active?.invoke() != false) surface.activate(hit)
             }
         } finally { dispatching = false }
     }

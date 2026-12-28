@@ -7,15 +7,21 @@ import kotlin.test.*
 import platform.windows.*
 
 class WinViewTest {
-    private fun embedded(content: SurfaceContent, test: (WinView, HWND) -> Unit) {
+    private class Host(val view: WinView, val query: ((WPARAM, LPARAM) -> LRESULT?)?)
+
+    private fun embedded(
+        content: SurfaceContent, query: ((WPARAM, LPARAM) -> LRESULT?)? = null, test: (WinView, HWND) -> Unit,
+    ) {
         val window = assertNotNull(CreateWindowExW(0u, "STATIC", "", WS_POPUP.toUInt(),
             0, 0, 800, 600, null, null, GetModuleHandleW(null), null))
         val view = WinView(window, content) {}
-        val ref = StableRef.create(view)
+        val ref = StableRef.create(Host(view, query))
         try {
             assertNotEquals(0, SetWindowSubclass(window, staticCFunction { hwnd, msg, w, l, _, data ->
-                val owner = data.toLong().toCPointer<CPointed>()!!.asStableRef<WinView>().get()
-                owner.message(msg.toInt(), w, l) ?: DefSubclassProc(hwnd, msg, w, l)
+                val owner = data.toLong().toCPointer<CPointed>()!!.asStableRef<Host>().get()
+                val result = if (msg.toInt() == WM_GETOBJECT && owner.query != null) owner.query(w, l)
+                    else owner.view.message(msg.toInt(), w, l)
+                result ?: DefSubclassProc(hwnd, msg, w, l)
             }, 1u, ref.asCPointer().toLong().toULong()))
             test(view, window)
         } finally {
@@ -442,6 +448,80 @@ class WinViewTest {
             assertEquals(input, GetFocus())
             automation(input) { assertEquals("评论", windowName()) }
         } finally { DestroyWindow(input) }
+    }
+
+    @Test fun oneAutomationRootKeepsTheTitleDocumentAndSidebarAliveIndependently() {
+        lateinit var access: WinAccess
+        embedded(object : SurfaceContent {}, { w, l -> access.query(w, l) }) { view, window ->
+            val merged = AccessRegions()
+            access = WinAccess(window, merged)
+            val area = Rect(0.0, 0.0, 400.0, 250.0)
+            val box = Rect(2.0, 3.0, 100.0, 26.0)
+            val tabs = Controls {}
+            val side = Controls {}
+            val title = AccessRegion("tabs", tabs)
+            val body = AccessRegion("body", view.surface, Pt(12.0, 40.0), "first")
+            val panel = AccessRegion("side", side, Pt(250.0, 40.0))
+            val calls = mutableListOf<String>()
+            val base = memScoped {
+                val p = alloc<POINT> { x = 0; y = 0 }
+                assertNotEquals(0, ClientToScreen(window, p.ptr))
+                p.x to p.y
+            }
+            fun Controls.draw(name: String, run: () -> Unit) {
+                val scene = scene(LayoutCanvas, palette, 2.0)
+                describe(scene, area) { scene.button("open", name, box, action = run) }
+            }
+            val current = body.copy(subject = "second")
+            try {
+                // No child requests another frame on the first WM_GETOBJECT.
+                tabs.enableSemantics()
+                view.surface.enableSemantics()
+                side.enableSemantics()
+                tabs.draw("Documents") { calls += "tabs" }
+                side.draw("Close sidebar") {
+                    calls += "side"
+                    merged.update(listOf(title, current))
+                    access.sync()
+                }
+                view.surface.frame(2.0) { hits, over, down ->
+                    val scene = Scene(LayoutCanvas, palette, 2.0, hits, over, down)
+                    view.surface.describe(scene, area) { scene.button("open", "Body", box) { calls += "body" } }
+                }
+                merged.update(listOf(title, body, panel))
+                access.place(area, 2.0)
+                access.sync()
+                assertSame(Semantics.EMPTY, merged.semantics)
+                automation(window) {
+                    val sidebar = find("Close sidebar")
+                    assertEquals(listOf(base.first + 504, base.second + 86, base.first + 704, base.second + 138),
+                        bounds(sidebar))
+                    val root = fragment(access)
+                    val first = first(root)
+                    val doc = assertNotNull(next(first))
+                    val old = pattern(doc, 10000)
+                    val close = pattern(assertNotNull(next(doc)), 10000)
+                    val unavailable = 0x80040201.toInt()
+                    onWindow {
+                        assertEquals(0, invoke(old))
+                        merged.update(listOf(title, current, panel))
+                        access.sync()
+                    }
+                    assertEquals(unavailable, invoke(old))
+                    assertEquals(0, invoke(close))
+                    onWindow { assertEquals(listOf("side"), calls) }
+                    assertEquals(unavailable, invoke(close))
+                    val live = assertNotNull(next(first))
+                    assertNull(next(live))
+                    assertEquals(0, invoke(pattern(live, 10000)))
+                    assertEquals(0, invoke(pattern(first, 10000)))
+                    onWindow { assertEquals(listOf("side", "body", "tabs"), calls) }
+                }
+            } finally {
+                access.hide()
+                merged.clear()
+            }
+        }
     }
 
     @Test fun retiringATabDropsQueuedInvokesAndAnInvokeCanDestroyItsOwnWindow() =
