@@ -242,12 +242,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Make hit testing current immediately, while sharing one redraw across all changed regions. */
     internal fun invalidateObserved() = invalidateObserved(null)
 
-    internal fun invalidateObserved(area: Rect?) {
+    internal fun invalidateObserved(area: Rect?, compareInk: Boolean = false) {
         if (!open) return
         staleLayout = true
         dirty = true
-        if (area != null) action?.observed = true
-        paintState.request(area, checkLayout = area != null)
+        val infer = area == null && compareInk && relayout != null && paintState.canRetain
+        if (area != null || infer) action?.observed = true
+        paintState.request(area, checkLayout = area != null || infer, compareOnly = infer)
         scheduleRedraw()
     }
 

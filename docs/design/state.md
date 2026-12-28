@@ -2,6 +2,8 @@
 
 希望各组控件独立更新时，参见[复用独立声明区域](regions.md)。给 `region` 指定稳定 ID 和外部输入，就可以跳过未变区域的声明和排版。
 
+直接读取状态的旧写法也能缩小重画范围。独立窗口能复用上一帧时，会通过输入预布局比较新旧画面，连同事件里改变的普通标题一起更新。未划分区域的声明仍会执行，以便替换动作和重新采集依赖。若画面包含无法比较的图层、透明叠加或宿主没有保留像素，按全量重画。显式调用无参 `invalidate()` 始终请求全量。详见[局部重画](../surface-damage.md)。
+
 需要自动刷新时，在窗口工厂里用 `stateOf` 创建状态。读取 `value`、使用 Kotlin 委托或 [observe](components/Observe.md) 都能建立订阅。把下面的代码保存成 `Counter.kt`，执行 `./marki preview --recipe Counter.kt`，也可以直接运行 `./marki preview Observe`。
 
 ```kotlin

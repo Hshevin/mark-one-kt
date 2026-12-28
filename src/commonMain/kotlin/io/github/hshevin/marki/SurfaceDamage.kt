@@ -30,14 +30,24 @@ private fun Colors.matches(other: Colors) = this === other ||
     hairline == other.hairline && outline == other.outline && hover == other.hover && pressed == other.pressed &&
     strong == other.strong && onStrong == other.onStrong && danger == other.danger
 
-/** Null is a full repaint. A pre-paint input layout can grow this request, never consume it. */
-internal class SurfaceDamage(area: Rect?, var checkLayout: Boolean, var requests: Int = 1) {
+/** Only a request for an ink comparison can start without a known extent.
+ * An explicit full repaint always wins, even when a comparison is already pending. */
+internal class SurfaceDamage(
+    area: Rect?, var checkLayout: Boolean, var requests: Int = 1, compareOnly: Boolean = false,
+) {
+    var awaitingInk = compareOnly
+        private set
     var area = area?.takeIf { it.valid() }
         private set
     var layouts = 0
     var measurements = 0
 
     fun include(more: Rect?) {
+        if (awaitingInk) {
+            awaitingInk = false
+            area = more?.takeIf { it.valid() }
+            return
+        }
         val current = area ?: return
         area = more?.takeIf { it.valid() }?.let { current.union(it).takeIf { union -> union.valid() } }
     }
@@ -205,12 +215,12 @@ internal class SurfacePaintState {
 
     val canRetain get() = displayed?.safe == true
 
-    fun request(area: Rect?, checkLayout: Boolean = false) {
+    fun request(area: Rect?, checkLayout: Boolean = false, compareOnly: Boolean = false) {
         val next = pending
-        if (next == null) pending = SurfaceDamage(area, checkLayout)
+        if (next == null) pending = SurfaceDamage(area, checkLayout, compareOnly = compareOnly)
         else {
             next.requests++
-            next.include(area)
+            if (!compareOnly) next.include(area)
             if (checkLayout) next.checkLayout = true
         }
     }
@@ -223,7 +233,7 @@ internal class SurfacePaintState {
     fun requested(refresh: () -> Unit): Rect? {
         val change = pending ?: return null
         val initial = change.request(displayed)
-        if (initial == null || !change.checkLayout) return initial
+        if (!change.checkLayout || initial == null && !change.awaitingInk) return initial
         refresh()
         return pending?.request(displayed)
     }
@@ -245,7 +255,7 @@ internal class SurfacePaintState {
         val frame = painting
         if (frame == null) {
             val change = pending ?: return draw()
-            if (!canRetain || change.area == null) return draw()
+            if (!canRetain || change.area == null && !change.awaitingInk) return draw()
             val trace = PaintTrace(bounds, scene.density, scene.colors, null)
             trace.draw(scene, draw)
             trace.extend(displayed, change)

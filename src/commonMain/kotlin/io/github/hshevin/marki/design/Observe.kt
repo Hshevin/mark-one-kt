@@ -101,7 +101,10 @@ class UiObservation(private val host: Surface) {
     private var reading = false
 
     internal fun areaFor(state: ObservableState<*>) = subscriptions[state]
-    internal fun changed(state: ObservableState<*>) = host.invalidateObserved(areaFor(state))
+    // Standalone UiState can compare the complete input layout before asking the host to paint.
+    // A free-standing observation has no such contract.
+    internal var compareInk = false
+    internal fun changed(state: ObservableState<*>) = host.invalidateObserved(areaFor(state), compareInk)
 
     fun <T> observe(draw: () -> T): T {
         check(!reading && !host.closed) { "An observation requires a live, non-reentrant region" }

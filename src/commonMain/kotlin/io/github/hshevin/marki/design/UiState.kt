@@ -96,8 +96,11 @@ class UiState(
     ) {
         if (host?.closed == true) return
         textMeasurements.within(scene, host) {
-            if (observation != null) observation.observe { render(scene, bounds, theme, observer, body) }
-            else previewReads { render(scene, bounds, theme, observer, body) }
+            if (observation != null) {
+                observation.observe { render(scene, bounds, theme, observer, body) }
+                observation.compareInk = scene.nativeSurface === host && scene.layer == null &&
+                    !scene.capturesLayer && !scene.suspendNative
+            } else previewReads { render(scene, bounds, theme, observer, body) }
         }
     }
 
