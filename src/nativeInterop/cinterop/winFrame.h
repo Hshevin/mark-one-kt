@@ -118,12 +118,13 @@ static void receiveFrame(WinFrameSource *f, long long token) {
     VBlankWait *wait = f->wait;
     if (!f->pending || !wait || wait->token != token || InterlockedCompareExchange(&wait->busy, 0, 0)) return;
     long long requested = f->pending;
+    f->pending = 0;
     if (requested != token) {
-        // A new request arrived while a cancelled wait was still in the driver.
-        if (!marki_frame_request(f, requested)) f->signal(f->owner, requested, 0);
+        // The cancelled wait is over. Ask the UI to give a fresh native request a full
+        // deadline. Never spend a new group on an old output's timestamp.
+        f->signal(f->owner, 0, 0);
         return;
     }
-    f->pending = 0;
     f->signal(f->owner, requested, InterlockedCompareExchange64(&wait->nanos, 0, 0));
 }
 

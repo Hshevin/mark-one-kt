@@ -32,7 +32,7 @@ internal class FrameQueue(
     private var alarm: Cancellation? = null
     private var generation = 0L
     private var lastNative = 0L
-    private var timedOut = false
+    private var fallbackUntil: TimeMark? = null
     private var retryAt: TimeMark? = null
     private var dispatching = false
     private var closed = false
@@ -57,7 +57,7 @@ internal class FrameQueue(
     fun changed() {
         stop()
         lastNative = 0L
-        timedOut = false
+        fallbackUntil = null
         retryAt = null
         arm()
     }
@@ -96,10 +96,13 @@ internal class FrameQueue(
         if (waiting == null || dispatching || armed || closed || clock?.visible == false) return
         val id = ++generation
         val native = retryAt?.hasPassedNow() != false && clock?.request { signal(id, it) } == true
-        val delay = if (native && !timedOut) SIGNAL_TIMEOUT_MS else FALLBACK_MS
+        // A short fallback deadline is too short to observe a full refresh on a 24/30 Hz
+        // output. Bound the fallback period even if the driver sends no availability event.
+        val fullWait = native && fallbackUntil?.hasNotPassedNow() != true
+        val delay = if (fullWait) SIGNAL_TIMEOUT_MS else FALLBACK_MS
         alarm = after(delay) {
             if (id == generation) {
-                timedOut = native
+                if (fullWait) fallbackUntil = time.markNow() + 500.milliseconds
                 deliver(if (native) FrameSource.TIMER_TIMEOUT else FrameSource.TIMER_UNAVAILABLE, 0L)
             }
         }
@@ -119,7 +122,7 @@ internal class FrameQueue(
             current.request { signal(id, it) }
         } else {
             lastNative = nanos
-            timedOut = false
+            fallbackUntil = null
             retryAt = null
             deliver(current.source, nanos)
         }
