@@ -100,6 +100,7 @@ static void popClips(WinCanvas *k, int depth) {
 }
 
 static void finishClips(WinCanvas *canvas) {
+    canvas->failedSaves = 0;
     while (canvas->top) marki_restore(canvas);
     popClips(canvas, 0);
 }
@@ -108,8 +109,12 @@ static void finishClips(WinCanvas *canvas) {
 
 void marki_save(void *canvas) {
     WinCanvas *k = (WinCanvas *)canvas;
-    Saved *item = (Saved *)malloc(sizeof(Saved));
-    if (!item) abort();
+    Saved *item = k->failedSaves ? nullptr : (Saved *)malloc(sizeof(Saved));
+    if (!item) {
+        ++k->failedSaves;
+        k->failed = true;
+        return;
+    }
     k->target->GetTransform(&item->transform);
     item->clips = k->clips;
     item->previous = k->top;
@@ -117,6 +122,10 @@ void marki_save(void *canvas) {
 }
 void marki_restore(void *canvas) {
     WinCanvas *k = (WinCanvas *)canvas;
+    if (k->failedSaves) {
+        --k->failedSaves;
+        return;
+    }
     Saved *item = k->top;
     if (!item) return;
     popClips(k, item->clips);
@@ -139,7 +148,8 @@ void marki_clip(void *canvas, double x, double y, double w, double h) {
             release(mask);
             if (ok) return;
         }
-        w = h = 0;
+        failedCommand(k, true);
+        return;
     }
     k->target->PushAxisAlignedClip(rect(x, y, w, h), D2D1_ANTIALIAS_MODE_ALIASED);
     ++k->clips;
@@ -244,6 +254,7 @@ static void draw(Kit *k) {
         if (FAILED(canvas.target->CreateSolidColorBrush(D2D1::ColorF(0u), &canvas.brush))) return failedDraw(k);
     }
     canvas.target->SetDpi((float)(96 * k->scale), (float)(96 * k->scale));
+    canvas.inWindow = true;
     canvas.failed = false;
     canvas.target->BeginDraw();
     canvas.target->SetTransform(D2D1::Matrix3x2F::Identity());

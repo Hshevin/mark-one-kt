@@ -468,31 +468,54 @@ void marki_dispose(char *value) { g_free(value); }
 static void color(cairo_t *cr, unsigned c) {
     cairo_set_source_rgba(cr, ((c >> 16) & 255) / 255., ((c >> 8) & 255) / 255., (c & 255) / 255., (c >> 24) / 255.);
 }
+// Cairo saves its graphics state but not the path under construction. Leave a borrowed
+// context's unfinished path untouched, including across legacy primitives and Pango text.
+static cairo_path_t *borrow_path(cairo_t *cr) {
+    if (!cairo_has_current_point(cr)) return NULL;
+    cairo_path_t *pending = cairo_copy_path(cr);
+    cairo_new_path(cr);
+    return pending;
+}
+
+static void return_path(cairo_t *cr, cairo_path_t *pending) {
+    if (!pending) return;
+    cairo_append_path(cr, pending);
+    cairo_path_destroy(pending);
+}
+
 void marki_save(void *cr) { cairo_save(cr); }
 void marki_restore(void *cr) { cairo_restore(cr); }
 void marki_translate(void *cr, double x, double y) { cairo_translate(cr, x, y); }
 void marki_clip(void *cr, double x, double y, double w, double h) {
+    cairo_path_t *pending = borrow_path(cr);
     cairo_rectangle(cr, x, y, w, h);
     cairo_clip(cr);
+    return_path(cr, pending);
 }
 void marki_fill(void *cr, double x, double y, double w, double h, int argb) {
+    cairo_path_t *pending = borrow_path(cr);
     color(cr, argb);
     cairo_rectangle(cr, x, y, w, h);
     cairo_fill(cr);
+    return_path(cr, pending);
 }
 void marki_circle(void *cr, double x, double y, double radius, int argb) {
+    cairo_path_t *pending = borrow_path(cr);
     color(cr, argb);
     cairo_arc(cr, x, y, radius, 0, 2 * G_PI);
     cairo_fill(cr);
+    return_path(cr, pending);
 }
 void marki_curve(void *cr, double x, double y, double cx, double cy, double dx, double dy,
                double ex, double ey, double width, int argb) {
+    cairo_path_t *pending = borrow_path(cr);
     color(cr, argb);
     cairo_set_line_width(cr, width);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_move_to(cr, x, y);
     cairo_curve_to(cr, cx, cy, dx, dy, ex, ey);
     cairo_stroke(cr);
+    return_path(cr, pending);
 }
 static void text_line(PangoLayout *line, const char *words, double size, int strong, int fixed) {
     PangoFontDescription *font = pango_font_description_new();
@@ -514,6 +537,7 @@ double marki_measure(void *window, void *cr, const char *words, double size, int
     return (double)width / PANGO_SCALE;
 }
 void marki_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int strong, int center, int fixed) {
+    cairo_path_t *pending = borrow_path(cr);
     PangoLayout *line = pango_cairo_create_layout(cr);
     text_line(line, words, size, strong, fixed);
     pango_layout_set_width(line, (int)(w * PANGO_SCALE));
@@ -525,6 +549,8 @@ void marki_text(void *cr, double x, double y, double w, double h, const char *wo
     cairo_move_to(cr, x, y + round((h - height) * 0.5));
     pango_cairo_show_layout(cr, line);
     g_object_unref(line);
+    cairo_new_path(cr);
+    return_path(cr, pending);
 }
 
 #include "gtkDrawing.h"

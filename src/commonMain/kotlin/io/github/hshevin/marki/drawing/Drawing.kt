@@ -46,7 +46,11 @@ fun Canvas.image(
         destination.y + (crop.y - source.y) / source.h * destination.h,
         crop.w / source.w * destination.w, crop.h / source.h * destination.h,
     )
-    if (box.w.toFloat() > 0 && box.h.toFloat() > 0) drawImage(image, ImageRegion(crop, box, opacity, sampling))
+    if (box.w.toFloat() <= 0 || box.h.toFloat() <= 0) return
+    val scaleX = (box.w / crop.w).toFloat()
+    val scaleY = (box.h / crop.h).toFloat()
+    require(scaleX > 0 && scaleY > 0 && scaleX.isFinite() && scaleY.isFinite()) { "Invalid image scale" }
+    drawImage(image, ImageRegion(crop, box, opacity, sampling))
 }
 
 fun Canvas.fill(path: VectorPath, color: Rgba) {

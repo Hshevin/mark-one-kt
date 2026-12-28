@@ -150,10 +150,20 @@ fun updateHeader(photo: RasterImage): RasterImage =
 | --- | --- |
 | macOS ARM64 | ImageIO 解码到 sRGB 位图，Core Graphics 绘制。原生 BGRX 在交付时只遍历有效像素一次，原地将 X 写为 255，避免每次裁切都生成格式转换副本。首次画图或导出后复用 CGImage 快照。离屏回调结束时恢复 AppKit 当前上下文，临时包装对象在原生自动释放池内回收 |
 | Linux x64 | GdkPixbuf 解码，Cairo 的 RGB24 或 ARGB32 表面直接使用框架持有的像素。原生写入后标记内容更新，读回前刷新表面 |
-| Windows x64 | WIC 解码，Direct2D 使用设备无关的原始图像创建当前目标的位图。只上传源矩形覆盖的像素。离屏局部绘制使用更新区大小的 WIC 目标，经 Direct2D 恢复原像素，`EndDraw` 后读回有效行。首次使用遮罩时检查两像素实际结果，提供程序忽略遮罩时改用兼容位图合成 |
+| Windows x64 | WIC 解码，Direct2D 使用设备无关的原始图像创建当前目标的位图。每次绘制会上传源矩形覆盖的像素。轴对齐时还会按当前目标的可见范围缩小上传区域，为滤波保留邻接像素。离屏局部绘制使用更新区大小的 WIC 目标，经 Direct2D 恢复原像素，`EndDraw` 后读回有效行。首次使用遮罩时检查两像素实际结果，提供程序忽略遮罩时改用兼容位图合成 |
 
 2048 × 2048 紧密排列的四通道图像占 16 MiB。`fromNative` 直接接收生产者的写入，`fromRgba` 要拷贝和预乘，`copyRgba` 和 `snapshot` 都会分配整张图的副本。系统解码、滤波、设备上传和 PNG 编码仍可能分配额外内存。单边限 32,767 像素，总像素限 32,000,000，原生写入含行尾填充最多 128,000,000 字节。设备资源不足或不支持目标尺寸时，创建和绘制可能失败。尺寸、缩放、透明度、路径顺序和行距不合法会抛 `IllegalArgumentException`。
 
 [Canvas](../src/commonMain/kotlin/io/github/hshevin/marki/Canvas.kt) 原有必需方法和 `Scene` 构造方式不变。MarkI 原生画布实现 [DrawingCanvas](../src/commonMain/kotlin/io/github/hshevin/marki/drawing/Drawing.kt)。旧宿主和仅用于输入布局的画布上，`scene.supportsDrawing` 为假，新增图像和路径操作不绘制，变换与路径裁剪跳过整块，避免意外绘制未裁剪的内容。要支持新能力，自定义后端可实现 `DrawingCanvas`，用 `VectorPath.replay` 读取命令，按 `ImageRegion` 的有效源、目标矩形及透明度绘制，保存并恢复裁剪和变换。
 
 [公共像素与状态测试](../src/commonTest/kotlin/io/github/hshevin/marki/drawing)、[原生行距与文件测试](../src/nativeTest/kotlin/io/github/hshevin/marki/drawing) 和[独立宿主测试](../checks/drawing/src/commonTest/kotlin/drawing/ConsumerTest.kt) 分别检查框架实现与公开接入。在对应平台运行 `./gradlew :macosArm64Test`、`./gradlew :linuxX64Test` 或 `.\gradlew.bat :mingwX64Test`。独立工程的命令见本页开头。Gallery 的离屏渲染也走同一条公开路径，可用 `./marki check --json` 回归。
+
+还可以在 Linux 下直接核对借用的 Cairo 上下文。这个框架内部测试需要 GCC、pkg-config 和 GTK 3 开发包。它先建立宿主路径，再插入 MarkI 裁剪和图像操作，最后让宿主完成路径并检查原始像素。
+
+```sh
+mkdir -p tmp
+gcc -O2 -Wall -Wextra -Werror -Iinclude -Isrc/nativeInterop/cinterop \
+    src/linuxX64Test/drawing/borrowed.c src/nativeInterop/cinterop/gtk.c \
+    $(pkg-config --cflags --libs gtk+-3.0) -lm -o tmp/check-borrowed
+G_DEBUG=fatal-criticals tmp/check-borrowed
+```

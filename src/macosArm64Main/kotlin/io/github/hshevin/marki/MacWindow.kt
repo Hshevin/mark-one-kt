@@ -34,7 +34,27 @@ internal class MacCanvas(private val context: CGContextRef) : Canvas by MacLayou
         CGContextConcatCTM(context, CGAffineTransformMake(a, b, c, d, tx, ty))
     }
 
-    override fun drawImage(image: RasterImage, region: ImageRegion) = context.image(image, region)
+    // Quartz does not include the current path in save/restore. An embedding host may be
+    // partway through its own path when it asks MarkI to draw.
+    private inline fun isolatedPath(clip: Boolean = false, draw: () -> Unit) {
+        val pending = if (CGContextIsPathEmpty(context)) null else CGContextCopyPath(context)
+        if (!clip) save()
+        try {
+            CGContextBeginPath(context)
+            draw()
+        } finally {
+            if (!clip) restore()
+            if (pending != null) {
+                CGContextBeginPath(context)
+                CGContextAddPath(context, pending)
+                CGPathRelease(pending)
+            }
+        }
+    }
+
+    override fun drawImage(image: RasterImage, region: ImageRegion) = isolatedPath {
+        context.image(image, region)
+    }
 
     override fun moveTo(point: Pt) = CGContextMoveToPoint(context, point.x, point.y)
     override fun lineTo(point: Pt) = CGContextAddLineToPoint(context, point.x, point.y)
@@ -42,24 +62,19 @@ internal class MacCanvas(private val context: CGContextRef) : Canvas by MacLayou
         CGContextAddCurveToPoint(context, first.x, first.y, second.x, second.y, end.x, end.y)
     override fun close() = CGContextClosePath(context)
 
-    private fun begin(path: VectorPath) {
-        CGContextBeginPath(context)
+    override fun clipPath(path: VectorPath) = isolatedPath(clip = true) {
         path.replay(this)
-    }
-
-    override fun clipPath(path: VectorPath) {
-        begin(path)
         if (path.fillRule == FillRule.EVEN_ODD) CGContextEOClip(context) else CGContextClip(context)
     }
 
-    override fun fillPath(path: VectorPath, color: Rgba) {
-        begin(path)
+    override fun fillPath(path: VectorPath, color: Rgba) = isolatedPath {
+        path.replay(this)
         CGContextSetFillColorWithColor(context, color.native().CGColor)
         if (path.fillRule == FillRule.EVEN_ODD) CGContextEOFillPath(context) else CGContextFillPath(context)
     }
 
-    override fun strokePath(path: VectorPath, color: Rgba, width: Double) {
-        begin(path)
+    override fun strokePath(path: VectorPath, color: Rgba, width: Double) = isolatedPath {
+        path.replay(this)
         CGContextSetLineJoin(context, CGLineJoin.kCGLineJoinRound)
         CGContextSetLineCap(context, CGLineCap.kCGLineCapRound)
         CGContextSetLineWidth(context, width)
@@ -79,8 +94,7 @@ internal class MacCanvas(private val context: CGContextRef) : Canvas by MacLayou
         CGContextSetFillColorWithColor(context, color.native().CGColor)
         CGContextFillEllipseInRect(context, NSMakeRect(center.x - radius, center.y - radius, 2 * radius, 2 * radius))
     }
-    override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) {
-        CGContextBeginPath(context)
+    override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) = isolatedPath {
         CGContextMoveToPoint(context, from.x, from.y)
         CGContextAddCurveToPoint(context, c1.x, c1.y, c2.x, c2.y, to.x, to.y)
         CGContextSetLineCap(context, CGLineCap.kCGLineCapRound)

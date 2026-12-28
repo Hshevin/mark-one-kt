@@ -84,6 +84,38 @@ class RasterPixelsTest {
         assertFailsWith<IllegalArgumentException> { RasterImage.fromRgba(2, 2, bytes, Int.MAX_VALUE) }
     }
 
+    @Test fun panningAMagnifiedImageMatchesTheSamePixelsInTheFullRenderIncludingFilterEdges() {
+        // Alternating colours expose a missing filter neighbour on any side of the upload.
+        val grid = ByteArray(64 * 48 * 4) { index ->
+            when (index % 4) {
+                0 -> if ((index / 4) % 2 == 0) 0 else -1
+                1 -> if ((index / 256) % 2 == 0) 0 else -1
+                2 -> 17
+                else -> -1
+            }
+        }
+        RasterImage.fromRgba(64, 48, grid).use { source ->
+            for (mirror in listOf(false, true)) {
+                val flip = if (mirror) Affine(a = -1.0, tx = 64.0) else Affine()
+                fun render(w: Int, h: Int, dx: Int, dy: Int) = offscreen(w, h, 1.25) { canvas ->
+                    canvas.transformed(Affine.translation(-dx / 1.25, -dy / 1.25) * flip) {
+                        canvas.image(source, source.bounds)
+                    }
+                }
+                render(80, 60, 0, 0).use { all ->
+                    render(21, 19, 27, 13).use { crop ->
+                        for (y in 0 until crop.height) for (x in 0 until crop.width) {
+                            val a = all.pixel(x + 27, y + 13)
+                            val b = crop.pixel(x, y)
+                            assertTrue(kotlin.math.abs(a.r - b.r) <= 2 && kotlin.math.abs(a.g - b.g) <= 2 &&
+                                a.b == b.b && a.a == b.a, "at $x,$y (mirror=$mirror): $a vs $b")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun invalidInputAndEmptyRegionsDoNotReachNativeDrawing() {
         assertNull(RasterImage.load(""))
         assertNull(RasterImage.load("a\u0000b"))
@@ -106,6 +138,9 @@ class RasterPixelsTest {
                 canvas.image(src, src.bounds, Rect(8.0, 0.0, 1.0, 1.0))
                 canvas.image(src, src.bounds, Rect(4.0, 4.0, -2.0, 4.0))
                 canvas.image(src, src.bounds.copy(w = 0.0))
+                assertFailsWith<IllegalArgumentException> {
+                    canvas.image(src, src.bounds, src.bounds.copy(w = Double.MIN_VALUE))
+                }
                 assertFailsWith<IllegalArgumentException> { canvas.image(src, src.bounds, opacity = Double.NaN) }
                 assertFailsWith<IllegalArgumentException> { canvas.image(src, src.bounds, opacity = 1.01) }
                 assertFailsWith<IllegalArgumentException> { canvas.image(src, src.bounds.copy(y = Double.NaN)) }

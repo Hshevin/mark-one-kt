@@ -30,5 +30,6 @@ struct WinCanvas {
     int clips;
     Saved *top;
     Mask *masks;
-    bool failed;
+    int failedSaves;
+    bool failed, inWindow;
 };
