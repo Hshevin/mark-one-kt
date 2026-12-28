@@ -21,6 +21,7 @@ class RegionRollbackTest {
 
     @Test fun aLateFailureKeepsListAndFormActionsUntilTheNextCompleteFrame() {
         val name = TextField("name", "Name")
+        lateinit var withdrawn: Hit
         fun draw(label: String, abort: Boolean = false) = paint {
             region("list", label) {
                 list("files", "Files", 1, selected = 0, size = Size(height = 60.0)) {
@@ -32,12 +33,18 @@ class RegionRollbackTest {
                     field(name)
                 }
             }
-            tail(abort)
+            custom("last", Size(height = 20.0)) {
+                if (abort) {
+                    withdrawn = hits.single { it.id == "form/save/submit" }
+                    error("failed after registration")
+                }
+            }
         }
         draw("old")
         val old = hits.single { it.id == "form/save/submit" }
         assertFailsWith<IllegalStateException> { draw("bad", true) }
-        hits.single { it.id == "form/save/submit" }.run()
+        assertTrue(hits.isEmpty(), "a failed registration must be removed from the scene")
+        withdrawn.run()
         assertTrue(events.isEmpty())
         assertTrue(page.key(Key("space")))
         assertTrue(page.fieldKey(name, Key("enter")))
