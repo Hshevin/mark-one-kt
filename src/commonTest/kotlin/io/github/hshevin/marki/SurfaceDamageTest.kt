@@ -99,6 +99,7 @@ class SurfaceDamageTest {
                 assertTrue(area.bottom >= 49.0)
                 buffer.paint(area) { paint(area, it, scale) }
                 val local = assertNotNull(surface.lastPaint)
+                assertEquals(51, local.requests)
                 assertEquals(1, local.layoutPasses)
                 assertTrue(local.partial && local.pixels < first.pixels / 4)
                 assertTrue(local.submitted < first.submitted && local.skipped >= 30)

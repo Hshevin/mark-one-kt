@@ -37,6 +37,9 @@ class WinDamageTest {
             retained(null)
             val update = assertNotNull(request())
             assertEquals(tile.outset(0.5).translate(client.x, client.y), update)
+            view.paint(canvas, client, 2.0, null, Rect(0.0, 0.0, 18.0, 32.0)) {
+                fail("a sibling's update consumed the pending region")
+            }
             retained(update)
             assertEquals(tile.outset(0.5), surface.lastPaint?.area)
             assertEquals(1, surface.lastPaint?.skipped)
