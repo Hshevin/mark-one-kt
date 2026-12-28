@@ -148,6 +148,81 @@ class SurfaceTest {
         view.close()
     }
 
+    @Test fun aRequestedEmbeddedFieldReceivesCommandsBeforeItsFirstPlacement() {
+        val query = TextField("find", "Find", onEnd = { events += "end" }, onSubmit = { fail("submitted") })
+        lateinit var view: Surface
+        var finding = true
+        view = Surface(peer, object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean {
+                assertSame(query, field)
+                assertNull(view.editing)
+                events += event.name + if (event.shift) " shift" else ""
+                if (event.name == "escape") {
+                    finding = false
+                    view.finishText()
+                }
+                return true
+            }
+        })
+        view.focus(query, selectAll = true)
+        assertSame(query, view.focused)
+        assertTrue(view.key(Key("enter", shift = true)))
+        assertSame(query, view.focused)
+        assertTrue(view.key(Key("escape")))
+        assertFalse(finding)
+        assertNull(view.focused)
+        assertEquals(listOf("enter shift", "escape", "end"), events)
+        view.close()
+    }
+
+    @Test fun pendingCommandsStillRespectCompositionCoversAndAnExpiredRequest() {
+        val query = TextField("find", "Find")
+        val view = Surface(peer, object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean = fail("blocked field action")
+        })
+        view.focus(query)
+        peer.composing = true
+        assertFalse(view.key(Key("escape")))
+        peer.composing = false
+        assertFalse(view.key(Key("enter"), composing = true))
+        view.cover(area)
+        assertFalse(view.key(Key("escape")))
+        view.cover(null)
+        view.overlay(Controls {})
+        assertFalse(view.key(Key("enter")))
+        view.overlay(null)
+        assertSame(query, view.focused)
+        view.frame(1.0) { _, _, _ -> assertFalse(view.key(Key("enter"))) }
+        assertNull(view.focused)
+        assertFalse(view.key(Key("escape")))
+        view.close()
+        assertFalse(view.key(Key("enter")))
+    }
+
+    @Test fun decliningAPendingCommandEndsOnlyTheOriginalFocusRequest() {
+        val query = TextField("find", "Find", onEnd = { events += "end" }, onSubmit = { events += "submit" })
+        var reopen = true
+        lateinit var view: Surface
+        view = Surface(peer, object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean {
+                if (reopen) {
+                    reopen = false
+                    view.finishText()
+                    view.focus(field)
+                }
+                return false
+            }
+        })
+        view.focus(query)
+        assertTrue(view.key(Key("enter")))
+        assertSame(query, view.focused)
+        assertEquals(listOf("end"), events)
+        assertTrue(view.key(Key("enter")))
+        assertNull(view.focused)
+        assertEquals(listOf("end", "end", "submit"), events)
+        view.close()
+    }
+
     @Test fun aFieldCallbackCanEndOrReplaceEvenTheSameEditorWithoutASecondSubmit() {
         val field = TextField("query", "Find", onSubmit = { fail("stale submit") })
         lateinit var view: Surface

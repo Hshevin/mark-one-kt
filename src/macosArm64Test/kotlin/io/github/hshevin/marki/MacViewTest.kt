@@ -242,6 +242,32 @@ class MacViewTest {
         }
     }
 
+    @Test fun escapeRightAfterOpeningFindReachesThePendingFieldOnce() {
+        val query = TextField("find", "Find")
+        var finding = true
+        var calls = 0
+        lateinit var host: Surface
+        embedded(object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key): Boolean {
+                if (field !== query || event.name != "escape") return false
+                calls++
+                finding = false
+                host.finishText()
+                return true
+            }
+        }) { window, view, surface ->
+            host = surface
+            surface.focus(query, selectAll = true)
+            assertNull(view.editor)
+            view.keyDown(checkNotNull(NSEvent.keyEventWithType(NSEventTypeKeyDown, NSMakePoint(0.0, 0.0),
+                0uL, NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, "\u001b", "\u001b", false, 53u)))
+            assertFalse(finding)
+            assertEquals(1, calls)
+            assertNull(surface.focused)
+            assertNull(view.editor)
+        }
+    }
+
     @Test fun findCommandsPreserveTheNativeEditorAndReselectUnicodeTextWithoutRestartingUndo() {
         val field = TextField("query", "Find", "文🌊A", onSubmit = { fail("submitted") })
         val commands = mutableListOf<Key>()

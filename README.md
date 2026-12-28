@@ -199,7 +199,7 @@ strip.overflow?.let { box ->
 
 1. 内容实现 `SurfaceContent`，接收控件动作、未被控件接住的手势和按键。平台宿主实现 `SurfacePeer`，负责请求重绘、复制文字，以及创建、移动和结束系统编辑器。可直接用现有的 [MacView](src/macosArm64Main/kotlin/io/github/hshevin/marki/MacView.kt)、[WinView](src/mingwX64Main/kotlin/io/github/hshevin/marki/WinView.kt) 或 [GtkView](src/linuxX64Main/kotlin/io/github/hshevin/marki/GtkView.kt)。
 2. 在一次真实绘制中调用 `surface.frame(density)`，用回调给出的命中列表、悬停和按下标识构造 `Scene`。用 `surface.describe(scene, bounds) { … }` 包住界面声明，内部用 `surface.field` 登记编辑位置。预绘和缩略图不替换正在使用的命中与控件树。图形上下文在本次回调结束时归还，不能跨帧保存。
-3. 已知输入框位置时，在打开编辑的事件中调用 `surface.focus(field, box, style)`，把视图内的逻辑坐标直接交给系统编辑器。下一帧仍用同一个 `field` 登记实际位置。尚无布局时可用 `surface.focus(field)` 等待首帧，此时系统还不能接收文字。新字段首次登记前，Tab 和 Shift+Tab 不会跳回上一帧的旧字段。普通按钮在同一控件上松开时才结束输入并执行动作，拖出取消不打断编辑。点击画布或开始拖动前先结束输入。编辑器回传时携带本次编辑的编号。
+3. 已知输入框位置时，在打开编辑的事件中调用 `surface.focus(field, box, style)`，把视图内的逻辑坐标直接交给系统编辑器。下一帧仍用同一个 `field` 登记实际位置。尚无布局时可用 `surface.focus(field)` 等待首帧，此时系统还不能接收文字，但 `fieldKey` 已能处理 Enter 和 Esc。例如刚打开查找栏就按 Esc，宿主可在回调中关闭查找栏并调用 `surface.finishText()`。下一帧若未登记该字段，焦点请求随即失效。新字段首次登记前，Tab 和 Shift+Tab 不会跳回上一帧的旧字段。普通按钮在同一控件上松开时才结束输入并执行动作，拖出取消不打断编辑。点击画布或开始拖动前先结束输入。编辑器回传时携带本次编辑的编号。
 4. 输入法组字期间把按下事件交给系统，松键仍要传给 `surface.keyUp()`，以便结束之前按住的操作。捕获丢失时调用 `cancelPointer()`，窗口失焦时调用 `blur()`。标签被隐藏、移走或关闭前由应用结束编辑并取消手势。需要询问能否关闭时，保留实例直到用户确认。销毁系统控件前调用 `surface.close()`，Mac 和 GTK 还须通过各自宿主的 `detach()` 或 `close()` 解除原生引用。
 
 ### 右键菜单与窗口首击

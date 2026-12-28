@@ -99,6 +99,11 @@ class WinViewTest {
         }) { view, _ ->
             val surface = view.surface
             surface.focus(field, selectAll = true)
+            assertNull(view.editor)
+            assertTrue(view.key(VK_ESCAPE, false, false, false))
+            assertEquals(listOf(Key("escape")), commands)
+            assertSame(field, surface.focused)
+            commands.clear()
             view.paint(LayoutCanvas, Rect(18.0, 32.0, 320.0, 150.0), 1.5, null) {
                 surface.frame(1.5) { hits, hover, pressed ->
                     surface.field(Scene(LayoutCanvas, palette, 1.5, hits, hover, pressed), field,

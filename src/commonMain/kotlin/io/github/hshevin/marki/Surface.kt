@@ -30,7 +30,8 @@ interface SurfaceContent {
     fun cancel() {}
     fun blur() {}
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {}
-    /** Handle Enter or Escape before the default submit/end behavior. Return true to own the edit. */
+    /** Handle Enter or Escape for the focused field, even before its first embedded frame.
+     * Return true to take responsibility for ending or continuing the edit. */
     fun fieldKey(field: TextField, event: Key): Boolean = false
     fun key(event: Key): Boolean = false
     fun keyUp(event: Key) {}
@@ -214,6 +215,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         finishText()
         if (!open || focused != null || !canFocus(field, selectAll)) return
         access.leave()
+        // An embedded field already owns commands while waiting for its first placement.
+        // A callback can finish and request the very same field again before either is painted.
+        serial++
         focused = field
         selectOnAttach = selectAll
         if (initial != null || field in fields) arrange(initial)
@@ -228,7 +232,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (next == old) return updateVisibility()
         placed = next
         if (old == null) {
-            val token = ++serial
+            val token = serial
             val style = if (selectOnAttach) next.style.copy(selectAll = true) else next.style
             selectOnAttach = false
             if (!peer.edit(token, owner, next.box, style)) {
@@ -376,7 +380,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return true
         }
         val fieldCommand = event.name == "enter" || event.name == "escape"
-        if (access.modal || fieldCommand && editing != null) {
+        if (access.modal || fieldCommand && focused != null) {
             if (drawing) return false
             refresh()
             if (!open) return false
@@ -405,7 +409,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             }
         }
         if (field != null && field !== coveredField) {
-            if (fieldCommand && editing === field) {
+            if (fieldCommand) {
                 if (relayout != null && field !in fields) {
                     finishText()
                     return true
