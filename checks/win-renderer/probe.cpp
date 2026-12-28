@@ -23,8 +23,8 @@ static bool nearRgb(unsigned a, unsigned b) {
 struct Probe {
     Kit *kit;
     KitImage *source;
-    unsigned paints, reads;
-    bool incremental, retained;
+    unsigned paints, reads, accepted, occluded;
+    bool incremental, retained, nested, rejectImage;
     double scale;
 
     void pixels(const void *data, UINT pitch, const char *kind) {
@@ -49,6 +49,11 @@ struct Probe {
         compare(66, 54, 0xffcc4299);
         compare(84, 54, paper);
         compare(125, 57, incremental ? mark : paper);
+        compare(119, 57, paper);
+        compare(130, 57, paper);
+        compare(146, 52, paper);
+        compare(162, 52, 0xff7c3834);
+        compare(178, 52, 0xff079ae6);
         check(!errors, "pixel samples");
         ++reads;
     }
@@ -82,12 +87,33 @@ struct Probe {
                 check(marki_win_return_canvas(borrow), "return canvas");
             }
             marki_restore(canvas);
+            int data[] = {0, (int)0x80702010, (int)0xff079ae6, 0};
+            KitImage rgba = {3, 1, 4, 0, data, nullptr};
+            check(marki_draw_image(canvas, &rgba, 0, 0, 3, 1, 140, 44, 48, 16, 1, 1),
+                "premultiplied BGRA");
         }
         if (incremental) {
             marki_clip(canvas, 120, 50, 10, 12);
             marki_fill(canvas, 0, 0, width, height, mark);
         }
         marki_restore(canvas);
+    }
+
+    void offscreen() {
+        KitImage *image = marki_image_new(width, height, (width + 7) * 4, 0);
+        check(image, "WIC output");
+        if (!image) return;
+        auto *canvas = (WinCanvas *)marki_bitmap_begin(image, 1.25, 0, 0, width, height, 0);
+        check(canvas && !canvas->hardware && !canvas->inWindow, "independent software offscreen target");
+        if (canvas) {
+            scene(canvas, 1.25, false);
+            check(marki_bitmap_end(canvas, image, 1), "finish WIC reference");
+            pixels(image->pixels, image->stride * 4, "wic");
+            printf("phase=offscreen backend=d2d-wic-software dpi=120 source=8192x8 stride=%d "
+                "samples=nearest,linear,opacity,BGRX,BGRA,mask,borrow\n", source->stride);
+        }
+        marki_image_release(image);
+        reads = 0;
     }
 
     // Read a CPU-readable copy of this HWND's own render target while BeginDraw
@@ -145,6 +171,17 @@ struct Probe {
         p->scale = density;
         ++p->paints;
         p->retained = p->kit->target.valid;
+        if (p->rejectImage) {
+            // Negative source coordinates exercise the ordinary failed-command
+            // path without putting an invalid resource into the driver.
+            marki_draw_image(canvas, p->source, -1, 0, 4, 4, 0, 0, 4, 4, 1, 1);
+            check(canvas->failed, "drawing failure is deferred until EndDraw");
+            return;
+        }
+        if (p->nested) {
+            p->nested = false;
+            SendMessageW(p->kit->window, WM_PAINT, 0, 0);
+        }
         p->scene(canvas, density, p->incremental && p->retained);
         if (!canvas->hardware) p->readResult = p->readSoftware(canvas);
     }
@@ -157,14 +194,20 @@ struct Probe {
         const bool gpu = kit->drawing.hardware;
         const bool drawn = paints > before && kit->drawing.target && SUCCEEDED(t.lastResult);
         check(drawn, "window frame completed");
-        check(!t.forced || (!gpu && !t.device && !t.swap && !t.runtime), "forced software");
+        check(!t.forced || (!gpu && !t.device && !t.swap && !t.runtime && !t.fallback &&
+            !t.hardwareError && t.maskResult == S_FALSE), "forced software");
         check(gpu == !!t.swap && gpu == !!t.device, "render target and device agree");
         check(!gpu || t.maskResult == S_OK, "same-device mask verification");
-        if (drawn && gpu) readResult = readHardware();
+        if (drawn && gpu) {
+            if (t.lastResult == S_OK) ++accepted;
+            if (t.lastResult == DXGI_STATUS_OCCLUDED) ++occluded;
+            readResult = readHardware();
+        }
         printf("phase=%s mode=%s backend=%s generation=%u dpi=%.0f retained=%d nextRetained=%d "
             "result=0x%08lx gpuError=0x%08lx maskHR=0x%08lx present=%s readback=%s readHR=0x%08lx\n",
             phase, t.forced ? "software" : "auto", !drawn ? "none" : gpu ? "d2d-d3d11" : "d2d-hwnd-software",
-            t.generation, 96 * scale, retained, t.valid, (unsigned long)t.lastResult, (unsigned long)t.hardwareError, (unsigned long)t.maskResult,
+            t.generation, 96 * scale, retained, t.valid, (unsigned long)t.lastResult,
+            (unsigned long)t.hardwareError, (unsigned long)t.maskResult,
             !drawn ? "failed" : !gpu ? "hwnd-EndDraw" : t.lastResult == S_OK ? "dxgi-accepted" :
                 t.lastResult == DXGI_STATUS_OCCLUDED ? "occluded" : "status",
             !drawn || FAILED(readResult) ? "unavailable" : gpu ? "dxgi-staging" : "d2d-cpu",
@@ -187,6 +230,36 @@ struct Probe {
     }
 };
 
+static void monitorMove(Probe &p) {
+    auto &t = p.kit->target;
+    HWND window = p.kit->window;
+    const HMONITOR origin = t.monitor;
+    struct Move { HMONITOR from, to; } move = {origin, nullptr};
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR screen, HDC, LPRECT, LPARAM param) -> BOOL {
+        auto *m = (Move *)param;
+        if (screen != m->from) m->to = screen;
+        return !m->to;
+    }, (LPARAM)&move);
+    if (!move.to) {
+        printf("phase=move-monitor skipped=no-other-output\n");
+        return;
+    }
+    RECT box;
+    GetWindowRect(window, &box);
+    MONITORINFO next = {};
+    next.cbSize = sizeof(next);
+    check(GetMonitorInfoW(move.to, &next), "second output");
+    const auto generation = t.generation;
+    SetWindowPos(window, nullptr, next.rcWork.left + 8, next.rcWork.top + 8, 0, 0,
+        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    p.frame("move-monitor");
+    check(t.monitor == move.to && t.generation > generation && !p.retained, "changed output");
+    SetWindowPos(window, nullptr, box.left, box.top, box.right - box.left, box.bottom - box.top,
+        SWP_NOZORDER | SWP_NOACTIVATE);
+    p.frame("return-monitor");
+    check(t.monitor == origin && !p.retained, "original output");
+}
+
 static void exercise(Probe &p, bool requireHardware) {
     Kit *k = p.kit;
     auto &t = k->target;
@@ -206,6 +279,12 @@ static void exercise(Probe &p, bool requireHardware) {
     p.frame("patch");
     check(p.retained == saved, "incremental content validity");
     p.incremental = false;
+    const auto calls = p.paints;
+    p.nested = true;
+    p.frame("nested-paint");
+    check(p.paints == calls + 1 && !t.valid, "coalesce recursive WM_PAINT");
+    p.frame("deferred-paint");
+    check(!p.retained, "retry from recursive paint is full");
 
     void *plane = marki_child_open(k, nullptr);
     check(plane, "native child");
@@ -225,6 +304,7 @@ static void exercise(Probe &p, bool requireHardware) {
         marki_child_close(plane);
         p.frame("uncovered");
     }
+    monitorMove(p);
     RECT box;
     GetWindowRect(window, &box);
     SetWindowPos(window, nullptr, box.left + 4, box.top + 4, box.right - box.left + 17,
@@ -253,10 +333,10 @@ static void exercise(Probe &p, bool requireHardware) {
     // This does not remove a physical device or interfere with other applications.
     generation = t.generation;
     failedDraw(k, (HRESULT)D2DERR_RECREATE_TARGET);
-    check(k->retry && !t.valid && !k->drawing.target && !k->drawing.brush &&
+    check(t.failure != WinTarget::Failure::None && !t.valid && !k->drawing.target && !k->drawing.brush &&
         !t.device && !t.swap && !t.runtime, "injected loss releases device");
     p.frame("injected-recreate");
-    check(!p.retained && !k->retry && t.generation > generation, "loss rebuilt target");
+    check(!p.retained && t.failure == WinTarget::Failure::None && t.generation > generation, "loss rebuilt target");
     if (k->drawing.hardware) {
         const auto size = k->drawing.target->GetPixelSize();
         failedDraw(k, DXGI_ERROR_DEVICE_REMOVED);
@@ -266,14 +346,25 @@ static void exercise(Probe &p, bool requireHardware) {
         p.frame("injected-repeat-loss");
         check(!k->drawing.hardware && t.fallback && !p.retained, "repeated loss uses software");
     }
+    p.rejectImage = true;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        InvalidateRect(window, nullptr, FALSE);
+        SendMessageW(window, WM_PAINT, 0, 0);
+        const bool retry = GetUpdateRect(window, nullptr, FALSE) != FALSE;
+        check(!t.valid && !k->drawing.target && FAILED(t.lastResult) &&
+            t.failure == WinTarget::Failure::Software && retry == !attempt, "bounded software retry");
+    }
+    p.rejectImage = false;
+    p.frame("command-recovery");
+    check(!p.retained && t.failure == WinTarget::Failure::None, "external redraw after persistent failure");
     generation = t.generation;
     SendMessageW(window, WM_DISPLAYCHANGE, 0, 0);
     p.frame("synthetic-display-change");
     check(!p.retained && t.generation > generation, "display rebuild");
     check(!requireHardware || k->drawing.hardware, "final hardware required");
-    printf("final=%s mode=%s paints=%u pixelReads=%u initialGPU=%d\n",
+    printf("final=%s mode=%s paints=%u pixelReads=%u initialGPU=%d dxgiAccepted=%u dxgiOccluded=%u\n",
         !k->drawing.target ? "none" : k->drawing.hardware ? "d2d-d3d11" : "d2d-hwnd-software",
-        t.forced ? "software" : "auto", p.paints, p.reads, gpu);
+        t.forced ? "software" : "auto", p.paints, p.reads, gpu, p.accepted, p.occluded);
 }
 
 static void run(bool software, bool requireHardware) {
@@ -286,6 +377,7 @@ static void run(bool software, bool requireHardware) {
         for (int x = 0; x < p.source->width; ++x)
             p.source->pixels[y*p.source->stride + x] = (stripe[x/2048] & 0xffffff) | ((x & 255u) << 24);
     marki_image_commit(p.source);
+    p.offscreen();
     KitEvents events = {};
     events.owner = &p;
     events.paint = Probe::paint;

@@ -21,6 +21,7 @@ else
 fi
 # Keep the probe independent of the application, Kotlin runtime and MinGW DLLs.
 # shellcheck disable=SC2046
-"$@" -std=c++17 -fno-exceptions -fno-rtti -O2 -Wall -Wextra -static \
+"$@" -std=c++17 -fno-exceptions -fno-rtti -O2 -Wall -Wextra -static -s \
+    -ffunction-sections -fdata-sections -Wl,--gc-sections,--no-insert-timestamp \
     checks/win-renderer/probe.cpp $(sed -n 's/^linkerOpts = //p' src/nativeInterop/cinterop/win32.def) \
     -o build/win-renderer/MarkIWinTarget.exe
