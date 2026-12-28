@@ -23,6 +23,9 @@ open class Scene(
     internal var layer: SceneLayer? = null
         private set
     internal var layoutOnly = false
+    internal var nativeSurface: Surface? = null
+    internal var suspendNative = false
+    internal var capturesLayer = false
     private var layerDepth = 0
     private var origin = Pt.ZERO
     internal val offset get() = origin
@@ -92,6 +95,7 @@ open class Scene(
         modalKey = key
         acceptsInput = true
         clearControls()
+        nativeSurface?.nativeViews?.modal()
         onModal?.invoke()
     }
 
@@ -157,6 +161,7 @@ open class Scene(
     }
 
     protected fun absolute(area: Rect) = area.translate(origin.x, origin.y)
+    internal fun nativeClip(area: Rect) = visible(area)
 
     protected fun visible(area: Rect): Rect? {
         if (area.w <= 0 || area.h <= 0) return null

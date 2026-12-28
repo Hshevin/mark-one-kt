@@ -89,9 +89,12 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     val surface: Surface = Surface(peer, content)
     val access: WinAccess = WinAccess(window, surface)
 
+    init { surface.installNativeViews { systemNativeContainer(hwnd = window) { origin } } }
+
     /** A tab can migrate after its old shell has ended editing and cancelled input. */
     fun attach(parent: HWND) {
         check(!surface.pressed && surface.focused == null)
+        surface.nativeViews?.clear()
         access.attach(parent)
         window = parent
         region = null
@@ -100,7 +103,10 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     /** Borrow the current frame, including its DPI transform. Never open a second drawing session. */
     fun paint(canvas: Canvas, area: Rect, scale: Double, overlay: Rect?, draw: () -> Unit) {
         region = area.takeIf { !surface.closed && it.w > 0 && it.h > 0 }
-        if (region == null) return access.hide()
+        if (region == null) {
+            surface.nativeViews?.clear()
+            return access.hide()
+        }
         val moved = origin.x != area.x || origin.y != area.y
         if (moved) origin = area.topLeft
         density = scale

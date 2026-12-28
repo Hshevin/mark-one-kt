@@ -70,6 +70,7 @@ struct Kit {
 };
 
 #include "winDesktop.h"
+#include "winChild.h"
 
 static bool systemDark() {
     DWORD light = 1, size = sizeof(light);

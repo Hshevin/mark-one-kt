@@ -96,6 +96,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val open get() = !closed && acceptingInput
     internal val canAct get() = open && !drawing
     internal val needsFrame get() = dirty
+    internal var nativeViews: NativeViews? = null
+        private set
+    internal fun installNativeViews(create: () -> NativeContainer?) {
+        check(!closed)
+        nativeViews?.clear()
+        nativeViews = NativeViews(this, create)
+    }
     internal fun redraw() { if (open) peer.redraw() }
 
     override val semantics get() = access.snapshot
@@ -113,12 +120,17 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** Wrap the live scene inside [frame]. Snapshots and background renders must skip this call. */
     fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
-        access.describe(scene, bounds, draw)
+        val previous = scene.nativeSurface
+        scene.nativeSurface = this
+        try { access.describe(scene, bounds, draw) } finally { scene.nativeSurface = previous }
         hint.paint(scene, bounds)
     }
 
     /** A modal panel drawn in the same native view supplies its own local coordinates. */
-    fun overlay(panel: Controls?, origin: Pt = Pt.ZERO) = access.overlay(panel, origin)
+    fun overlay(panel: Controls?, origin: Pt = Pt.ZERO) {
+        nativeViews?.external(panel != null)
+        access.overlay(panel, origin)
+    }
     /** Registered in the current layout, or the focused field temporarily covered by another
      * layer. Does not imply visibility, accessibility or editability. A modal clears both. */
     internal fun declares(field: TextField) = field in fields || coveredField === field
@@ -211,11 +223,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         this.density = density
         layout(draw)
         if (open) arrange()
+        if (open) nativeViews?.commit()
         if (open) access.frameReady()
     }
 
     internal fun layout(draw: (MutableList<Hit>, String?, String?) -> Unit) {
         dirty = false
+        nativeViews?.begin()
         clearFields()
         drawing = true
         access.beginFrame()
@@ -267,6 +281,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     ) {
         if (!open) return
         if ((focused !== field || selectAll) && !canFocus(field, selectAll)) return
+        nativeViews?.releaseFocus()
         if (focused === field) {
             controls.unfocus()
             if (selectAll && !obscured && field !== coveredField) {
@@ -312,12 +327,14 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** The native view's origin moved without changing the layout inside it. */
     fun reposition() {
+        if (open) nativeViews?.reposition()
         if (open) placed?.let { peer.place(it.box, it.style) }
     }
 
     fun cover(area: Rect?) {
         if (closed) return
         cover = area
+        nativeViews?.cover(area)
         if (area != null) hint.hide()
         access.cover(area != null)
         updateVisibility()
@@ -437,6 +454,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     fun key(event: Key, composing: Boolean = false): Boolean {
         if (!open || composing || peer.composing) return false
+        if (nativeViews?.focused == true) {
+            if (event.name != "f6") return false
+            nativeViews?.releaseFocus()
+        }
         access.cancelPending()
         hint.hide()
         if (event.name == "escape" && pressed) {
@@ -516,7 +537,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             val handlers = closeHandlers?.toList()
             closeHandlers?.clear()
             closeHandlers = null
-            try { handlers?.forEach { it() } } finally { access.close() }
+            val children = nativeViews
+            nativeViews = null
+            try { children?.clear() } finally {
+                try { handlers?.forEach { it() } } finally { access.close() }
+            }
         }
     }
 

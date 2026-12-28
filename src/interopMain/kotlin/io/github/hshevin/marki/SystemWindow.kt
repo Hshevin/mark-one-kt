@@ -70,6 +70,7 @@ internal abstract class SystemSurface : SurfacePeer {
 
     fun connect(surface: Surface) {
         check(link == null)
+        surface.installNativeViews { systemNativeContainer(window = handle) }
         val access = AccessLink(surface)
         link = access
         marki_access_bind(handle, access.owner, access.callback)

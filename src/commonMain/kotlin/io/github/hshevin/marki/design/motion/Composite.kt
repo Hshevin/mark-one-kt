@@ -22,7 +22,16 @@ internal fun Frame.composite(node: Node, layer: GroupLayer, draw: () -> Unit) {
         return
     }
     fun content() {
-        if (layer.subject == null) draw() else scene.scope(layer.subject, draw)
+        val suspended = scene.suspendNative
+        val captured = scene.capturesLayer
+        scene.suspendNative = suspended || transform != null || pose.opacity != 1.0
+        scene.capturesLayer = captured || slot != null
+        try {
+            if (layer.subject == null) draw() else scene.scope(layer.subject, draw)
+        } finally {
+            scene.suspendNative = suspended
+            scene.capturesLayer = captured
+        }
     }
     if (scene.layoutOnly || !scene.supportsDrawing || (slot == null && transform == null && pose.opacity == 1.0)) {
         // Input-only passes update geometry but never overwrite the last completed image.
