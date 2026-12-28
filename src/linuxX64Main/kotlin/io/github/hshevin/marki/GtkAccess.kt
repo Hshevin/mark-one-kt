@@ -12,6 +12,7 @@ class GtkAccess(private val requestFrame: () -> Unit, private val acceptsInput: 
     val widget = checkNotNull(marki_gtk_area_create())
     private val link = AccessLink(this)
     private var panel: AccessibilitySource? = null
+    private var lifetime = AccessLifetime()
     private var current = false
     private var last = Semantics.EMPTY
     private var origin = Pt.ZERO
@@ -31,9 +32,10 @@ class GtkAccess(private val requestFrame: () -> Unit, private val acceptsInput: 
     override val semantics get() = last.translated(origin)
     override fun perform(serial: Long, act: Act, text: String?): Boolean {
         val source = panel ?: return false
+        val token = lifetime
         if (!current || !acceptsInput()) return false
-        // The host may have opened a modal panel while checking input ownership.
-        return current && panel === source && source.perform(serial, act, text)
+        // An exclusive panel may have opened and closed while checking input ownership.
+        return current && source.performWhileActive(serial, act, text, token)
     }
 
     /** Block actions until the next publication. The host schedules the repaint. */
@@ -51,16 +53,22 @@ class GtkAccess(private val requestFrame: () -> Unit, private val acceptsInput: 
         if (closed) return
         if (panel !== source) {
             // Serial numbers are local to a source. Retire ATK objects before changing owners.
+            lifetime.retire()
+            val token = AccessLifetime()
+            lifetime = token
             current = false
             (panel as? Controls)?.requestFrame = null
             if (last.nodes.isNotEmpty()) marki_gtk_area_update(widget, null, 0, 0L)
+            if (!token()) return
             last = Semantics.EMPTY
             panel = source
             (source as? Controls)?.requestFrame = requestFrame
             if (queried) source?.enableSemantics()
         }
         if (!queried || source == null || panel !== source) return
+        val token = lifetime
         val next = source.semantics
+        if (!token()) return
         current = true
         if (last === next && offset == origin) return
         last = next
@@ -71,6 +79,7 @@ class GtkAccess(private val requestFrame: () -> Unit, private val acceptsInput: 
     fun close() {
         if (closed) return
         closed = true
+        lifetime.retire()
         current = false
         (panel as? Controls)?.requestFrame = null
         panel = null

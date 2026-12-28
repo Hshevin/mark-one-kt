@@ -23,6 +23,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
     }
 
     private val owner = WeakReference(view)
+    private var lifetime = AccessLifetime()
     private var enabled = false
     private var detached = false
     private var snapshot: Semantics? = null
@@ -46,6 +47,8 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
     var overlay: NSView? = null
         set(value) {
             if (field == value) return
+            lifetime.retire()
+            lifetime = AccessLifetime()
             field = value
             val parent = owner.get() ?: return
             if (enabled) {
@@ -125,6 +128,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
 
     fun detach() {
         if (detached) return
+        lifetime.retire()
         detached = true
         editor = null
         overlay = null
@@ -188,7 +192,12 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         private fun perform(act: Act, text: String? = null): Boolean {
             val access = tree ?: return false
             if ((access.editor as? NSTextView)?.hasMarkedText() == true) return false
-            return allows(act) && access.source.perform(serial, act, text)
+            if (!allows(act)) return false
+            val lifetime = access.lifetime
+            val weakOwner = owner
+            return access.source.performWhileActive(serial, act, text) {
+                lifetime() && weakOwner.get()?.view != null
+            }
         }
 
         override fun accessibilityNotifiesWhenDestroyed() = true

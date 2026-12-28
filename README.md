@@ -242,6 +242,8 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 
 - 使用宿主逻辑坐标的区域保留默认原点，使用局部坐标的区域只加一次 `origin`。各区域的控件可以同名，合并后控件和父项的 ID 会加区域前缀。给 `focusedRegion` 传入拥有键盘焦点的区域 ID。该区不存在或无焦点时不指定焦点。省略时优先使用最近接受读屏聚焦的区域，再选最上层有焦点的区域。
 - 移动、换序和改名会保留同一控件的编号。移除、换源或更换区域 `subject` 会使旧动作失效。切换文档时立即 `update`，撤下全部区域时调用 `clear()`。二者都不会关闭子视图。子源仍自行请求重绘，宿主在实际绘制各区后再次提交列表。
+- 弹窗接管输入时应立即切换原生读屏入口。下面三种切换都会取消等待嵌入视图绘制的旧操作。即使在同一轮事件中关闭弹窗，旧的按下、聚焦和编辑请求也不会在正文恢复后补执行。
+- macOS 用 `MacView.accessibilityOverlay(child)`，关闭弹窗时传 `null`。宿主自行创建 `MacAccess` 时设置其 `overlay`，销毁时调用 `detach()`。
 - Windows 用一个 `WinAccess(hwnd, merged)`，对完整客户区调用 `place(client, scale)`。把 `WM_GETOBJECT` 交给这个入口，每次更新后调用 `sync()`。弹窗独占时先 `hide()`，关闭后重新 `place`。不要把同一条查询继续转给正文的 `WinView`。
 - GTK 3 将 `GtkAccess.widget` 放入容器，绘制后调用 `showRegions(merged)`。状态变化时用 `invalidate()` 立即挡住旧动作，并由宿主请求下一帧。独占面板沿用 `show(controls, offset)`，关闭后再 `showRegions(merged)`。用 `show(null)` 撤下当前树，移除控件前调用 `close()`。
 

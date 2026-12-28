@@ -9,6 +9,62 @@ import kotlin.test.*
 
 /** The host owns the GTK window. Keep ATK references across reordering, replacement and removal. */
 class GtkRegionsTest {
+    @Test fun aReaderRequestWaitingForPaintCannotCrossAPopup() = memScoped {
+        assertNotEquals(0, start_gtk())
+        var beforeInput: (() -> Unit)? = null
+        val root = GtkAccess({}, { beforeInput?.invoke(); true })
+        val peer = object : SurfacePeer {
+            override fun redraw() {}
+            override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = false
+            override fun place(box: Rect, style: FieldStyle) {}
+            override fun endEdit(): String? = null
+            override fun copy(text: String) = false
+        }
+        val body = Surface(peer, object : SurfaceContent {})
+        val regions = AccessRegions().apply { update(listOf(AccessRegion("doc", body))) }
+        val ink = Rgba(1, 2, 3)
+        val colors = Colors(ink, ink, ink, ink, ink, ink, ink, ink, ink, ink, ink)
+        val box = Rect(5.0, 5.0, 100.0, 42.0)
+        var called = 0
+        fun paint() = body.frame(1.0) { hits, over, down ->
+            val scene = Scene(Layout, colors, 1.0, hits, over, down)
+            body.describe(scene, box) { scene.button("remove", "Remove", box) { called++ } }
+        }
+        fun hold() = assertNotNull(child(root.widget, 0)).also { ref -> defer { release_child(ref) } }
+        root.showRegions(regions)
+        val window = assertNotNull(mount_area(root.widget))
+        try {
+            assertEquals(0, child_count(root.widget))
+            paint()
+            root.showRegions(regions)
+            val button = hold()
+            body.invalidate()
+            assertNotEquals(0, click_child(button))
+            paint()
+            // The next main-loop turn may occur after a popup has opened and closed.
+            root.show(Controls {})
+            root.showRegions(regions)
+            run_queued_actions()
+            assertEquals(0, called)
+            assertNotEquals(0, defunct(button))
+            // The host can even replace and restore the same tree inside acceptsInput.
+            beforeInput = { root.show(null); root.showRegions(regions) }
+            assertEquals(0, click_child(hold()))
+            beforeInput = null
+            assertEquals(0, called)
+            body.invalidate()
+            assertNotEquals(0, click_child(hold()))
+            paint()
+            root.showRegions(regions)
+            run_queued_actions()
+            assertEquals(1, called)
+        } finally {
+            root.close()
+            body.close()
+            unmount_area(window)
+        }
+    }
+
     @Test fun firstQueryRepaintPopupAndRemovalRunAgainstTheCurrentSource() = memScoped {
         assertNotEquals(0, start_gtk())
         var frames = 0
