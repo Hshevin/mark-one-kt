@@ -169,7 +169,7 @@ class UiState(
         val bar = if (root.minHeight > bounds.h) minOf(10.0, bounds.w / 4) else 0.0
         val width = bounds.w - bar
         if (bar > 0) root.reflow(scene, width)
-        registry.regions?.finishProbes(scene)
+        registry.regions?.finishProbes(scene, bar > 0)
         val height = maxOf(bounds.h, root.minHeight)
         scroll.layout(height, bounds.h)
         root.arrange(Rect(0.0, -scroll.offset, width, height))

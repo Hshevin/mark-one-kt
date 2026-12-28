@@ -45,11 +45,11 @@ internal fun requireEventWrite() {
 }
 
 private class ReadPass(private val observe: Boolean) {
-    var region: MutableMap<ObservableState<*>, Long>? = null
+    var region: StateReads? = null
     var values: MutableMap<ObservableState<*>, Rect?>? = null
     fun read(value: ObservableState<*>) {
         val reads = region
-        if (reads != null) reads[value] = value.revision else subscribe(value, null)
+        if (reads != null) reads.record(value) else subscribe(value, null)
     }
 
     fun subscribe(value: ObservableState<*>, area: Rect?) {
@@ -60,17 +60,31 @@ private class ReadPass(private val observe: Boolean) {
     }
 }
 
-internal fun regionReads(reads: MutableMap<ObservableState<*>, Long>, declare: () -> Unit) {
-    val pass = checkNotNull(Reading.current)
-    val previous = pass.region
-    pass.region = reads
-    try { declare() } finally { pass.region = previous }
-}
+/** A declaration, intrinsic measurement or width-specific flow can have a different read set.
+ * Most layout phases read no state. Only allocate a map on the first read. */
+internal class StateReads {
+    private var revisions: MutableMap<ObservableState<*>, Long>? = null
 
-/** Replayed declarations must contribute to the new read set too. */
-internal fun subscribeReads(reads: Set<ObservableState<*>>, area: Rect?) {
-    val pass = checkNotNull(Reading.current)
-    for (value in reads) pass.subscribe(value, area)
+    fun record(state: ObservableState<*>) {
+        val values = revisions ?: mutableMapOf<ObservableState<*>, Long>().also { revisions = it }
+        values[state] = state.revision
+    }
+
+    fun current() = revisions?.all { (state, revision) -> state.revision == revision } != false
+
+    fun collect(block: () -> Unit) {
+        val pass = checkNotNull(Reading.current)
+        val previous = pass.region
+        pass.region = this
+        try { block() } finally { pass.region = previous }
+    }
+
+    /** A skipped phase still contributes its reads to this pass. */
+    fun subscribe(area: Rect?) {
+        val values = revisions ?: return
+        val pass = checkNotNull(Reading.current)
+        for (value in values.keys) pass.subscribe(value, area)
+    }
 }
 
 /**

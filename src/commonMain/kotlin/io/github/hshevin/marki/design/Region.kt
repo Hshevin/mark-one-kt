@@ -26,7 +26,7 @@ fun Ui.region(
     else {
         registry.recording = entry
         try {
-            regionReads(entry.reads) { child(node, path).content() }
+            entry.reads.collect { child(node, path).content() }
         } finally {
             registry.recording = parent
         }
@@ -42,12 +42,12 @@ internal class Region(
     val path: String, val node: Node, val inputs: Any?, val bounded: Boolean,
     val contentType: KClass<*>, val identity: Any,
 ) {
-    val reads = mutableMapOf<ObservableState<*>, Long>()
+    val reads = StateReads()
     val sites = IdSites()
     val children = mutableListOf<Region>()
     var dynamic = false
 
-    fun current(): Boolean = reads.all { (state, revision) -> state.revision == revision } &&
+    fun current(): Boolean = reads.current() && node.regionLayout?.valid() != false &&
         children.all { it.current() }
 }
 
@@ -82,6 +82,7 @@ internal class RegionPass(
     private val active = mutableMapOf<String, Region>()
     private var paintedTheme: Theme? = null
     private var painted: Map<String, RegionPlacement>? = null
+    private var hints: Map<String, RegionPlacement> = emptyMap()
     val cancelled get() = revision != store.revision
 
     fun find(path: String, inputs: Any?, theme: Theme, size: Size, bounded: Boolean, type: KClass<*>): Region? {
@@ -103,8 +104,8 @@ internal class RegionPass(
         active[region.path] = region
     }
 
-    fun finishProbes(scene: Scene) {
-        for (region in active.values) region.node.finishProbe(scene)
+    fun finishProbes(scene: Scene, hasScrollbar: Boolean) {
+        for (region in active.values) region.node.finishProbe(scene, hasScrollbar)
     }
 
     fun placed(scene: Scene, bounds: Rect, theme: Theme, host: Surface?, overlay: Boolean) {
@@ -121,19 +122,21 @@ internal class RegionPass(
         }
         val moved = store.painted != next
         if (moved) host?.expandDamage()
-        for ((path, region) in active)
-            subscribeReads(region.reads.keys, if (scene.layoutOnly && moved) null else next[path]?.area)
+        if (!scene.layoutOnly || !moved) hints = next
         if (!scene.layoutOnly) painted = next
     }
 
     fun commit(finalEnvironment: Any?) {
         if (cancelled) return
-        active.values.removeAll { it.dynamic }
         // A platform may have withdrawn its key after an unavailable advance during this pass.
         val stable = finalEnvironment == environment
-        for (region in active.values) {
+        for ((path, region) in active) {
+            val area = hints[path]?.area
+            region.reads.subscribe(area)
+            region.node.regionLayout?.subscribe(area)
             if (stable) region.node.regionLayout?.changed = false else region.node.regionLayout = null
         }
+        active.values.removeAll { it.dynamic }
         store.entries = active
         store.environment = if (active.isEmpty() || !stable) null else environment
         store.subject = if (active.isEmpty()) null else subject
@@ -150,9 +153,13 @@ internal class RegionPass(
             // A replacement parent can write a reused child's x, y or row height even when
             // the child's own width is unchanged and the pass fails before arrange.
             val replaced = active[region.path] !== region
-            if (layout.changed || region.children.any { child ->
-                    child.node.regionLayout?.changed == true || replaced && active[child.path] === child
-                }) layout.discardFlow()
+            val changedChild = region.children.any { child ->
+                child.node.regionLayout?.changed == true || replaced && active[child.path] === child
+            }
+            if (layout.changed || changedChild) {
+                layout.discardFlow()
+                layout.probe = null
+            }
         }
     }
 }

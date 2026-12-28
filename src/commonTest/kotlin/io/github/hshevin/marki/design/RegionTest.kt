@@ -493,4 +493,105 @@ class RegionTest {
         draw(19.0)
         assertEquals(first.translate(0.0, 10.0), observer.areaFor(shared))
     }
+
+    @Test fun measurementsAndBothScrollbarWidthsContributeTheirOwnDependencies() {
+        val intrinsicWidth = stateOf(90.0)
+        val wide = stateOf(28.0)
+        val narrow = stateOf(40.0)
+        val sibling = Work()
+        var measures = 0
+        var flows = 0
+        var tall = true
+        var height = 0.0
+        body = {
+            region("dependent", Unit) {
+                add(Node(ids["item"], "Measured", theme, Size.Natural, measure = {
+                    measures++
+                    Extent(intrinsicWidth.value, 1.0)
+                }, heightAt = { _, w ->
+                    flows++
+                    if (w > 195.0) wide.value else narrow.value
+                }, draw = { _, box, _ -> height = box.h }))
+            }
+            region("steady", Unit) { probe(sibling) }
+            if (tall) custom("footer", Size(height = 400.0)) {}
+        }
+        repeat(3) { paint(200.0) }
+        assertEquals(1, measures)
+        assertEquals(2, flows)
+        assertEquals(40.0, height)
+        assertEquals(1, intrinsicWidth.observerCount)
+        assertEquals(1, wide.observerCount)
+        assertEquals(1, narrow.observerCount)
+        narrow.value = 52.0
+        paint(200.0)
+        assertEquals(52.0, height)
+        assertEquals(1, sibling.measured)
+        tall = false
+        paint(200.0)
+        assertEquals(28.0, height)
+        assertEquals(0, narrow.observerCount)
+        wide.value = 34.0
+        intrinsicWidth.value = 105.0
+        val before = measures
+        paint(200.0)
+        assertEquals(34.0, height)
+        assertEquals(before + 1, measures)
+        assertEquals(1, sibling.measured)
+    }
+
+    @Test fun focusNavigationAndSpaceStillUseLiveActionsInRetainedRegions() {
+        val buttons = Work()
+        val state = Work()
+        var sync by stateOf(false)
+        body = {
+            region("commands", Unit) {
+                probe(buttons)
+                iconButton("close", Icon.CLOSE, "Close panel") { fail("Wrong control activated") }
+            }
+            region("settings", Unit) {
+                probe(state)
+                switch("sync", "Sync files", sync) { sync = it }
+            }
+        }
+        paint()
+        assertTrue(surface.key(Key("f6")))
+        paint()
+        val close = node("commands/close")
+        assertEquals("Close panel", close.info.name)
+        assertEquals(close.serial, surface.semantics.focus)
+        assertTrue(surface.key(Key("tab")))
+        paint()
+        val toggle = node("settings/sync")
+        assertEquals(toggle.serial, surface.semantics.focus)
+        assertTrue(surface.key(Key("space")))
+        paint()
+        assertTrue(sync)
+        assertEquals(toggle.serial, node("settings/sync").serial)
+        assertTrue(node("settings/sync").info.selected)
+        assertTrue(surface.key(Key("escape")))
+        paint()
+        assertNull(surface.semantics.focus)
+        assertEquals(listOf(1, 1, 1, 1), buttons.counts())
+        assertEquals(listOf(2, 2, 2, 2), state.counts())
+    }
+
+    @Test fun timelineSamplesRemainLiveAndDoNotDefeatAnIndependentRegion() {
+        val progress = MotionValue(0.0)
+        val steady = Work()
+        body = {
+            region("clock", progress) {
+                button("sample", motion.sample(progress).toString()) {}
+            }
+            region("unchanged", Unit) { probe(steady) }
+        }
+        paint()
+        progress.snapTo(.75)
+        paint()
+        assertEquals("0.75", hit("clock/sample").name)
+        assertEquals(1, progress.subscriptions)
+        assertEquals(listOf(1, 1, 1, 1), steady.counts())
+        ui.clear()
+        assertEquals(0, progress.subscriptions)
+    }
 }
