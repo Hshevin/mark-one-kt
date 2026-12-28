@@ -1,5 +1,40 @@
 #pragma once
 
+// Nothing here synthesizes a visibility change or requests a repaint. Distinguish
+// a genuine recovery on an active desktop from remaining idle while occluded.
+static void observeRecovery(Probe &p) {
+    auto &t = p.kit->target;
+    const bool covered = t.occluded;
+    const unsigned before = p.paints;
+    unsigned timers = 0, notices = 0;
+    const auto end = GetTickCount64() + 1250;
+    for (;;) {
+        ULONGLONG now = GetTickCount64();
+        if (now >= end) break;
+        MSG msg;
+        if (!PeekMessageW(&msg, p.kit->window, 0, 0, PM_REMOVE)) {
+            MsgWaitForMultipleObjectsEx(0, nullptr, (DWORD)(end - now), QS_ALLINPUT, 0);
+            continue;
+        }
+        if (msg.message == WM_TIMER && msg.wParam == t.timer) ++timers;
+        if (msg.message == WinTarget::resumeMessage) ++notices;
+        DispatchMessageW(&msg);
+    }
+    drainBusy(p.kit);
+    check(p.kit->drawing.hardware && !t.fallback && SUCCEEDED(t.lastResult), "observed healthy device");
+    if (t.occluded) {
+        check(!t.valid && t.lastResult == DXGI_STATUS_OCCLUDED, "no false occlusion success");
+        check(t.watch ? !t.timer : !!t.timer, "idle subscription or fallback timer");
+        if (p.paints == before) check(timers <= (t.watch ? 1u : 6u), "bounded idle status checks");
+    } else {
+        check(!t.timer && !t.watch && t.lastResult == S_OK, "idle after real presentation");
+        if (covered) check(p.paints > before, "real recovery included a new paint");
+    }
+    printf("observed=1250ms start=%s end=%s paints=%u notifications=%u timers=%u armed=%d watch=%d "
+        "result=0x%08lx\n", covered ? "occluded" : "submitted", t.occluded ? "occluded" : "submitted",
+        p.paints - before, notices, timers, !!t.timer, !!t.watch, (unsigned long)t.lastResult);
+}
+
 // Script status returns only. The window, device, mask copy, timers and (when
 // supported) the factory registration are real. No scripted status is counted
 // among the actual presentations reported by Probe::frame.
