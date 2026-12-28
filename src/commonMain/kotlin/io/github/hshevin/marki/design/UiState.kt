@@ -16,7 +16,7 @@ fun DesignSystem.content(window: Window, body: Ui.() -> Unit): WindowContent {
 
 internal class ListBinding(
     val view: ListView, val bounds: Rect, val count: Int, val height: Double, val selected: Int,
-    val row: (Int) -> ListRow,
+    val row: (Int) -> ListRow, val layer: SceneLayer?,
 )
 
 internal class Popup(val id: String, val name: String, val menu: MenuState) {
@@ -32,11 +32,21 @@ class UiState(
     constructor(window: Window, regionId: String = "ui", animate: Boolean = true) :
         this(window.surface, regionId, animate)
 
+    /** Manual playback. Advance [clock] and paint explicitly. No automatic frame timer. */
+    constructor(clock: MotionClock, host: Surface? = null, regionId: String = "ui") :
+        this(host, regionId, animate = false) {
+        transitions = Transitions({ _, _ -> Cancellation {} }) {}.also { it.clock = clock }
+        if (timeline == null) timeline = Timeline {}
+    }
+
     init { require(regionId.isNotBlank()) }
 
     val scroll = ScrollState()
     private val observation = host?.let(::UiObservation)
-    internal val transitions = if (host != null && animate) Transitions(host::after, host::redraw) else null
+    internal var transitions = if (host != null && animate) Transitions({ _, ready -> host.nextFrame(ready) }) {} else null
+        private set
+    private var timeline = host?.let { Timeline(it::invalidateObserved) }
+    private var lifetime: Cancellation? = null
     private val lists = mutableMapOf<String, ListBinding>()
     internal val data = mutableMapOf<String, DataBinding<*>>()
     private val visible = mutableSetOf<String>()
@@ -61,9 +71,37 @@ class UiState(
     ) {
         region = bounds
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
+        val reduced = transitions == null || theme.motion.reduced
+        transitions?.begin(reduced = reduced)
+        val effects = timeline
+        effects?.begin(transitions?.now ?: 0L)
+        try {
+            contents(scene, bounds, theme, observer, body, IdRegistry(regionId, effects, reduced))
+            effects?.end()
+            if (host?.closed == true) return clear()
+            if (effects?.retained == true) {
+                if (lifetime == null && host != null) lifetime = host.whenClosed(::clear)
+            } else endLifetime()
+            transitions?.end(effects?.running == true)
+        } catch (failure: Throwable) {
+            endLifetime()
+            effects?.clear()
+            transitions?.clear()
+            throw failure
+        }
+    }
+
+    private fun endLifetime() {
+        lifetime?.cancel()
+        lifetime = null
+    }
+
+    private fun contents(
+        scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver?, body: Ui.() -> Unit, registry: IdRegistry,
+    ) {
         val root = Node(regionId, "Root", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
         val barId = "$regionId.scroll"
-        Ui(root, theme, IdRegistry(root.id)).body()
+        Ui(root, theme, registry).body()
         root.measureTree(scene)
         root.reflow(scene, bounds.w)
         val bar = if (root.minHeight > bounds.h) minOf(10.0, bounds.w / 4) else 0.0
@@ -74,7 +112,6 @@ class UiState(
         root.arrange(Rect(0.0, -scroll.offset, width, height))
         visible.clear()
         popup?.anchor = null
-        transitions?.begin()
         scene.inside(bounds) {
             val frame = Frame(scene, this, bounds, observer)
             scene.fill(frame.viewport, theme.palette.background)
@@ -86,7 +123,6 @@ class UiState(
                 else popup.menu.paint(scene, "${popup.id}.menu", popup.name, anchor, frame.viewport, ::dismiss, ::invalidate)
             }
         }
-        transitions?.end()
         lists.keys.retainAll(visible)
         data.keys.retainAll(visible)
         if (activeCollection !in visible) activeCollection = null
@@ -94,11 +130,12 @@ class UiState(
 
     internal fun bindList(
         id: String, at: Rect, count: Int, height: Double, selected: Int, row: (Int) -> ListRow,
+        layer: SceneLayer? = null,
     ): ListView {
         visible.add(id)
         data.remove(id)
         val view = lists[id]?.view ?: ListView()
-        lists[id] = ListBinding(view, at, count, height, selected, row)
+        lists[id] = ListBinding(view, at, count, height, selected, row, layer)
         return view
     }
 
@@ -178,16 +215,18 @@ class UiState(
 
     override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
         if (zoom || region?.contains(at) != true) return
+        // A manually framed embedded region may have no standalone window bounds yet.
+        if (host?.relayout != null && timeline?.retained == true) host.refreshActions()
         popup?.let {
             if (it.menu.scroll(dy)) invalidate()
             return
         }
-        val grid = data.values.lastOrNull { it.viewport.bounds.contains(at) }
+        val grid = data.values.lastOrNull { it.layer?.inside(at, it.viewport.bounds) ?: it.viewport.bounds.contains(at) }
         if (grid != null && grid.scroll(dx, dy)) {
             invalidate()
             return
         }
-        val list = lists.entries.lastOrNull { it.value.bounds.contains(at) }
+        val list = lists.entries.lastOrNull { (_, list) -> list.layer?.inside(at, list.bounds) ?: list.bounds.contains(at) }
         if (list != null && list.value.view.scroll.scroll(dy)) {
             activeCollection = list.key
             invalidate()
@@ -203,6 +242,8 @@ class UiState(
 
     /** Release captured row providers and menu callbacks when replacing this region. */
     fun clear() {
+        endLifetime()
+        timeline?.clear()
         observation?.clear()
         dismiss()
         transitions?.clear()

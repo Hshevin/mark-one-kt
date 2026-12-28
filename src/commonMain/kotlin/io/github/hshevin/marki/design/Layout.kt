@@ -67,6 +67,12 @@ internal class Node(
     val draw: Frame.(Node, Rect, Rgba) -> Unit = { _, _, _ -> },
 ) {
     val children = mutableListOf<Node>()
+    var layoutMotion: LayoutMotion? = null
+    var layer: GroupLayer? = null
+    var field: TextField? = null
+
+    fun ownsEditor(editor: TextField, state: UiState): Boolean =
+        field === editor || state.data[id]?.owns(editor) == true || children.any { it.ownsEditor(editor, state) }
     var preferred = 0.0
         private set
     var minimum = 0.0

@@ -15,7 +15,7 @@ class ObservableState<T>(initial: T) {
             return stored
         }
         set(next) {
-            check(Reading.current == null) { "Change observable state in an event, outside painting and layout" }
+            requireEventWrite()
             if (stored == next) return
             stored = next
             for (observer in subscribers) observer.changed()
@@ -35,6 +35,10 @@ fun <T> stateOf(initial: T) = ObservableState(initial)
 @ThreadLocal
 private object Reading {
     var current: ReadPass? = null
+}
+
+internal fun requireEventWrite() {
+    check(Reading.current == null) { "Change UI state in an event, outside painting and layout" }
 }
 
 private class ReadPass(private val observe: Boolean) {

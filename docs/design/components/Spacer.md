@@ -33,4 +33,4 @@ fun Ui.exampleSpacer(sync: () -> Unit) {
 ./marki inspect Spacer --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Ui.kt#L55) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L99) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Ui.kt#L61) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L99) · [组件索引](README.md) · [接入指南](../README.md)

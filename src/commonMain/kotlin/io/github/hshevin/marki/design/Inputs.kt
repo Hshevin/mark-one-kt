@@ -53,7 +53,7 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
             label(id, display, edit.outset(-1.0), face,
                 if (placeholder) colors.muted else colors.text, colors.surface, Overflow.ELLIPSIS)
         }
-    }))
+    }).also { it.field = field })
 }
 
 /** 等高虚拟列表。按内容给行分配稳定 ID，不能用排序后可能改变的下标作身份。 */
@@ -69,7 +69,7 @@ fun Ui.list(
         Extent(theme.sizes.field, rowHeight * minOf(5, count.coerceAtLeast(1)), theme.sizes.minField)
     }, draw = { _, at, background ->
         val owner = state
-        val view = owner.bindList(listId, absolute(at), count, rowHeight, selected, row)
+        val view = owner.bindList(listId, absolute(at), count, rowHeight, selected, row, scene.layer)
         val frame = this
         var current: ListRow? = null
         val seen = itemIds?.let { mutableMapOf<String, Int>() }

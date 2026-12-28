@@ -8,14 +8,22 @@ open class Hit(
 ) {
     // A layout handle can move a live native field without ending its editing session.
     internal var keepsEditor = false
+    internal var precise: ((Pt) -> Boolean)? = null
+    internal var inLayer = false
 }
 
-fun List<Hit>.hitAt(point: Pt): Hit? = lastOrNull { it.at.contains(point) }
+fun List<Hit>.hitAt(point: Pt): Hit? = lastOrNull { it.at.contains(point) && it.precise?.invoke(point) != false }
 
 open class Scene(
-    internal val canvas: Canvas, val colors: Colors, val density: Double,
+    canvas: Canvas, val colors: Colors, val density: Double,
     private val targets: MutableList<Hit>, private val hover: String?, private val pressed: String?,
 ) {
+    internal var canvas = canvas
+        private set
+    internal var layer: SceneLayer? = null
+        private set
+    internal var layoutOnly = false
+    private var layerDepth = 0
     private var origin = Pt.ZERO
     internal val offset get() = origin
     private var limit: Rect? = null
@@ -96,8 +104,13 @@ open class Scene(
         return true
     }
 
-    private fun addHit(hit: Hit) {
-        if (acceptsInput) targets.add(hit)
+    private fun addHit(hit: Hit): Hit? {
+        if (!acceptsInput) return null
+        val mapping = layer
+        val placed = if (mapping == null) hit else mapping.hit(hit) ?: return null
+        if (layerDepth > 0) placed.inLayer = true
+        targets.add(placed)
+        return placed
     }
 
     /** A target for pointer routing only, for example the area outside a popup. */
@@ -130,8 +143,11 @@ open class Scene(
         }
         val safe = if (acts == info.acts && (!info.password || info.value == null)) info
             else info.copy(acts = acts, value = info.value.takeUnless { info.password })
-        descriptions?.add(safe)
-        bindings?.add(Binding(safe, hit, field, onFocus, action))
+        val mapping = layer
+        val placed = if (mapping == null) safe else
+            safe.copy(at = hit?.at ?: mapping.project(safe.at, !safe.offscreen) ?: return)
+        descriptions?.add(placed)
+        bindings?.add(Binding(placed, hit, field, onFocus, action))
     }
 
     protected fun absolute(area: Rect) = area.translate(origin.x, origin.y)
@@ -144,9 +160,9 @@ open class Scene(
     }
 
     protected fun register(target: Hit) {
+        val placed = addHit(target) ?: return
         if (describing) record(ControlInfo(target.id, target.at, target.name, target.role,
-            hint = target.hint, subject = scoped(target.subject)), target)
-        addHit(target)
+            hint = target.hint, subject = scoped(target.subject)), placed)
     }
 
     /** Native editors are child views, so they must not be placed over a floating panel. */
@@ -164,6 +180,8 @@ open class Scene(
     }
 
     internal fun fieldBounds(field: TextField, box: Rect, focused: Boolean, native: Boolean, id: String = field.id): Rect? {
+        // Native child editors cannot follow a rotated or scaled bitmap.
+        if (layer != null) return null
         val at = visible(box) ?: return null
         if (acceptsInput) onField?.invoke(field)
         if (describing) record(ControlInfo(id, at, field.label, Role.FIELD, focused = focused,
@@ -174,6 +192,27 @@ open class Scene(
 
     internal fun fieldHit(field: TextField, at: Rect, id: String = field.id, action: () -> Unit) {
         addHit(Hit(id, at, field.label, Role.FIELD, action, subject = scope))
+    }
+
+    /** Keep the logical origin and collection hooks while replacing just this group's drawing sink. */
+    internal fun groupLayer(at: Rect, transform: Affine?, sink: Canvas?, draw: () -> Unit) {
+        val outer = limit
+        val parent = layer
+        val original = canvas
+        val box = absolute(at)
+        if (transform != null) {
+            val absolute = Affine.translation(origin.x, origin.y) * transform * Affine.translation(-origin.x, -origin.y)
+            layer = SceneLayer(absolute, outer, parent)
+            limit = box
+        } else limit = if (outer == null) box else outer.intersection(box) ?: Rect(0.0, 0.0, 0.0, 0.0)
+        canvas = sink ?: original
+        layerDepth++
+        try { draw() } finally {
+            layerDepth--
+            canvas = original
+            limit = outer
+            layer = parent
+        }
     }
 
     /** Clip drawing and hit testing to [at]. Within [draw], its top left becomes the origin. */
@@ -208,8 +247,7 @@ open class Scene(
     ) {
         val at = visible(area) ?: return
         val owner = scoped(subject)
-        val hit = if (enabled) Hit(id, at, name, role, action, hint = hint, subject = owner) else null
-        if (hit != null) addHit(hit)
+        val hit = if (enabled) addHit(Hit(id, at, name, role, action, hint = hint, subject = owner)) else null
         if (describing) record(ControlInfo(id, at, name, role, enabled, selected, focused, parent,
             hint = hint, index = index, count = count, subject = owner), hit, onFocus = onFocus)
     }
@@ -221,8 +259,8 @@ open class Scene(
         val base = origin
         val hit = Hit(id, visible(area) ?: return, name, Role.DRAG_HANDLE, finish,
             track = { move(it - base) }, cancel = cancel, subject = scope)
-        addHit(hit)
-        if (accessible && describing) record(ControlInfo(id, hit.at, name, hit.role, subject = scope), hit)
+        val placed = addHit(hit) ?: return
+        if (accessible && describing) record(ControlInfo(id, hit.at, name, hit.role, subject = scope), placed)
     }
 
     internal fun layoutDrag(

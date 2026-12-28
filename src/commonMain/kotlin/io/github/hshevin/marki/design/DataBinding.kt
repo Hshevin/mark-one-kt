@@ -9,6 +9,8 @@ internal class DataBinding<T : Any>(
     private val owner: UiState, val id: String, val model: DataModel<T>, val tree: Boolean, val scope: String?,
 ) {
     private class Draft(val key: String, val column: String, val version: Long, val field: TextField)
+    internal fun owns(field: TextField) = draft?.field === field
+    var layer: SceneLayer? = null
     private var draft: Draft? = null
     private var activation: ((T) -> Unit)? = null
     private var followed = -1L
