@@ -5,9 +5,15 @@ import kotlin.test.*
 
 class PaintViewportTest {
     private val theme = Theme(false)
-    private val canvas = MeasuredCanvas()
+    private lateinit var canvas: MeasuredCanvas
     private val hits = mutableListOf<Hit>()
-    private val scene = Scene(canvas, theme.palette.colors(), 1.25, hits, null, null)
+    private lateinit var scene: Scene
+
+    @BeforeTest fun resetScene() {
+        hits.clear()
+        canvas = MeasuredCanvas()
+        scene = Scene(canvas, theme.palette.colors(), 1.25, hits, null, null)
+    }
 
     @Test fun indexedRangeReadsOnlyNearbySiblingsAndRebuildsAfterMoves() {
         val page = Node("rows", "Column", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
