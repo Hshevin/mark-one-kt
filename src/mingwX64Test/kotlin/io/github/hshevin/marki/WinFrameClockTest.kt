@@ -42,6 +42,44 @@ class WinFrameClockTest {
         }
     }
 
+    @Test fun embeddedFrameResumesWhenAnIntermediateAncestorIsShown() {
+        val probe = FrameClockProbe(::pump) { MainLoop.isMainThread }
+        val root = assertNotNull(CreateWindowExW(WS_EX_TOOLWINDOW.toUInt(), "STATIC", "MarkI ancestors",
+            WS_POPUP.toUInt(), 0, 0, 64, 64, null, null, GetModuleHandleW(null), null))
+        fun child(parent: HWND) = assertNotNull(CreateWindowExW(0u, "STATIC", "",
+            (WS_CHILD or WS_VISIBLE).toUInt(), 0, 0, 48, 48, parent, null, GetModuleHandleW(null), null))
+        try {
+            val outside = child(root)
+            val inside = child(outside)
+            val target = child(inside)
+            var redraws = 0
+            val surface = WinView(target, probe) { redraws++ }.surface
+            try {
+                ShowWindow(root, SW_SHOWNOACTIVATE)
+                assertNotEquals(0, IsWindowVisible(target))
+                var calls = 0
+                for ((index, ancestor) in listOf(inside, outside).withIndex()) {
+                    // Hide during an active wait, then try requesting while already hidden.
+                    if (index == 0) surface.nextFrame { calls++ }
+                    ShowWindow(ancestor, SW_HIDE)
+                    assertEquals(0, IsWindowVisible(target))
+                    if (index != 0) surface.nextFrame { calls++ }
+                    probe.pause()
+                    assertFalse(surface.frames.armed)
+                    assertEquals(index, calls)
+                    assertEquals(index, redraws)
+                    ShowWindow(ancestor, SW_SHOWNA)
+                    assertNotEquals(0, IsWindowVisible(target))
+                    pump { calls > index }
+                    assertEquals(index + 1, calls)
+                    assertEquals(calls, redraws)
+                    assertFalse(surface.frames.armed)
+                    println("frame-ancestor depth=${index + 1} hidden=0 resumed=1 source=${surface.frames.lastSource}")
+                }
+            } finally { surface.close() }
+        } finally { DestroyWindow(root) }
+    }
+
     @Test fun outputVerticalBlank() {
         val probe = FrameClockProbe(::pump) { MainLoop.isMainThread }
         val options = WindowOptions("${probe.options.id}.${GetCurrentProcessId()}", probe.options.title,
