@@ -4,8 +4,9 @@ package io.github.hshevin.marki
 
 import io.github.hshevin.marki.mac.marki_mac_decode
 import io.github.hshevin.marki.mac.marki_mac_png
+import io.github.hshevin.marki.mac.marki_mac_pop_context
+import io.github.hshevin.marki.mac.marki_mac_push_context
 import kotlinx.cinterop.*
-import platform.AppKit.*
 import platform.CoreGraphics.*
 
 // The bitmap never changes after initialization. Reuse the same CGImage across frames.
@@ -21,8 +22,9 @@ private class MacStorage(val context: CGContextRef) {
     }
 }
 
-private class MacPixels(context: CGContextRef, opaque: Boolean, private val storage: MacStorage = MacStorage(context)) :
-    NativePixels(
+private class MacPixels(
+    context: CGContextRef, opaque: Boolean, private val storage: MacStorage = MacStorage(context),
+) : NativePixels(
     CGBitmapContextGetWidth(context).toInt(), CGBitmapContextGetHeight(context).toInt(),
     checkNotNull(CGBitmapContextGetData(context)).reinterpret(), CGBitmapContextGetBytesPerRow(context).toInt() / 4,
     opaque, storage::close,
@@ -69,11 +71,8 @@ internal actual fun paintPixels(target: ImagePixels, scale: Double, paint: (Draw
         try {
             CGContextTranslateCTM(ctx, 0.0, target.height.toDouble())
             CGContextScaleCTM(ctx, scale, -scale)
-            NSGraphicsContext.saveGraphicsState()
-            try {
-                NSGraphicsContext.setCurrentContext(NSGraphicsContext.graphicsContextWithCGContext(ctx, flipped = true))
-                paint(MacCanvas(ctx))
-            } finally { NSGraphicsContext.restoreGraphicsState() }
+            marki_mac_push_context(ctx)
+            try { paint(MacCanvas(ctx)) } finally { marki_mac_pop_context() }
         } finally { CGContextRestoreGState(ctx) }
         CGContextFlush(ctx)
     }

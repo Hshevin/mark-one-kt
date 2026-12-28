@@ -7,6 +7,7 @@ linkerOpts = -framework ImageIO
 #import <QuartzCore/QuartzCore.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <AppKit/AppKit.h>
+#import <ImageIO/ImageIO.h>
 
 // Avoid retaining each frame in a Kotlin Objective-C wrapper until the next collection.
 static void marki_present(void *layer, void *image) {
@@ -19,7 +20,16 @@ static id marki_view_attribute(NSView *view, NSString *name) {
     return ((id (*)(id, SEL, NSString *))[NSView instanceMethodForSelector:selector])(view, selector, name);
 }
 
-#import <ImageIO/ImageIO.h>
+// Keep the temporary AppKit wrapper entirely inside the caller's autorelease pool. A
+// Kotlin reference to it can retain the full bitmap until an unrelated GC cycle.
+static void marki_mac_push_context(CGContextRef context) {
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:context flipped:YES]];
+}
+
+static void marki_mac_pop_context(void) {
+    [NSGraphicsContext restoreGraphicsState];
+}
 
 // Preflight dimensions before ImageIO decompresses the first frame. The caller releases the CGImage.
 static CGImageRef marki_mac_decode(NSString *path, const void *bytes, int count, int side, int limit) {
