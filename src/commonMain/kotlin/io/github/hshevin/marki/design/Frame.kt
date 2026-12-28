@@ -12,6 +12,22 @@ internal class Frame(
     fun absolute(box: Rect) = box.translate(area.x, area.y)
 
     fun paint(node: Node, parent: String?, background: Rgba) {
+        val layout = node.layoutMotion
+        layout?.place(node, scene, state.scroll.offset)
+        val layer = node.layer
+        if (layer != null) composite(node, layer) { paintContent(node, parent, background) }
+        else if (layout != null) {
+            val box = node.bounds
+            if (box.w <= 0 || box.h <= 0) return
+            scene.canvas.save()
+            try {
+                scene.canvas.clip(box)
+                scene.groupLayer(box, null, null) { paintContent(node, parent, background) }
+            } finally { scene.canvas.restore() }
+        } else paintContent(node, parent, background)
+    }
+
+    private fun paintContent(node: Node, parent: String?, background: Rgba) {
         val box = node.bounds
         if (observer != null) {
             val layer = when {

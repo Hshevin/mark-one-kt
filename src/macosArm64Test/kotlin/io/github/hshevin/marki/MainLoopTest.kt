@@ -10,6 +10,10 @@ import kotlin.native.runtime.GC
 import kotlin.test.*
 
 class MainLoopTest {
+    @Test fun animationsAcrossRegionsShareATickAndStopAtRest() {
+        io.github.hshevin.marki.design.AnimationLoopTest().run(::pump)
+    }
+
     @Test fun observedWritesShareOneRequestAndStopAtClose() {
         io.github.hshevin.marki.design.ObservationTest().coalesces(::pump)
     }

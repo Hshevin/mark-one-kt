@@ -35,7 +35,7 @@ class UiIds private constructor(internal val prefix: String) {
 }
 
 /** One declaration pass. Diagnostics include both locations without evaluating callbacks or field contents. */
-internal class IdRegistry(root: String) {
+internal class IdRegistry(root: String, val timeline: Timeline? = null, val reduced: Boolean = timeline == null) {
     private class Site(val type: String, val parent: String, val index: Int) {
         override fun toString() = "$type in '$parent' at child $index"
     }

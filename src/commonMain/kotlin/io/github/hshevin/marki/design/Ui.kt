@@ -11,9 +11,11 @@ class Ui internal constructor(
     private val container: Node, val theme: Theme, internal val registry: IdRegistry, val ids: UiIds = UiIds.Root,
 ) {
     internal fun add(node: Node) {
-        registry.register(node.id, node.component, container)
+        reserve(node.id, node.component)
         container.children += node
     }
+
+    internal fun reserve(id: String, type: String) = registry.register(id, type, container)
 
     internal fun scoped(path: UiIds, type: String): Ui {
         registry.register(path.prefix, type, container, scope = true)
@@ -31,7 +33,11 @@ class Ui internal constructor(
     }
 
     /** 局部替换主题。只影响此块内的声明，跨深浅色时用 panel 同时提供背景。 */
-    fun themed(theme: Theme, content: Ui.() -> Unit) = Ui(container, theme, registry, ids).content()
+    fun themed(theme: Theme, content: Ui.() -> Unit) {
+        val local = if (this.theme.motion.reduced && !theme.motion.reduced)
+            theme.copy(motion = theme.motion.copy(reduced = true)) else theme
+        Ui(container, local, registry, ids).content()
+    }
 
     /** 沿横向分配宽度，按子项最小宽度换行。关闭 wrap 前先检查窄窗。 */
     fun row(

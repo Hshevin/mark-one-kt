@@ -20,6 +20,9 @@
 | [Table · 数据表格](Table.md) | 固定表头、双向滚动的虚拟表格。选择跟随数据键，点可排序列切换顺序，按 F2 编辑。 |
 | [Tree · 树形控件](Tree.md) | 按层级缩进首列的虚拟树。左右键展开或返回父项，筛选保留匹配路径，支持多列与原生编辑。 |
 | [Observe · 可观察状态](Observe.md) | 将 stateOf 创建的值交给声明块。直接读取 value 或使用 by 委托也会自动跟踪。 |
+| [AnimatedVisibility · 面板进出场](AnimatedVisibility.md) | 为整个控件组组合进出场。退出时仅保留末帧像素和布局位置，立即移除输入与读屏操作。 |
+| [MotionLayer · 组合动效](MotionLayer.md) | 以自定义进度控制整组的透明度、位移、缩放与旋转。透明度为零时组内不接收输入。 |
+| [AnimatedLayout · 布局过渡](AnimatedLayout.md) | 在新旧排版矩形间平滑过渡。按当前宽度重新布局子控件，命中和读屏边界随之移动。 |
 | [Title · 标题](Title.md) | 标题保留完整的读屏名称。可收缩标题默认允许尾部省略。 |
 | [Text · 正文](Text.md) | 正文按系统字体测量。允许省略的单行摘要需显式选择 ELLIPSIS。 |
 | [Row · 行](Row.md) | 沿横向分配宽度，按子项最小宽度换行。关闭 wrap 前先检查窄窗。 |

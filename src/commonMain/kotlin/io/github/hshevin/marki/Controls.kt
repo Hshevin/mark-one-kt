@@ -10,6 +10,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     private var interrupted = false
     val pressed get() = held != null
     internal val pressedId get() = if (interrupted) null else held?.id
+    internal val capturedLayer get() = held?.inLayer == true
     val hovering get() = over != null
     val hits: List<Hit> get() = targets
 
@@ -137,7 +138,8 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         // The previous live frame is complete here, including for hosts that draw after scene().
         // Keep capture until release, but a vanished button cannot resume an earlier click.
         val first = held
-        if (first != null && first.track == null && !interrupted && targets.none { first.matchesButton(it) }) {
+        if (first != null && !interrupted && (
+                first.track == null && targets.none { first.matchesButton(it) } || missingLayerDrag(first))) {
             interrupted = true
             if (over == first.id) over = null
         }
@@ -148,6 +150,11 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
 
     private fun Hit.matchesButton(next: Hit) = id == next.id && role == next.role &&
         subject == next.subject && next.track == null && !next.passive
+
+    // Keep the drag's initial coordinates, but a hidden layer cannot receive move or finish.
+    private fun missingLayerDrag(first: Hit) = first.inLayer && first.track != null && targets.none {
+        it.inLayer && it.id == first.id && it.role == first.role && it.subject == first.subject && it.track != null
+    }
 
     private fun highlight(previous: String?, next: Hit?) {
         val repaint = feedback ?: return invalidate()
@@ -175,7 +182,10 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     fun move(point: Pt) { hover(point) }
 
     internal fun hover(point: Pt): Hit? {
-        if (!interrupted) held?.track?.invoke(point)
+        val capture = held
+        if (capture != null && !interrupted) {
+            if (missingLayerDrag(capture)) interrupted = true else capture.track?.invoke(point)
+        }
         val next = targets.hitAt(point)
         val previous = over
         over = next?.id
@@ -188,7 +198,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
 
     internal inline fun release(point: Pt, activate: (Hit) -> Unit) {
         val first = held ?: return
-        val valid = !interrupted
+        val valid = !interrupted && !missingLayerDrag(first)
         interrupted = false
         held = null
         val last = targets.hitAt(point)

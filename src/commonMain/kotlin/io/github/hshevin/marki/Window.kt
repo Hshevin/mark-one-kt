@@ -201,6 +201,7 @@ class Window internal constructor(
     private fun render(canvas: Canvas, bounds: Rect, layoutOnly: Boolean) {
         val draw = { hits: MutableList<Hit>, hover: String?, pressed: String? ->
             val scene = Scene(canvas, options.colors(dark), scale, hits, hover, pressed)
+            scene.layoutOnly = layoutOnly
             surface.describe(scene, bounds) { content.paint(scene, bounds) }
         }
         if (layoutOnly) surface.layout(draw) else surface.frame(scale, draw)

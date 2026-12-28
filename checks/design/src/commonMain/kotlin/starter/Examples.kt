@@ -166,3 +166,27 @@ fun Ui.exampleObserve(count: ObservableState<Int>) {
         button("add", "增加") { count.value++ }
     }
 }
+
+// 由外部状态控制显示。隐藏时仍声明 animatedVisibility，退出期间不再调用内容。
+fun Ui.exampleAnimatedVisibility(open: ObservableState<Boolean>, name: TextField) {
+    switch("toggle", "个人设置", open.value) { open.value = it }
+    animatedVisibility("profile", open.value, enter = fadeIn(200) + slideIn(16), exit = fadeOut(150)) {
+        settingsPanel("settings", "个人设置") { textField(name) }
+    }
+}
+
+// 在声明块外创建 MotionValue(0.0)。事件控制播放，sample 负责在播放时刷新。
+fun Ui.exampleMotionLayer(progress: MotionValue) {
+    button("play", "播放") { progress.snapTo(0.0); progress.animateTo(1.0, tween(600)) }
+    val t = motion.sample(progress)
+    motionLayer("sample", MotionPose(scale = .8 + t * .2, rotationDegrees = 10.0 * (1.0 - t))) {
+        button("reset", "复位") { progress.snapTo(0.0) }
+    }
+}
+
+// 子控件使用当前过渡宽度重新排版。要让相邻项也随宽度移动，可把 motion.value 的结果传入 Size。
+fun Ui.exampleAnimatedLayout(wide: ObservableState<Boolean>) {
+    animatedLayout("summary", size = Size(width = if (wide.value) 260.0 else 156.0)) {
+        button("toggle", if (wide.value) "收窄" else "展开") { wide.value = !wide.value }
+    }
+}

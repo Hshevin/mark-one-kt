@@ -2,6 +2,8 @@
 
 希望数据变化自动触发更新时，参见[可观察状态](state.md)。普通变量与手动刷新继续可用。
 
+要为整组内容加进出场、手动控制进度或改变排版，参见[动效与减少动态效果](motion.md)。
+
 从[组件索引](components/README.md)选控件，用[界面配方](recipes.md)组合。需要自己绘制图形时仍可直接使用 [Scene](../../src/commonMain/kotlin/io/github/hshevin/marki/Scene.kt)。窗口、输入、滚动、键盘、系统读屏和取消由原有 MarkI 负责。设计包与旧 API 使用同一个框架依赖。
 
 需要固定侧栏或可停靠面板时，参见[工作区的可选主题适配](../workspace.md#可选主题适配)。布局默认固定，只有应用显式传入 `DockOptions()` 才允许用户调整面板结构。

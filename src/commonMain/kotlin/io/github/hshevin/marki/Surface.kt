@@ -59,6 +59,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val hint = Hint(this)
     private var drawing = false
     private val timers = mutableSetOf<ViewTimer>()
+    private var frameTimer: Cancellation? = null
+    private var frameWaiters: MutableSet<() -> Unit>? = null
     private var closeHandlers: MutableSet<() -> Unit>? = null
     private var observedRedraw = false
     private val fields = linkedMapOf<TextField, Placement>()
@@ -165,6 +167,26 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val handlers = closeHandlers ?: mutableSetOf<() -> Unit>().also { closeHandlers = it }
         handlers += release
         return Cancellation { handlers.remove(release) }
+    }
+
+    /** Share one native tick across regions. Removing the final requester stops it immediately. */
+    internal fun nextFrame(ready: () -> Unit): Cancellation {
+        if (closed) return Cancellation {}
+        val group = frameWaiters ?: mutableSetOf<() -> Unit>().also { frameWaiters = it }
+        group += ready
+        if (frameTimer == null) frameTimer = after(16) {
+            frameTimer = null
+            frameWaiters = null
+            for (callback in group) callback()
+            redraw()
+        }
+        return Cancellation {
+            if (group === frameWaiters && group.remove(ready) && group.isEmpty()) {
+                frameTimer?.cancel()
+                frameTimer = null
+                frameWaiters = null
+            }
+        }
     }
 
     fun copy(text: String) = open && peer.copy(text)
@@ -372,7 +394,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun move(at: Pt) {
         if (!open) return
         if (pressed && !controls.pressed) return content.drag(at)
-        if (!pressed) refresh()
+        if (!pressed || controls.capturedLayer) refresh()
         val next = controls.hover(at)
         if (!pressed) hint.hover(next)
     }
@@ -483,6 +505,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         closed = true
         try {
             timers.toList().forEach { it.cancel() }
+            frameTimer = null
+            frameWaiters = null
             cancelPointer()
             finishText()
         } finally {

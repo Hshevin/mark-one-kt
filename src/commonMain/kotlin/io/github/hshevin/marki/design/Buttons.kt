@@ -40,7 +40,11 @@ private fun Ui.actionButton(
     }, draw = { _, at, background ->
         val owner = state
         val open = menu != null && owner.popup?.id == id
-        if (open && enabled) owner.popup?.anchor = at
+        if (open && enabled) {
+            val projection = scene.layer
+            owner.popup?.anchor = if (projection == null) at
+                else projection.project(absolute(at))?.translate(-area.x, -area.y)
+        }
         val control = control(id, enabled, selected || open, Role.BUTTON, subject)
         val paint = animatedPaint(id, theme, style, control, background)
         val fill = paint.fill ?: background

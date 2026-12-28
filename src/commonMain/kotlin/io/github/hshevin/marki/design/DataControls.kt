@@ -26,6 +26,7 @@ private fun <T : Any> Ui.dataControl(
         Extent(theme.sizes.field, heading + height * 8, theme.sizes.minField)
     }, draw = { _, at, _ ->
         val binding = state.bindData(id, model, tree, scene.scoped(null))
+        binding.layer = scene.layer
         binding.layout(absolute(at), height, heading, onActivate)
         if (at.intersection(viewport) != null) scene.scope(model.subject) {
             paintData(theme, binding, name, emptyText, at)
