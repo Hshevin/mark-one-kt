@@ -7,7 +7,7 @@ import kotlin.math.ceil
 enum class Tone { NORMAL, MUTED, DANGER }
 
 internal fun Scene.measure(words: String, style: TextStyle): Double =
-    ceil(labelWidth(words, style.size, style.strong) ?: style.size * words.length)
+    textMeasurements?.lookup(this, words, style)?.advance ?: directMeasure(words, style)
 
 /** 标题保留完整的读屏名称。可收缩标题默认允许尾部省略。 */
 fun Ui.title(
@@ -25,17 +25,20 @@ private fun Ui.copyText(
     local: String, component: String, value: String, style: TextStyle, tone: Tone, overflow: Overflow, size: Size,
 ) {
     val id = ids[local]
-    val paragraphs = value.lines()
+    val paragraphs = if ('\n' in value || '\r' in value) value.lines() else listOf(value)
+    val cacheable = value.length <= TextMeasurements.MAX_LENGTH
     var lines = paragraphs
     add(Node(id, component, theme, size, measure = { scene ->
-        val advance = paragraphs.maxOf { scene.measure(it, style) }
+        val advance = paragraphs.maxOf {
+            if (cacheable) scene.measure(it, style) else scene.directMeasure(it, style)
+        }
         // Move a short unbreakable label (a version, file id or hex value) to the next row
         // instead of shrinking it as if it were wrappable prose.
         val flexible = overflow == Overflow.ELLIPSIS || overflow == Overflow.WRAP &&
             paragraphs.any { line -> (1 until line.length).any { line.breakBefore(it) } }
         Extent(advance, style.lineHeight, if (flexible) minOf(advance, style.size * 3) else advance)
     }, heightAt = { scene, width ->
-        lines = if (overflow == Overflow.WRAP) paragraphs.flatMap { scene.wrap(it, style, width) } else paragraphs
+        lines = if (overflow == Overflow.WRAP) paragraphs.flatMap { scene.wrap(it, style, width, cacheable) } else paragraphs
         lines.size * style.lineHeight
     }, draw = { _, box, background ->
         val ink = when (tone) {
@@ -59,29 +62,45 @@ private fun String.breakBefore(i: Int): Boolean {
         (c in '\u3400'..'\u9fff' || c in '\u3041'..'\u3096' || c in '\u30a1'..'\u30fa' || c in '\uac00'..'\ud7a3')
 }
 
-private fun Scene.wrap(line: String, style: TextStyle, width: Double): List<String> {
-    if (line.isEmpty() || measure(line, style) <= width) return listOf(line)
+private fun Scene.directMeasure(words: String, style: TextStyle): Double {
+    val measured = labelWidth(words, style.size, style.strong)
+    if (measured == null || !measured.isFinite() || measured < 0.0) textMeasurements?.clear()
+    return ceil(measured ?: style.size * words.length)
+}
+
+private fun Scene.wrap(line: String, style: TextStyle, width: Double, cacheable: Boolean): List<String> {
+    if (line.isEmpty()) return listOf(line)
+    val label = if (cacheable && width.isFinite()) textMeasurements?.lookup(this, line, style) else null
+    if ((label?.advance ?: directMeasure(line, style)) <= width) return listOf(line)
+    label?.breaks(width)?.let { ends ->
+        var start = 0
+        return ends.map { end -> line.substring(start, end).trimEnd().also { start = end } }
+    }
+    // Binary search probes are transient. A long document must never fill the cache with short fragments.
     val breaks = mutableListOf<Int>()
     for (i in 1 until line.length) if (line.breakBefore(i)) breaks += i
     breaks += line.length
     val result = mutableListOf<String>()
+    val ends = if (label == null) null else IntArray(breaks.size)
     var start = 0
     var index = 0
     while (index < breaks.size) {
         var lo = index
         // Bound the search by the next line, not half of an arbitrarily long document.
         var hi = minOf(index + 1, breaks.lastIndex)
-        while (hi < breaks.lastIndex && measure(line.substring(start, breaks[hi]).trimEnd(), style) <= width) {
+        while (hi < breaks.lastIndex && directMeasure(line.substring(start, breaks[hi]).trimEnd(), style) <= width) {
             lo = hi
             hi = minOf(hi + (hi - index), breaks.lastIndex)
         }
         while (lo < hi) {
             val mid = (lo + hi + 1) / 2
-            if (measure(line.substring(start, breaks[mid]).trimEnd(), style) <= width) lo = mid else hi = mid - 1
+            if (directMeasure(line.substring(start, breaks[mid]).trimEnd(), style) <= width) lo = mid else hi = mid - 1
         }
+        if (ends != null) ends[result.size] = breaks[lo]
         result += line.substring(start, breaks[lo]).trimEnd()
         start = breaks[lo]
         index = lo + 1
     }
+    if (ends != null) label?.remember(width, ends.copyOf(result.size))
     return result
 }
