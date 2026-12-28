@@ -8,17 +8,60 @@ import platform.CoreGraphics.*
 import platform.Foundation.*
 import platform.darwin.NSObject
 import kotlin.math.round
+import kotlin.native.concurrent.ThreadLocal
 
 internal fun Rect.native() = NSMakeRect(x, y, w, h)
 internal fun Rgba.native() = NSColor.colorWithSRGBRed(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
 
-private fun labelFont(size: Double, strong: Boolean) =
-    if (strong) NSFont.boldSystemFontOfSize(size) else NSFont.systemFontOfSize(size)
-private fun fixedFont(size: Double) = NSFont.monospacedSystemFontOfSize(size, NSFontWeightRegular)
+// Keep the exact system faces alive across offscreen autorelease pools. Repeatedly releasing
+// the last reference can give a subsequent lookup a default font at a different point size.
+@ThreadLocal
+private object MacFonts {
+    private class Entry(val size: Double, val font: NSFont)
+
+    private class Face(val create: (Double) -> NSFont) {
+        private val fonts = ArrayList<Entry>(8)
+        private var revision: Any? = null
+
+        fun get(size: Double): NSFont {
+            val current = MacTextMeasurement.currentRevision
+            if (revision !== current) {
+                fonts.clear()
+                revision = current
+            }
+            for (i in fonts.indices) {
+                val cached = fonts[i]
+                if (cached.size != size) continue
+                if (i > 0) {
+                    fonts[i] = fonts[0]
+                    fonts[0] = cached
+                }
+                return cached.font
+            }
+            val requested = create(size)
+            if (size <= 0.0 || !size.isFinite()) return requested
+            val font = if (requested.pointSize == size) requested else {
+                // Derive the requested size from this same system face. Never cache a failed lookup.
+                val base = fonts.firstOrNull()?.font ?: create(NSFont.systemFontSize)
+                NSFont.fontWithDescriptor(base.fontDescriptor, size) ?: return requested
+            }
+            if (font.pointSize != size) return font
+            if (fonts.size == 8) fonts.removeAt(7)
+            fonts.add(0, Entry(size, font))
+            return font
+        }
+    }
+
+    private val regular = Face { NSFont.systemFontOfSize(it) }
+    private val bold = Face { NSFont.boldSystemFontOfSize(it) }
+    private val mono = Face { NSFont.monospacedSystemFontOfSize(it, NSFontWeightRegular) }
+    fun label(size: Double, strong: Boolean) = (if (strong) bold else regular).get(size)
+    fun fixed(size: Double) = mono.get(size)
+}
 
 private object MacLayout : Canvas by LayoutCanvas, TextMeasurementCanvas by MacTextMeasurement {
-    override fun labelWidth(words: String, size: Double, strong: Boolean) = width(words, labelFont(size, strong))
-    override fun fixedWidth(words: String, size: Double) = width(words, fixedFont(size))
+    override fun labelWidth(words: String, size: Double, strong: Boolean) = width(words, MacFonts.label(size, strong))
+    override fun fixedWidth(words: String, size: Double) = width(words, MacFonts.fixed(size))
     private fun width(words: String, font: NSFont): Double =
         NSAttributedString.create(string = words, attributes = mapOf<Any?, Any?>(NSFontAttributeName to font))
             .size().useContents { width }
@@ -104,10 +147,10 @@ internal class MacCanvas(private val context: CGContextRef) :
         CGContextStrokePath(context)
     }
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
-        glyphs(words, box, color, center, labelFont(size, strong))
+        glyphs(words, box, color, center, MacFonts.label(size, strong))
 
     override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
-        glyphs(words, box, color, center, fixedFont(size))
+        glyphs(words, box, color, center, MacFonts.fixed(size))
 
     private fun glyphs(words: String, box: Rect, color: Rgba, center: Boolean, font: NSFont) {
         val style = NSMutableParagraphStyle().apply {

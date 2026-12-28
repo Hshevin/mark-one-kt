@@ -14,7 +14,7 @@
 
 | 平台 | 判断测量环境的依据 |
 | --- | --- |
-| [AppKit](../../src/macosArm64Main/kotlin/io/github/hshevin/marki/MacTextMeasurement.kt) | 系统字体集、Core Text 注册变化和地区通知更新版本。预布局和绘制使用同一系统字体测量。 |
+| [AppKit](../../src/macosArm64Main/kotlin/io/github/hshevin/marki/MacTextMeasurement.kt) | 系统字体集、Core Text 注册变化和地区通知更新版本。预布局和绘制复用相同系统字体。每个线程的常规、粗体和等宽字体各保留至多 8 个字号，版本改变后重新获取。 |
 | [GTK](../../src/nativeInterop/cinterop/gtkTextMeasurement.h) | 预布局检查控件 Pango 上下文和序列号。绘制检查默认字体映射、序列号、语言、分辨率、设备比例、Cairo 线性变换及合并的字体选项。两条路径分开失效。 |
 | [DirectWrite](../../src/nativeInterop/cinterop/win32.cpp) | 比较系统字体集合、实际排版使用的地区和字体设置变更版本。每线程只保留一份可比较的系统字体集合引用，不持有渲染目标、窗口或文本布局。 |
 
