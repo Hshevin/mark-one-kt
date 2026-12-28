@@ -1,5 +1,8 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package io.github.hshevin.marki
 
+import kotlinx.cinterop.COpaquePointer
 import kotlin.test.*
 
 class SurfaceDamageTest {
@@ -281,8 +284,11 @@ class SurfaceDamageTest {
         assertEquals(0, lost.skipped)
         window.invalidate(left)
         assertFalse(paint(assertNotNull(issued()), scale = 1.5).partial)
+        assertNull(issued(), "A previously queued native clip cannot cover a new pixel scale")
+        paint(scale = 1.5)
         window.invalidate(left)
         assertFalse(paint(assertNotNull(issued()), scale = 1.5, dark = true).partial)
+        assertNull(issued())
         body = { fill(left, red.withAlpha(100)); fill(left.translate(4.0, 0.0), blue) }
         paint()
         surface.invalidateObserved(left)
@@ -292,6 +298,100 @@ class SurfaceDamageTest {
         paint()
         window.invalidate(left)
         assertNull(issued())
+    }
+
+    @Test fun explicitFullInsideAnActionIsNotDowngradedOrDuplicated() {
+        body = {
+            fill(left, red)
+            item("toggle", left, "Toggle") {
+                surface.invalidateObserved(left)
+                window.invalidate()
+                surface.invalidateObserved(right)
+                surface.invalidateContent()
+            }
+        }
+        paint()
+        surface.press(left.center)
+        surface.release(left.center)
+        assertNull(issued())
+        assertFalse(paint().partial)
+        assertEquals(0, layouts)
+    }
+
+    @Test fun failedLayoutsRevokeIncompleteInputAndCannotNarrowTheRecoveryFrame() {
+        val field = TextField("temporary", "Temporary")
+        var broken = false
+        body = {
+            if (broken) {
+                window.field(this, field, left)
+                hit("incomplete", right) { fail("partial action escaped") }
+                error("interrupted")
+            }
+            hit("ready", right) {}
+        }
+        surface.enableSemantics()
+        paint()
+        requests.clear()
+        broken = true
+        surface.invalidateObserved(left)
+        assertFailsWith<IllegalStateException> { surface.flushRedraw() }
+        assertTrue(surface.targets.isEmpty())
+        assertFalse(surface.declares(field))
+        assertTrue(surface.needsFrame)
+        broken = false
+        surface.invalidateObserved(left)
+        assertNull(issued())
+        paint()
+        assertEquals("ready", surface.targets.single().id)
+        assertEquals("ready", surface.semantics.nodes.single().info.id)
+    }
+
+    @Test fun hidingAnObjectAndEnteringAndLeavingAModalLeaveNoOldPixels() {
+        val overlay = Rect(70.0, 12.0, 130.0, 104.0)
+        var show = true
+        var modal = false
+        body = {
+            if (show) {
+                fill(left, red)
+                hit("remove", left) {}
+            }
+            fill(right, blue)
+            hit("behind", right) {}
+            if (modal) {
+                modal()
+                fill(bounds, blue.withAlpha(96))
+                fill(overlay, white)
+                hit("close", overlay) {}
+            }
+        }
+        val width = bounds.w.toInt()
+        val height = bounds.h.toInt()
+        OffscreenBuffer(width, height).use { pixels ->
+            fun update(area: Rect?) {
+                pixels.paint(area ?: bounds) { paint(area, it) }
+                val reference = offscreen(width, height) {
+                    val scene = Scene(it, palette, 1.0, mutableListOf(), null, null)
+                    scene.fill(bounds, white)
+                    scene.body()
+                }.use { it.copyRgba() }
+                assertContentEquals(reference, pixels.snapshot().use { it.copyRgba() })
+            }
+            update(null)
+            show = false
+            surface.invalidateObserved(left)
+            update(assertNotNull(issued()))
+            assertNull(surface.targets.hitAt(left.center))
+            modal = true
+            surface.invalidateObserved(overlay)
+            assertNull(issued())
+            update(null)
+            assertEquals("close", surface.targets.single().id)
+            modal = false
+            surface.invalidateObserved(overlay)
+            assertNull(issued())
+            update(null)
+            assertEquals("behind", surface.targets.single().id)
+        }
     }
 
     @Test fun anEmbeddedHostNeverUsesAPartialUpdateUntilItSuppliesARetainedFrame() {
@@ -329,5 +429,139 @@ class SurfaceDamageTest {
             embedded.flushRedraw()
             assertNull(requests.single(), "Uncovered dirt must get a complete replacement")
         } finally { embedded.close() }
+    }
+
+    @Test fun movingOrRemovingAChildWithoutACanvasPlaceholderIncludesItsOldAndNewPlane() {
+        var box: Rect? = left
+        var shown = false
+        var moves = 0
+        var disposals = 0
+        surface.installNativeViews {
+            object : NativeContainer {
+                override val platform = NativeViewPlatform.APPKIT
+                override val handle: COpaquePointer get() = error("fake plane")
+                override val focused = false
+                override fun place(area: Rect, visible: Rect, density: Double) {
+                    assertEquals(box, visible)
+                    moves++
+                }
+                override fun show(visible: Boolean) { shown = visible }
+                override fun returnFocus() {}
+                override fun close() { assertFalse(shown) }
+            }
+        }
+        val child = NativeViewHost {
+            object : NativeView {
+                override fun layout(layout: NativeViewLayout) {}
+                override fun close() { disposals++ }
+            }
+        }
+        body = { box?.let { nativeView("child", "Child", child, it) } }
+        surface.enableSemantics()
+        paint()
+        paint()
+        requests.clear()
+        assertTrue(shown)
+        assertEquals(1, moves)
+        box = right
+        surface.invalidateObserved(left)
+        val area = assertNotNull(issued())
+        area.includes(left)
+        area.includes(right)
+        assertEquals(1, moves)
+        paint(area)
+        assertEquals(2, moves)
+        assertEquals(right, surface.semantics.nodes.single().info.at)
+        assertEquals("child", surface.targets.hitAt(right.center)?.id)
+        box = null
+        surface.invalidateObserved(left)
+        val removed = assertNotNull(issued())
+        removed.includes(right)
+        assertTrue(shown)
+        paint(removed)
+        assertFalse(shown)
+        assertTrue(surface.targets.isEmpty())
+        assertTrue(surface.semantics.nodes.isEmpty())
+        assertEquals(1, disposals)
+        child.close()
+    }
+
+    @Test fun anObserverCanBroadenBeforeSubmissionAndANewWriteDuringPaintIsNotLost() {
+        var broaden = false
+        var duringPaint = false
+        body = {
+            if (layoutOnly) {
+                if (broaden) surface.expandDamage() else surface.expandDamage(right)
+            } else if (duringPaint) {
+                duringPaint = false
+                surface.invalidateObserved(right)
+            }
+            fill(left, red)
+            fill(right, blue)
+        }
+        paint()
+        surface.invalidateObserved(left)
+        val update = assertNotNull(issued())
+        update.includes(left)
+        update.includes(right)
+        duringPaint = true
+        paint(update)
+        assertTrue(surface.needsFrame)
+        broaden = true
+        assertNull(issued())
+        paint()
+        assertFalse(surface.needsFrame)
+        surface.invalidateObserved(left)
+        window.closed()
+        surface.flushRedraw()
+        assertTrue(requests.isEmpty())
+        assertNull(surface.lastPaint)
+    }
+
+    @Test fun anEmbeddedClickCannotUseTheOldSubjectBetweenAnObservationAndItsPaint() {
+        val calls = mutableListOf<String>()
+        val embedded = Surface(peer, object : SurfaceContent {
+            override fun release(at: Pt) { fail("unpaired document release") }
+        })
+        fun draw(value: String) = embedded.frame(1.0, null) { hits, hover, down ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, down)
+            embedded.describe(scene, bounds) {
+                scene.fill(bounds, white)
+                scene.item("item", left, "Open", subject = value) { calls += value }
+            }
+        }
+        try {
+            draw("old")
+            embedded.press(left.center)
+            embedded.invalidateObserved(left)
+            embedded.release(left.center)
+            assertFalse(embedded.pressed)
+            embedded.press(left.center)
+            draw("new")
+            embedded.release(left.center)
+            assertTrue(calls.isEmpty())
+            embedded.press(left.center)
+            embedded.release(left.center)
+            assertEquals(listOf("new"), calls)
+        } finally { embedded.close() }
+    }
+
+    @Test fun readerFieldWritesCanRefreshAnotherObservedRegion() {
+        val field = TextField("editable", "Editable") { surface.invalidateObserved(right) }
+        body = {
+            window.field(this, field, left)
+            label(field.text, right)
+        }
+        surface.enableSemantics()
+        paint()
+        requests.clear()
+        val node = surface.semantics.nodes.single()
+        assertTrue(surface.perform(node.serial, Act.SET_TEXT, "new value"))
+        val local = assertNotNull(issued())
+        local.includes(left)
+        local.includes(right)
+        assertTrue(paint(local).partial)
+        assertEquals("new value", surface.semantics.nodes.single().info.value)
+        assertNull(surface.editing)
     }
 }
