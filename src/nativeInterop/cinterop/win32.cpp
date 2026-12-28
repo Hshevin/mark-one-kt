@@ -286,6 +286,9 @@ void marki_text(void *canvas, double x, double y, double w, double h, const char
 }
 
 static void failedDraw(Kit *k, HRESULT error) {
+    if (error == DXGI_ERROR_WAS_STILL_DRAWING &&
+        (k->target.timer || k->target.reset || k->target.repaint ||
+         !k->window || !IsWindowVisible(k->window) || IsIconic(k->window))) return;
     if (k->target.failed(k->drawing, error)) marki_invalidate(k);
 }
 
@@ -693,21 +696,31 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             if (auto result = marki_win_access_object(accessBinding(k), wp, lp)) return result;
             break;
         }
+        case WM_TIMER:
+            if (!k->target.timer || wp != k->target.timer || lp) break;
+            [[fallthrough]];
+        case WinTarget::resumeMessage:
+            if (msg == WinTarget::resumeMessage && !k->target.watch) return 0;
+            [[fallthrough]];
         case WM_PAINT: {
             PAINTSTRUCT ps;
-            BeginPaint(window, &ps);
+            if (msg == WM_PAINT) BeginPaint(window, &ps);
             // Native child placement and modal calls can dispatch another WM_PAINT.
             if (k->target.painting) k->target.repaint = true;
             else {
                 k->target.painting = true;
-                draw(k);
+                if (msg == WM_PAINT) draw(k);
+                else {
+                    const HRESULT hr = k->target.resume();
+                    if (FAILED(hr)) failedDraw(k, hr);
+                }
                 k->target.painting = false;
                 if (k->target.repaint) {
                     k->target.repaint = false;
                     marki_invalidate(k);
                 }
             }
-            EndPaint(window, &ps);
+            if (msg == WM_PAINT) EndPaint(window, &ps);
             return 0;
         }
         case WM_ERASEBKGND: return 1;
@@ -720,6 +733,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_SHOWWINDOW:
             k->target.invalidate();
+            if (wp) marki_invalidate(k);
             break;
         case WM_MOVE:
             if (!k->target.monitor ||
@@ -826,6 +840,8 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ENDSESSION: if (wp) DestroyWindow(window); return 0;
         case WM_DESTROY:
             k->ended = true;
+            k->target.cancelWait();
+            k->target.owner = nullptr;
             marki_access_bind(k, nullptr, nullptr);
             return 0;
         case WM_NCDESTROY:

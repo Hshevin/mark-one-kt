@@ -10,6 +10,27 @@ static void check(bool ok, const char *what) {
     passed = false;
 }
 
+// Only dispatch timers belonging to this non-activating test window.
+static bool dispatchTimer(HWND window, UINT_PTR id) {
+    ULONGLONG end = GetTickCount64() + 1000;
+    MSG msg;
+    while (GetTickCount64() < end) {
+        if (PeekMessageW(&msg, window, WM_TIMER, WM_TIMER, PM_REMOVE)) {
+            DispatchMessageW(&msg);
+            if (msg.wParam == id) return true;
+        } else MsgWaitForMultipleObjectsEx(0, nullptr, 20, QS_TIMER, MWMO_INPUTAVAILABLE);
+    }
+    check(false, "expected window timer");
+    return false;
+}
+
+static void drainBusy(Kit *k) {
+    const auto end = GetTickCount64() + 3000;
+    auto &t = k->target;
+    while (t.busyUntil && GetTickCount64() < end && dispatchTimer(k->window, t.timer)) {}
+    check(!t.busyUntil, "bounded deferred draw");
+}
+
 constexpr UINT width = 280, height = 96;
 constexpr unsigned paper = 0xff183048, mark = 0xffd8610e;
 static const unsigned stripe[] = {0xffd02010, 0xff10b830, 0xff2060e0, 0xffd0c020};
@@ -23,7 +44,7 @@ static bool nearRgb(unsigned a, unsigned b) {
 struct Probe {
     Kit *kit;
     KitImage *source;
-    unsigned paints, reads, accepted, occluded;
+    unsigned paints, reads, accepted, occluded, checking, busy;
     bool incremental, retained, nested, rejectImage;
     double scale;
 
@@ -170,6 +191,10 @@ struct Probe {
             fabs(h * density - size.height) < .01, "DPI and physical client size");
         p->scale = density;
         ++p->paints;
+        if (p->kit->target.maskCopy) {
+            ++p->checking;
+            check(!p->kit->target.valid, "unchecked surface must start with a full paint");
+        }
         p->retained = p->kit->target.valid;
         if (p->rejectImage) {
             // Negative source coordinates exercise the ordinary failed-command
@@ -191,6 +216,12 @@ struct Probe {
         auto &t = kit->target;
         InvalidateRect(kit->window, nullptr, FALSE);
         SendMessageW(kit->window, WM_PAINT, 0, 0);
+        check(paints > before, "WM_PAINT runs the callback synchronously");
+        if (t.busyUntil) ++busy;
+        drainBusy(kit);
+        // A deferred mask mismatch must also trigger the same full software retry.
+        if (!kit->drawing.target && t.fallback && GetUpdateRect(kit->window, nullptr, FALSE))
+            SendMessageW(kit->window, WM_PAINT, 0, 0);
         const bool gpu = kit->drawing.hardware;
         const bool drawn = paints > before && kit->drawing.target && SUCCEEDED(t.lastResult);
         check(drawn, "window frame completed");
@@ -204,14 +235,16 @@ struct Probe {
             readResult = readHardware();
         }
         printf("phase=%s mode=%s backend=%s generation=%u dpi=%.0f retained=%d nextRetained=%d "
-            "result=0x%08lx gpuError=0x%08lx maskHR=0x%08lx present=%s readback=%s readHR=0x%08lx\n",
+            "result=0x%08lx gpuError=0x%08lx maskHR=0x%08lx present=%s readback=%s readHR=0x%08lx "
+            "submit=%s recovery=%s\n",
             phase, t.forced ? "software" : "auto", !drawn ? "none" : gpu ? "d2d-d3d11" : "d2d-hwnd-software",
             t.generation, 96 * scale, retained, t.valid, (unsigned long)t.lastResult,
             (unsigned long)t.hardwareError, (unsigned long)t.maskResult,
             !drawn ? "failed" : !gpu ? "hwnd-EndDraw" : t.lastResult == S_OK ? "dxgi-accepted" :
                 t.lastResult == DXGI_STATUS_OCCLUDED ? "occluded" : "status",
             !drawn || FAILED(readResult) ? "unavailable" : gpu ? "dxgi-staging" : "d2d-cpu",
-            (unsigned long)readResult);
+            (unsigned long)readResult, !gpu ? "hwnd" : t.legacyPresent ? "legacy" : "do-not-wait",
+            t.watch ? "notification" : t.occluded ? "test-timer" : "none");
         check(!drawn || SUCCEEDED(readResult), "window readback");
         if (drawn && gpu && !retained) {
             DXGI_ADAPTER_DESC1 adapter = {};
@@ -229,6 +262,8 @@ struct Probe {
         return drawn;
     }
 };
+
+#include "recovery.h"
 
 static void monitorMove(Probe &p) {
     auto &t = p.kit->target;
@@ -273,6 +308,10 @@ static void exercise(Probe &p, bool requireHardware) {
     if (!p.frame("initial")) return;
     const bool gpu = k->drawing.hardware;
     check(!requireHardware || gpu, "hardware required");
+    if (gpu) {
+        checkRecovery(k);
+        if (!p.frame("after-recovery-checks")) return;
+    }
     const bool saved = t.valid;
     p.incremental = true;
     if (gpu && t.lastResult == DXGI_STATUS_OCCLUDED) p.occludedPatch();
@@ -362,9 +401,10 @@ static void exercise(Probe &p, bool requireHardware) {
     p.frame("synthetic-display-change");
     check(!p.retained && t.generation > generation, "display rebuild");
     check(!requireHardware || k->drawing.hardware, "final hardware required");
-    printf("final=%s mode=%s paints=%u pixelReads=%u initialGPU=%d dxgiAccepted=%u dxgiOccluded=%u\n",
+    printf("final=%s mode=%s paints=%u pixelReads=%u initialGPU=%d dxgiAccepted=%u dxgiOccluded=%u "
+        "duringMaskCheck=%u deferred=%u\n",
         !k->drawing.target ? "none" : k->drawing.hardware ? "d2d-d3d11" : "d2d-hwnd-software",
-        t.forced ? "software" : "auto", p.paints, p.reads, gpu, p.accepted, p.occluded);
+        t.forced ? "software" : "auto", p.paints, p.reads, gpu, p.accepted, p.occluded, p.checking, p.busy);
 }
 
 static void run(bool software, bool requireHardware) {
@@ -390,6 +430,9 @@ static void run(bool software, bool requireHardware) {
     if (p.kit) {
         check(p.kit->target.forced == software, "renderer selection");
         exercise(p, requireHardware);
+        DestroyWindow(p.kit->window);
+        auto &t = p.kit->target;
+        check(!t.timer && !t.watch && !t.owner && !t.busyUntil && !t.occluded, "cleanup on WM_DESTROY");
         marki_destroy(p.kit);
     }
     marki_image_release(p.source);
