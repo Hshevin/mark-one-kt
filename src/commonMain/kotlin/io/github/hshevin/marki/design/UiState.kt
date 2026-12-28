@@ -120,6 +120,8 @@ class UiState(
         val effects = timeline
         effects?.begin(transitions?.now ?: 0L)
         val registry = IdRegistry(regionId, effects, reduced, pass)
+        val registration = scene.Registration()
+        var published = false
         collecting = true
         try {
             contents(scene, bounds, theme, observer, body, registry)
@@ -136,6 +138,7 @@ class UiState(
                 dialogs.present || popup != null) {
                 if (lifetime == null && host != null) lifetime = host.whenClosed(::clear)
             } else endLifetime()
+            published = true
         } catch (failure: Throwable) {
             pass.abort()
             if (!pass.cancelled) {
@@ -149,6 +152,7 @@ class UiState(
             transitions?.clear()
             throw failure
         } finally {
+            registration.finish(published)
             collecting = false
             pending.clear()
             rollback.clear()

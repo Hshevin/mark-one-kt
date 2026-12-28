@@ -42,6 +42,7 @@ open class Scene(
     private var descriptions: MutableList<ControlInfo>? = null
 
     private var bindings: MutableList<Binding>? = null
+    private var checkpoint: Registration? = null
     private var scope: String? = null
     internal var onModal: (() -> Unit)? = null
     internal var onField: ((TextField) -> Unit)? = null
@@ -83,9 +84,59 @@ open class Scene(
     /** A modal layer replaces both the underlying hit targets and their descriptions. */
     fun clearControls() {
         if (!acceptsInput) return
+        checkpoint?.beforeClear()
         targets.clear()
         descriptions?.clear()
         bindings?.clear()
+    }
+
+    // Appending is the common case. Save sibling entries only if a modal actually clears them.
+    // A checkpoint lives on the stack of a single UiState.paint, never in a retained declaration.
+    internal inner class Registration {
+        private val parent = checkpoint
+        private val hits = targets.size
+        private val info = descriptions
+        private val names = info?.size ?: 0
+        private val actions = bindings
+        private val entries = actions?.size ?: 0
+        private val allowed = acceptsInput
+        private val depth = modalDepth
+        private val key = modalKey
+        private val undo = nativeSurface?.inputCheckpoint()
+        private var savedHits: List<Hit>? = null
+        private var savedInfo: List<ControlInfo>? = null
+        private var savedActions: List<Binding>? = null
+
+        init { checkpoint = this }
+
+        fun beforeClear() {
+            if (savedHits != null) return
+            parent?.beforeClear()
+            savedHits = targets.take(hits)
+            savedInfo = info?.take(names)
+            savedActions = actions?.take(entries)
+        }
+
+        private fun <T> restore(list: MutableList<T>?, count: Int, saved: List<T>?) {
+            if (list == null) return
+            if (saved != null) {
+                list.clear()
+                list.addAll(saved)
+            } else while (list.size > count) list.removeAt(list.lastIndex)
+        }
+
+        fun finish(committed: Boolean) {
+            checkpoint = parent
+            if (committed) return
+            restore(targets, hits, savedHits)
+            restore(info, names, savedInfo)
+            restore(actions, entries, savedActions)
+            acceptsInput = allowed
+            modalDepth = depth
+            modalKey = key
+            undo?.invoke()
+            paintTrace?.complex()
+        }
     }
 
     /** Discard the previous layer, including its Tab order and native fields. */

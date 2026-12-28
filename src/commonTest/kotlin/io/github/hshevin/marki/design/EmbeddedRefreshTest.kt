@@ -107,4 +107,55 @@ class EmbeddedRefreshTest {
         view.release(point)
         assertEquals(300.0, ui.scroll.offset)
     }
+
+    @Test fun clearingDuringPaintWithdrawsOnlyThisPagesHitsFieldsAndSemantics() = both {
+        val prior = TextField("editor", "Earlier")
+        val withdrawn = TextField("editor2", "Withdrawn")
+        val enabled = stateOf(true)
+        var clear = false
+        var modal = false
+        var before = 0
+        var after = 0
+        val owner = ui
+        view.enableSemantics()
+        fun render() = scene {
+            item("first", Rect(0.0, 0.0, 52.0, 20.0), "First", role = Role.BUTTON) { before++ }
+            view.field(this, prior, Rect(0.0, 24.0, 160.0, 32.0), FieldStyle(false, palette.paper, palette.text))
+            owner.paint(this, Rect(0.0, 60.0, 420.0, 200.0), theme) {
+                region("box", Unit) {
+                    button("gone", "Gone", enabled = enabled.value) { fail("revoked action") }
+                    textField(withdrawn)
+                    custom("end", Size(height = 24.0)) { box ->
+                        if (modal) {
+                            modal()
+                            button("overlay", "Overlay", box) { fail("revoked modal") }
+                        }
+                        if (clear) owner.clear()
+                    }
+                }
+            }
+            item("last", Rect(0.0, 260.0, 52.0, 20.0), "Last", role = Role.BUTTON) { after++ }
+        }
+        for (withModal in listOf(false, true)) {
+            clear = false
+            modal = false
+            render()
+            val serial = view.semantics.nodes.single { it.info.id == "box/gone" }.serial
+            assertEquals(1, enabled.observerCount)
+            clear = true
+            modal = withModal
+            render()
+            assertTrue(view.declares(prior))
+            assertFalse(view.declares(withdrawn))
+            assertFalse(view.contextBlocked)
+            assertFalse(view.perform(serial, Act.PRESS))
+            assertEquals(0, enabled.observerCount)
+            assertEquals(listOf("first", "editor", "last"), view.semantics.nodes.map { it.info.id })
+            assertTrue(view.targets.none { it.id == "overlay" || it.id.startsWith("box/") })
+            view.targets.single { it.id == "first" }.run()
+            view.targets.single { it.id == "last" }.run()
+        }
+        assertEquals(2, before)
+        assertEquals(2, after)
+    }
 }

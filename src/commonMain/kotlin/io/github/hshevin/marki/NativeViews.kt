@@ -28,6 +28,18 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
     fun begin() = requests.clear()
     fun modal() { for (request in requests.values) request.blocked = NativeViewState.COVERED }
 
+    fun checkpoint(): () -> Unit {
+        if (requests.isEmpty()) return ::begin
+        val old = requests.values.map { it to it.blocked }
+        return {
+            requests.clear()
+            for ((request, reason) in old) {
+                request.blocked = reason
+                requests[request.id] = request
+            }
+        }
+    }
+
     fun cover(area: Rect?) {
         cover = area
         updateCover()

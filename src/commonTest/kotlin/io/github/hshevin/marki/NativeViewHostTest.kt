@@ -83,6 +83,27 @@ class NativeViewHostTest {
         if (prelayout) layout(paint) else frame(scale, paint)
     }
 
+    @Test fun aCancelledDeclarationNeverMountsAChildOrHidesAnEarlierSibling() {
+        val surface = surface()
+        val owner = UiState(surface, animate = false)
+        val cancelled = NativeViewHost { fail("a cancelled request reached the native factory") }
+        try {
+            surface.draw {
+                nativeView("earlier", "Earlier", host, area)
+                owner.paint(this, bounds, Theme(false)) {
+                    nativeView("withdrawn", "Withdrawn", cancelled, Size(height = 50.0))
+                    custom("cancel", Size(height = 12.0)) {
+                        modal()
+                        owner.clear()
+                    }
+                }
+            }
+            assertEquals(1, creations)
+            assertTrue(visible)
+            assertEquals(1, planes.size)
+        } finally { owner.clear(); surface.close() }
+    }
+
     @Test fun clippingPreservesFullCoordinatesAndOnlyRealFramesCanCreateOrDispose() {
         val view = surface()
         fun draw(scale: Double, left: Double = -16.0, prelayout: Boolean = false) = view.draw(scale, prelayout) {

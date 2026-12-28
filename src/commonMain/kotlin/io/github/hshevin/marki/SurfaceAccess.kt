@@ -47,6 +47,17 @@ internal class SurfaceAccess(
         modal = false
     }
 
+    fun modalCheckpoint(): () -> Unit {
+        val wasModal = modal
+        val oldDialog = dialog
+        val wasNavigating = navigating
+        return {
+            modal = wasModal
+            dialog = oldDialog
+            navigating = wasNavigating
+        }
+    }
+
     fun endFrame() {
         if (!modal && dialog != null) {
             navigating = false

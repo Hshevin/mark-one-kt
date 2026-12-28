@@ -213,6 +213,22 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         fields.clear()
         coveredField = null
     }
+
+    internal fun inputCheckpoint(): () -> Unit {
+        val previous = if (fields.isEmpty()) null else fields.toMap()
+        val covered = coveredField
+        val restoreModal = access.modalCheckpoint()
+        val restoreChildren = nativeViews?.checkpoint()
+        return {
+            if (!closed) {
+                fields.clear()
+                if (previous != null) fields.putAll(previous)
+                coveredField = covered
+                restoreChildren?.invoke()
+                restoreModal()
+            }
+        }
+    }
     internal fun activate(hit: Hit) {
         if (open) changing(hit.at) {
             content.activate(hit)
