@@ -27,13 +27,14 @@ internal class Frame(
     }
 
     private fun visit(node: Node, parent: String?, background: Rgba) {
+        val limit = clip
+        if (limit != null && node.paintBounds?.overlaps(limit) == false) return
         val layout = node.layoutMotion
         layout?.place(node, scene, state.scroll.offset)
         val layer = node.layer
         if (layer != null) composite(node, layer) {
             clipped(node.bounds) { paintContent(node, parent, background) }
-        }
-        else if (layout != null) {
+        } else if (layout != null) {
             val box = node.bounds
             if (box.w <= 0 || box.h <= 0) return
             scene.canvas.save()
@@ -64,12 +65,14 @@ internal class Frame(
         val panel = node.group?.panel == true
         val fill = if (panel) theme.palette.surface else background
         val limit = clip
-        if (limit == null || node.drawsIn(limit)) {
+        if (limit == null || node.group == null || box.overlaps(limit)) {
             if (panel) scene.outlined(box, fill, theme.palette.divider, theme.shape.panel, theme.shape.border)
             node.draw(this, node, box, fill)
         }
-        // An ordinary group does not clip its children. A descendant may draw outside the group.
-        for (child in node.children) visit(child, node.id, fill)
+        val index = node.paintIndex
+        if (limit != null && index != null) {
+            index.visit(node.children, limit) { visit(it, node.id, fill) }
+        } else for (child in node.children) visit(child, node.id, fill)
     }
 
     fun label(
