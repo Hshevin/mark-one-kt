@@ -20,8 +20,14 @@ class TextMeasurementsTest {
     }
 
     private val theme = Theme(false)
-    private val meter = Meter()
-    private val ui = UiState()
+    private lateinit var meter: Meter
+    private lateinit var ui: UiState
+
+    @BeforeTest fun freshRegion() {
+        meter = Meter()
+        ui = UiState()
+    }
+
     private val bounds = Rect(0.0, 0.0, 200.0, 500.0)
     private fun scene(canvas: Canvas = meter, scale: Double = 1.0) =
         Scene(canvas, theme.palette.colors(), scale, mutableListOf(), null, null)
