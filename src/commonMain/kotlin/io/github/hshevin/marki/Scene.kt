@@ -24,6 +24,7 @@ open class Scene(
         private set
     internal var layoutOnly = false
     internal var nativeSurface: Surface? = null
+    internal var paintTrace: PaintTrace? = null
     internal var suspendNative = false
     internal var capturesLayer = false
     private var layerDepth = 0
@@ -91,6 +92,7 @@ open class Scene(
 
     /** A named dialog opts in to normal F6 navigation. Menus keep their own keyboard model. */
     internal fun beginModal(key: String?) {
+        paintTrace?.complex()
         modalDepth++
         modalKey = key
         acceptsInput = true
@@ -207,6 +209,8 @@ open class Scene(
 
     /** Keep the logical origin and collection hooks while replacing just this group's drawing sink. */
     internal fun groupLayer(at: Rect, transform: Affine?, sink: Canvas?, draw: () -> Unit) {
+        // A plain rectangular group is also the clipping boundary of a retained UI region.
+        if (transform != null || sink != null) paintTrace?.complex()
         val outer = limit
         val parent = layer
         val original = canvas
@@ -283,10 +287,14 @@ open class Scene(
     }
 
     fun fill(box: Rect, color: Rgba) {
-        if (box.w > 0 && box.h > 0) canvas.fill(box, color)
+        if (box.w > 0 && box.h > 0 && paintTrace?.paint(absolute(box), limit, color) != false)
+            canvas.fill(box, color)
     }
 
-    internal fun circle(center: Pt, radius: Double, color: Rgba) = canvas.circle(center, radius, color)
+    internal fun circle(center: Pt, radius: Double, color: Rgba) {
+        if (paintTrace?.paint(absolute(Rect(center.x - radius, center.y - radius, 2 * radius, 2 * radius)),
+                limit, color, PaintTrace.CIRCLE) != false) canvas.circle(center, radius, color)
+    }
 
     fun rounded(box: Rect, color: Rgba, corner: Double = 6.0) {
         val n = minOf(corner, box.w / 2, box.h / 2)
@@ -294,33 +302,56 @@ open class Scene(
         fill(Rect(box.left + n, box.y, box.w - 2 * n, box.h), color)
         fill(Rect(box.x, box.top + n, box.w, box.h - 2 * n), color)
         for (x in listOf(box.left + n, box.right - n)) for (y in listOf(box.top + n, box.bottom - n))
-            canvas.circle(Pt(x, y), n, color)
+            circle(Pt(x, y), n, color)
     }
 
     fun label(words: String, box: Rect, size: Double = 13.0, color: Rgba = colors.text,
               strong: Boolean = false, center: Boolean = false) {
         if (words.isEmpty() || box.w < 4 || box.h < 1) return
         val line = words.substringBefore('\n')
-        if (line.isNotEmpty()) canvas.text(line, box, size, color, strong, center)
+        if (line.isNotEmpty() && textVisible(line, box, size, color, PaintTrace.TEXT, strong, center))
+            canvas.text(line, box, size, color, strong, center)
+    }
+
+    private fun textVisible(line: String, box: Rect, size: Double, color: Rgba, kind: Int,
+                            strong: Boolean, center: Boolean): Boolean {
+        val trace = paintTrace ?: return true
+        // AppKit centres a full font line even in a short box. Include possible glyph overhang.
+        return trace.paint(absolute(box).outset(size), limit, color,
+            kind + (if (strong) 2 else 0) + (if (center) 1 else 0), size, line)
     }
 
     fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, color: Rgba, width: Double = 1.5) {
-        if (width > 0.0) canvas.curve(from, c1, c2, to, width, color)
+        if (!(width > 0.0)) return
+        val trace = paintTrace
+        if (trace != null) {
+            val points = listOf(from, c1, c2, to)
+            if (!trace.paint(absolute(Rect.bounding(points).outset(width / 2)), limit, color,
+                    PaintTrace.CURVE, width, curve = points)) return
+        }
+        canvas.curve(from, c1, c2, to, width, color)
     }
 
     fun segment(from: Pt, to: Pt, color: Rgba, width: Double = 1.5) =
         curve(from, from, to, to, color, width)
 
     /** Native text advances in logical units. Custom hosts may omit measurement. */
-    fun labelWidth(words: String, size: Double = 13.0, strong: Boolean = false): Double? =
-        canvas.labelWidth(words.substringBefore('\n'), size, strong)
+    fun labelWidth(words: String, size: Double = 13.0, strong: Boolean = false): Double? {
+        paintTrace?.let { it.measurements++ }
+        return canvas.labelWidth(words.substringBefore('\n'), size, strong)
+    }
 
-    fun fixedWidth(words: String, size: Double = 12.0): Double? =
-        canvas.fixedWidth(words.substringBefore('\n'), size)
+    fun fixedWidth(words: String, size: Double = 12.0): Double? {
+        paintTrace?.let { it.measurements++ }
+        return canvas.fixedWidth(words.substringBefore('\n'), size)
+    }
 
     fun fixed(words: String, box: Rect, size: Double = 12.0, color: Rgba = colors.text, center: Boolean = false) {
-        if (words.isNotEmpty() && box.w > 3 && box.h >= 1)
-            canvas.fixed(words.substringBefore('\n'), box, size, color, center)
+        if (words.isNotEmpty() && box.w > 3 && box.h >= 1) {
+            val line = words.substringBefore('\n')
+            if (textVisible(line, box, size, color, PaintTrace.FIXED, false, center))
+                canvas.fixed(line, box, size, color, center)
+        }
     }
 
     fun button(id: String, title: String, at: Rect, on: Boolean = false, enabled: Boolean = true,

@@ -50,7 +50,7 @@ kotlin {
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkDesktop.h" else "winDesktop.h"))
             if (source == "gtk.c") inputs.file(bindings.resolve("gtkTextMeasurement.h"))
             if (source == "gtk.c") inputs.file(publicHeaders.resolve("marki/gtk-host.h"))
-            else inputs.files(bindings.resolve("winCanvas.h"), bindings.resolve("winTarget.h"))
+            else inputs.files(bindings.resolve("winCanvas.h"), bindings.resolve("winTarget.h"), bindings.resolve("winDamage.h"))
         }
     }
     sourceSets {

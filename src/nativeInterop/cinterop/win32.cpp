@@ -74,6 +74,7 @@ struct Kit {
 
 #include "winDesktop.h"
 #include "winChild.h"
+#include "winDamage.h"
 
 static bool systemDark() {
     DWORD light = 1, size = sizeof(light);
@@ -330,7 +331,7 @@ static void failedDraw(Kit *k, HRESULT error) {
     k->retry = true;
 }
 
-static void draw(Kit *k) {
+static void draw(Kit *k, const RECT &update) {
     RECT box;
     if (!GetClientRect(k->window, &box) || box.right <= 0 || box.bottom <= 0 || IsIconic(k->window)) return;
     D2D1_SIZE_U pixels = D2D1::SizeU(box.right, box.bottom);
@@ -345,6 +346,7 @@ static void draw(Kit *k) {
     canvas.target->BeginDraw();
     canvas.target->SetTransform(D2D1::Matrix3x2F::Identity());
     if (!retained) canvas.target->Clear(D2D1::ColorF(0u));
+    WinDamageScope damage(&canvas, update, k->scale, retained);
     k->events.paint(k->events.owner, &canvas, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
     finishClips(&canvas);
     target.lastResult = target.finish(canvas);
@@ -742,7 +744,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             if (k->target.painting) k->target.repaint = true;
             else {
                 k->target.painting = true;
-                draw(k);
+                draw(k, ps.rcPaint);
                 k->target.painting = false;
                 if (k->target.repaint) {
                     k->target.repaint = false;

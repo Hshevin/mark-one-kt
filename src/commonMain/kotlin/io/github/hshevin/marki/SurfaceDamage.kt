@@ -1,0 +1,268 @@
+@file:OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+
+package io.github.hshevin.marki
+
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.native.ref.WeakReference
+
+/** Per-surface diagnostics. Commands count Scene primitives that actually reached the canvas. */
+internal data class SurfacePaint(
+    val bounds: Rect, val area: Rect, val pixels: Long,
+    val submitted: Int, val skipped: Int, val layoutPasses: Int, val layoutMeasurements: Int,
+) {
+    val partial get() = area != bounds
+}
+
+private fun Rect.valid() = w > 0 && h > 0 && x.isFinite() && y.isFinite() && right.isFinite() && bottom.isFinite()
+private fun Rect.covers(other: Rect) =
+    left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
+
+private fun Rect.align(density: Double): Rect {
+    val l = floor(left * density) / density
+    val t = floor(top * density) / density
+    return Rect(l, t, ceil(right * density) / density - l, ceil(bottom * density) / density - t)
+}
+
+private fun Colors.matches(other: Colors) = this === other ||
+    paper == other.paper && text == other.text && secondary == other.secondary && disabled == other.disabled &&
+    hairline == other.hairline && outline == other.outline && hover == other.hover && pressed == other.pressed &&
+    strong == other.strong && onStrong == other.onStrong && danger == other.danger
+
+/** Null is a full repaint. A pre-paint input layout can grow this request, never consume it. */
+internal class SurfaceDamage(area: Rect?, var checkLayout: Boolean) {
+    var area = area?.takeIf { it.valid() }
+        private set
+    var layouts = 0
+    var measurements = 0
+
+    fun include(more: Rect?) {
+        val current = area ?: return
+        area = more?.takeIf { it.valid() }?.let { current.union(it).takeIf { union -> union.valid() } }
+    }
+
+    fun request(previous: PaintTrace?): Rect? {
+        if (previous == null || !previous.safe) return null
+        val box = area?.intersection(previous.bounds) ?: return null
+        // Antialiasing can cover the neighbouring pixel. Round the outside edges independently.
+        val aligned = box.outset(1.0 / previous.density).align(previous.density)
+        return previous.bounds.intersection(aligned)?.takeUnless { it == previous.bounds }
+    }
+}
+
+// A bounded comparison of geometry and ink, never a replay list. In particular we cannot keep a
+// Scene, an action, a native context, images or a field's text alive for the following frame.
+private class Ink(
+    val area: Rect, val clip: Rect?, val color: Rgba, val kind: Int, val size: Double,
+    words: String?, val curve: List<Pt>?,
+) {
+    private val text = words?.let { WeakReference(it) }
+
+    fun same(other: Ink): Boolean {
+        if (area != other.area || clip != other.clip || kind != other.kind || size != other.size ||
+            color != other.color || curve != other.curve) return false
+        if (text == null) return other.text == null
+        // A collected string is unknown. Equality of hashes is not evidence of equality of ink.
+        val line = text.get() ?: return false
+        return line == other.text?.get()
+    }
+}
+
+/**
+ * A full logical scene is always visited. The device clip below is deliberately independent of
+ * Scene.visible, which is also used for hit testing, accessibility and native child placement.
+ */
+internal class PaintTrace(
+    val bounds: Rect, val density: Double, private val colors: Colors, val clip: Rect?,
+) {
+    private val ink = ArrayList<Ink>()
+    private var comparable = bounds.valid() && density > 0 && density.isFinite()
+    val safe get() = comparable && ink.isNotEmpty()
+    private var submitted = 0
+    private var skipped = 0
+    var measurements = 0
+
+    fun matches(box: Rect, scale: Double, palette: Colors) =
+        safe && bounds == box && density == scale && colors.matches(palette)
+
+    fun complex() {
+        comparable = false
+        ink.clear()
+    }
+
+    fun paint(
+        box: Rect, limit: Rect?, color: Rgba, kind: Int = FILL, size: Double = 0.0,
+        words: String? = null, curve: List<Pt>? = null,
+    ): Boolean {
+        if (comparable) {
+            // Replaying translucent content over the previous frame accumulates alpha. Insist on an
+            // opaque base and conservatively redraw layered/transparent scenes in their entirety.
+            if (color.a != 255 || !box.valid() || ink.size >= MAX_INK ||
+                ink.isEmpty() && (kind != FILL || !box.covers(bounds) || limit?.covers(bounds) == false)) {
+                complex()
+            } else ink.add(Ink(box, limit, color, kind, size, words, curve))
+        }
+        if (comparable && clip != null && (!clip.intersects(box) || limit?.intersects(clip) == false)) {
+            skipped++
+            return false
+        }
+        submitted++
+        return true
+    }
+
+    /** Account for moved, added, removed and restyled siblings, including otherwise identical geometry. */
+    fun extend(previous: PaintTrace?, change: SurfaceDamage) {
+        if (!safe || previous == null || !previous.matches(bounds, density, colors)) {
+            change.include(null)
+            return
+        }
+        val before = previous.ink
+        fun include(command: Ink) {
+            val visible = command.clip?.let { it.intersection(command.area) ?: return } ?: command.area
+            change.include(visible)
+        }
+        if (before.size == ink.size) {
+            for (i in ink.indices) {
+                if (ink[i].same(before[i])) continue
+                include(before[i])
+                include(ink[i])
+            }
+        } else {
+            // An inserted focus ring or a removed row must not displace every later command.
+            val common = minOf(before.size, ink.size)
+            var first = 0
+            while (first < common && ink[first].same(before[first])) first++
+            var tail = 0
+            while (tail < common - first && ink[ink.lastIndex - tail].same(before[before.lastIndex - tail])) tail++
+            for (i in first until before.size - tail) include(before[i])
+            for (i in first until ink.size - tail) include(ink[i])
+        }
+    }
+
+    fun stats(change: SurfaceDamage): SurfacePaint {
+        val area = clip ?: bounds
+        val width = ceil(area.right * density).toLong() - floor(area.left * density).toLong()
+        val height = ceil(area.bottom * density).toLong() - floor(area.top * density).toLong()
+        return SurfacePaint(bounds, area, width * height, submitted, skipped, change.layouts, change.measurements)
+    }
+
+    companion object {
+        const val FILL = 0
+        const val CIRCLE = 1
+        const val CURVE = 2
+        const val TEXT = 4
+        const val FIXED = 8
+        private const val MAX_INK = 4096
+    }
+}
+
+/** Owns only value snapshots and the current host clip. Neither borrowed drawing context escapes. */
+internal class SurfacePaintState {
+    private class Exposure(val area: Rect?)
+    private var exposure: Exposure? = null
+    private var pending: SurfaceDamage? = null
+    private var painting: SurfaceDamage? = null
+    private var displayed: PaintTrace? = null
+    private var candidate: PaintTrace? = null
+    private var retry = false
+    var last: SurfacePaint? = null
+        private set
+
+    val canRetain get() = displayed?.safe == true
+
+    fun request(area: Rect?, checkLayout: Boolean = false) {
+        val next = pending
+        if (next == null) pending = SurfaceDamage(area, checkLayout)
+        else {
+            next.include(area)
+            if (checkLayout) next.checkLayout = true
+        }
+    }
+
+    /** A layout hint belongs to this pass, even if a callback already invalidated the next one. */
+    fun expand(area: Rect?) {
+        (painting ?: pending)?.include(area)
+    }
+
+    fun requested(refresh: () -> Unit): Rect? {
+        val change = pending ?: return null
+        if (canRetain && change.area != null && change.checkLayout) refresh()
+        return pending?.request(displayed)
+    }
+
+    fun exposing(area: Rect?, draw: () -> Unit) {
+        val previous = exposure
+        exposure = Exposure(area?.takeIf { it.valid() })
+        try { draw() } finally { exposure = previous }
+    }
+
+    fun begin() {
+        painting = pending ?: SurfaceDamage(null, false)
+        pending = null
+        candidate = null
+        retry = false
+    }
+
+    fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
+        val frame = painting
+        if (frame == null) {
+            val change = pending ?: return draw()
+            if (!canRetain || change.area == null) return draw()
+            val trace = PaintTrace(bounds, scene.density, scene.colors, null)
+            trace.draw(scene, draw)
+            trace.extend(displayed, change)
+            change.layouts++
+            change.measurements += trace.measurements
+            change.checkLayout = false
+            return
+        }
+        val host = exposure ?: return draw() // A legacy host has not promised to keep any pixels.
+        val requested = frame.request(displayed)
+        val exposed = host.area?.intersection(bounds)?.takeUnless { it == bounds }
+        val clip = exposed?.takeIf {
+            requested != null && displayed?.matches(bounds, scene.density, scene.colors) == true
+        }
+        val trace = PaintTrace(bounds, scene.density, scene.colors, clip)
+        trace.draw(scene, draw)
+        if (clip != null) {
+            // A second edit, embedder-only layout or environment change can arrive between the
+            // request and an already clipped native callback. Never publish a partial baseline
+            // for a scene whose old and new ink was not covered. Repair it on the next turn.
+            trace.extend(displayed, frame)
+            val required = frame.request(displayed)
+            retry = required == null || !clip.outset(1e-7).covers(required)
+        } else if (exposed != null && requested != null) retry = true
+        candidate = trace
+    }
+
+    private fun PaintTrace.draw(scene: Scene, draw: () -> Unit) {
+        val old = scene.paintTrace
+        val canvas = scene.canvas
+        if (clip != null) canvas.save()
+        try {
+            if (clip != null) canvas.clip(clip)
+            scene.paintTrace = this
+            draw()
+        } finally {
+            scene.paintTrace = old
+            if (clip != null) canvas.restore()
+        }
+    }
+
+    fun end(success: Boolean): Boolean {
+        val frame = painting
+        last = if (success && frame != null) candidate?.stats(frame) else null
+        displayed = candidate?.takeIf { success && !retry && it.safe }
+        painting = null
+        candidate = null
+        return success && retry
+    }
+
+    fun clear() {
+        pending = null
+        painting = null
+        candidate = null
+        displayed = null
+        last = null
+    }
+}

@@ -67,6 +67,10 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
             access = null
         }
         override fun redraw() { needsDisplay = true }
+        override fun redraw(area: Rect) {
+            // An application-provided IOSurface can be a different allocation on every update.
+            if (direct) redraw() else setNeedsDisplayInRect(area.native())
+        }
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
             val target = host ?: return false
             if (active != null || window == null) return false
@@ -176,9 +180,12 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
 
     override fun drawRect(dirtyRect: CValue<NSRect>) {
         val draw = paint ?: return
+        val surface = host ?: return
         val context = NSGraphicsContext.currentContext?.CGContext ?: return
+        val area = dirtyRect.useContents { Rect(origin.x, origin.y, size.width, size.height) }
         CGContextSaveGState(context)
-        try { draw(context, box, density) } finally { CGContextRestoreGState(context) }
+        try { surface.exposing(area) { draw(context, box, density) } }
+        finally { CGContextRestoreGState(context) }
     }
 
     private fun point(event: NSEvent) = convertPoint(event.locationInWindow, fromView = null).useContents { Pt(x, y) }

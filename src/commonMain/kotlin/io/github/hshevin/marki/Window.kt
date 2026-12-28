@@ -147,6 +147,8 @@ class Window internal constructor(
 
     /** Request a frame and stop using the previous content's controls for new input. */
     fun invalidate() { if (open) surface.invalidate() }
+    /** Include the old and new logical bounds of changed content. The host may enlarge this area. */
+    fun invalidate(area: Rect) { if (open) surface.invalidate(area) }
     fun copy(text: String) = open && surface.copy(text)
     fun paste(): String? = if (open) peer.paste() else null
     private var picking = false
@@ -188,11 +190,13 @@ class Window internal constructor(
         // Native modal loops can expose the parent while close approval is still pending.
         if (!open && state != State.ASKING) return
         if (bounds.w <= 0 || bounds.h <= 0) return
-        dark = when (appearance) {
+        val nextDark = when (appearance) {
             Appearance.SYSTEM -> systemDark
             Appearance.LIGHT -> false
             Appearance.DARK -> true
         }
+        if (nextDark != dark || lastBounds != bounds || scale != density) surface.expandDamage()
+        dark = nextDark
         scale = density
         lastBounds = bounds
         render(canvas, bounds, layoutOnly = false)

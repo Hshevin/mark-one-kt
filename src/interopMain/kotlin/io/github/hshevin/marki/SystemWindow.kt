@@ -51,6 +51,11 @@ private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing =
 
 private fun COpaquePointer?.window() = this!!.asStableRef<Window>().get()
 
+internal fun COpaquePointer.paintArea(): Rect? = memScoped {
+    val box = allocArray<DoubleVar>(4)
+    if (marki_paint_area(this@paintArea, box) == 0) null else Rect(box[0], box[1], box[2], box[3])
+}
+
 /** Both standalone hosts and a hosted GTK view use the same C event format. */
 internal fun Surface.nativePointer(kind: Int, at: Pt, dx: Double, dy: Double, flags: Int) {
     val middle = flags and MARKI_MIDDLE != 0
@@ -125,6 +130,7 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
 
     override fun showEditor(visible: Boolean) = marki_show_editor(handle, visible.flag())
     override fun redraw() = marki_invalidate(handle)
+    override fun redraw(area: Rect) = marki_invalidate_area(handle, area.x, area.y, area.w, area.h)
     override fun paste() = marki_paste(handle).takeString()
     override fun chooseFile(title: String) = marki_choose(handle, title, 0).takeString()
     override fun chooseDirectory(title: String) = marki_choose(handle, title, 1).takeString()
@@ -151,7 +157,11 @@ internal fun createSystemWindow(options: WindowOptions, create: (Window) -> Wind
             val events = alloc<KitEvents>()
             events.owner = peer.ref.asCPointer()
             events.paint = staticCFunction { target, ctx, width, height, density, dark ->
-                target.window().paint(SystemCanvas(ctx!!), Rect(0.0, 0.0, width, height), density, dark != 0)
+                val window = target.window()
+                val drawing = checkNotNull(ctx)
+                window.surface.exposing(drawing.paintArea()) {
+                    window.paint(SystemCanvas(drawing), Rect(0.0, 0.0, width, height), density, dark != 0)
+                }
             }
             events.pointer = staticCFunction { target, kind, x, y, dx, dy, flags ->
                 target.window().surface.nativePointer(kind, Pt(x, y), dx, dy, flags)
