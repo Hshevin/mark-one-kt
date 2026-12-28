@@ -10,6 +10,17 @@ class ListRow(
 class ListView(val scroll: ScrollState = ScrollState()) {
     private var pendingReveal = -1
 
+    /** A paint can consume a reveal requested before the list had a viewport. Roll back both
+     * the viewport and that one-shot request if a later sibling aborts the frame. */
+    internal fun checkpoint(): () -> Unit {
+        val reveal = pendingReveal
+        val restore = scroll.checkpoint()
+        return {
+            restore()
+            pendingReveal = reveal
+        }
+    }
+
     fun key(event: Key, count: Int, rowHeight: Double, selected: Int, row: (Int) -> ListRow): Boolean {
         if (event.command || event.control || event.alt || event.shift || count <= 0) return false
         require(rowHeight > 0 && rowHeight.isFinite())
@@ -85,6 +96,17 @@ class ListView(val scroll: ScrollState = ScrollState()) {
             }
             if (bar > 0) scroll.bar(scene, "$id-scroll", "${name}滚动条", Rect(width, 0.0, bar, area.h), id, invalidate)
         }
+    }
+}
+
+/** Reuse the live scroll object for pointer capture, including a drag spanning multiple frames. */
+internal fun ScrollState.checkpoint(): () -> Unit {
+    val position = offset
+    val height = viewport
+    val content = maximum + height
+    return {
+        layout(content, height)
+        scrollTo(position)
     }
 }
 
