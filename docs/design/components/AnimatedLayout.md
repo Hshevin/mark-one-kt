@@ -36,4 +36,4 @@ fun Ui.exampleAnimatedLayout(wide: ObservableState<Boolean>) {
 ./marki inspect AnimatedLayout --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Animated.kt#L40) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L188) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Animated.kt#L40) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L199) · [组件索引](README.md) · [接入指南](../README.md)

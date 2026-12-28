@@ -42,4 +42,4 @@ gap 管相邻间距，align 管交叉轴。非必要不要关闭窄窗换行。
 ./marki inspect Row --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Ui.kt#L43) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L74) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Ui.kt#L46) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L74) · [组件索引](README.md) · [接入指南](../README.md)

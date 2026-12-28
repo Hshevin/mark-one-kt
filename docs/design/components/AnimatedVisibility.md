@@ -43,4 +43,4 @@ fun Ui.exampleAnimatedVisibility(open: ObservableState<Boolean>, name: TextField
 ./marki inspect AnimatedVisibility --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Animated.kt#L6) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L171) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Animated.kt#L6) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L182) · [组件索引](README.md) · [接入指南](../README.md)

@@ -26,6 +26,7 @@ internal val examples = listOf(
     Example("Table", "数据表格", "十万条文档记录。点列标题排序，选中名称后按 F2 编辑，左右键换列。", Ui::exampleTable),
     Example("Tree", "树形控件", "按名称查找并保留上级目录。左右键展开或收起，Shift 加左右键换列。", Ui::exampleTree),
     Example("Observe", "可观察状态", "切换两组计数，试用同一事件中的多次更新。", Ui::exampleObserve),
+    Example("Region", "局部更新", "分别增加两份文件的打印份数。每组直接读取自己的状态，另一组可复用之前的布局。", Ui::exampleRegion),
     Example("AnimatedVisibility", "面板进出场", "快速切换两次，观察整组控件如何从当前进度返回。", Ui::exampleAnimatedVisibility),
     Example("MotionLayer", "组合动效", "播放、暂停、继续或反向运行。旋转后的按钮仍可点击。", Ui::exampleMotionLayer),
     Example("AnimatedLayout", "布局过渡", "切换宽度和强调色，观察内容与命中区域的位置。", Ui::exampleAnimatedLayout),

@@ -159,6 +159,17 @@ fun Ui.exampleTree(folders: DataModel<Triple<String, String?, String>>) {
     tree("archive", "项目档案", folders, showHeader = true)
 }
 
+// 在声明块外分别创建两个 stateOf(1)。inputs 用来识别状态对象是否被替换。
+fun Ui.exampleRegion(reports: ObservableState<Int>, invoices: ObservableState<Int>) {
+    val height = Size(height = theme.sizes.row)
+    region("report", inputs = reports, size = height) {
+        button("add", "报告 · ${reports.value} 份 · 增加一份") { reports.value++ }
+    }
+    region("invoice", inputs = invoices, size = height) {
+        button("add", "发票 · ${invoices.value} 份 · 增加一份") { invoices.value++ }
+    }
+}
+
 // 在声明块外用 stateOf(0) 创建状态。只在事件中赋值。读取 value 或 by 委托也会建立订阅。
 fun Ui.exampleObserve(count: ObservableState<Int>) {
     observe(count) { current ->
