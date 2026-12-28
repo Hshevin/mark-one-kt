@@ -286,8 +286,21 @@ void marki_concat(void *canvas, double a, double b, double c, double d, double t
     k->target->SetTransform(D2D1::Matrix3x2F((float)a, (float)b, (float)c, (float)d, (float)tx, (float)ty) * parent);
 }
 
-// Some software drawing providers accept PushLayer and then ignore its mask. Check the
-// pixels once. All window and bitmap targets here use the same software Direct2D provider.
+// Some providers accept PushLayer and then ignore its mask. Only the first
+// of the two pixels should receive the fill. Test each rendering domain separately.
+static void drawLayerProbe(WinCanvas *canvas) {
+    ID2D1RectangleGeometry *left = nullptr;
+    ID2D1Layer *layer = nullptr;
+    if (SUCCEEDED(canvas->d2d->CreateRectangleGeometry(rect(0, 0, 1, 1), &left)) &&
+        SUCCEEDED(canvas->target->CreateLayer(&layer))) {
+        canvas->target->PushLayer(D2D1::LayerParameters(rect(0, 0, 2, 1), left), layer);
+        canvas->target->FillRectangle(rect(0, 0, 2, 1), ink(canvas, 0xffff0000));
+        canvas->target->PopLayer();
+    }
+    release(layer);
+    release(left);
+}
+
 static bool layersClip() {
     static volatile LONG supported;
     const LONG known = InterlockedCompareExchange(&supported, 0, 0);
@@ -296,16 +309,7 @@ static bool layersClip() {
     KitImage probe = {2, 1, 2, 0, pixels, nullptr};
     WinCanvas *canvas = (WinCanvas *)marki_bitmap_begin(&probe, 1, 0, 0, 2, 1, 0);
     if (!canvas) return false;
-    ID2D1RectangleGeometry *left = nullptr;
-    ID2D1Layer *layer = nullptr;
-    if (SUCCEEDED(canvas->d2d->CreateRectangleGeometry(rect(0, 0, 1, 1), &left)) &&
-        SUCCEEDED(canvas->target->CreateLayer(&layer))) {
-        canvas->target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), left), layer);
-        canvas->target->FillRectangle(rect(0, 0, 2, 1), ink(canvas, 0xffff0000));
-        canvas->target->PopLayer();
-    }
-    release(layer);
-    release(left);
+    drawLayerProbe(canvas);
     const bool ok = marki_bitmap_end(canvas, &probe, 1) && (unsigned)pixels[0] == 0xffff0000 && pixels[1] == 0;
     InterlockedCompareExchange(&supported, ok ? 1 : -1, 0);
     return ok;
@@ -379,7 +383,7 @@ static void popMask(WinCanvas *k, Mask *entry) {
 static bool pushMask(WinCanvas *k, ID2D1Geometry *mask) {
     auto *entry = (Mask *)calloc(1, sizeof(Mask));
     if (!entry) return false;
-    if (layersClip() && SUCCEEDED(k->target->CreateLayer(&entry->layer))) {
+    if ((k->hardware || layersClip()) && SUCCEEDED(k->target->CreateLayer(&entry->layer))) {
         k->target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), mask), entry->layer);
     } else if (!beginMaskBitmap(k, entry, mask)) {
         free(entry);
@@ -511,7 +515,7 @@ int marki_path(void *canvas, const double *commands, int count, int even_odd, in
         const auto round = D2D1_CAP_STYLE_ROUND;
         ok = SUCCEEDED(k->d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(round, round, round,
             D2D1_LINE_JOIN_ROUND), nullptr, 0, &style));
-        ID2D1PathGeometry *line = ok && joined && brokenCurveJoins() ? linearStroke(k, path) : nullptr;
+        ID2D1PathGeometry *line = ok && joined && !k->hardware && brokenCurveJoins() ? linearStroke(k, path) : nullptr;
         if (ok) k->target->DrawGeometry(line ? line : path, ink(k, argb), (float)width, style);
         release(line);
         release(style);

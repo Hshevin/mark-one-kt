@@ -52,6 +52,8 @@ static char *utf8(const wchar_t *text) {
 }
 void marki_dispose(char *value) { free(value); }
 
+#include "winTarget.h"
+
 struct Kit {
     KitEvents events;
     KitContext context;
@@ -67,6 +69,7 @@ struct Kit {
     bool ended, retry;
     UINT releaseMessage;
     WinCanvas drawing;
+    WinTarget target;
 };
 
 #include "winDesktop.h"
@@ -309,44 +312,43 @@ void marki_text(void *canvas, double x, double y, double w, double h, const char
     format->Release();
 }
 
-static void discardTarget(Kit *k) {
-    release(k->drawing.brush);
-    release(k->drawing.target);
-}
-
-static void failedDraw(Kit *k) {
-    discardTarget(k);
-    // Recreate a lost surface on the next paint without spinning on a persistent failure.
-    if (!k->retry) marki_invalidate(k);
+static void failedDraw(Kit *k, HRESULT error) {
+    auto &target = k->target;
+    target.lastResult = error;
+    bool retry = !k->retry;
+    if (k->drawing.hardware) {
+        // Retry one device loss on a new GPU device. A second loss or a failing
+        // drawing command gets a full software paint without re-entering Kotlin.
+        const bool lost = error == (HRESULT)D2DERR_RECREATE_TARGET ||
+            error == DXGI_ERROR_DEVICE_REMOVED || error == DXGI_ERROR_DEVICE_RESET;
+        target.hardwareError = error;
+        target.fallback = k->retry || !lost;
+        retry = true;
+    }
+    target.discard(k->drawing);
+    if (retry) marki_invalidate(k);
     k->retry = true;
 }
 
 static void draw(Kit *k) {
     RECT box;
-    GetClientRect(k->window, &box);
-    if (box.right <= 0 || box.bottom <= 0 || IsIconic(k->window)) return;
+    if (!GetClientRect(k->window, &box) || box.right <= 0 || box.bottom <= 0 || IsIconic(k->window)) return;
     D2D1_SIZE_U pixels = D2D1::SizeU(box.right, box.bottom);
     WinCanvas &canvas = k->drawing;
-    if (canvas.target) {
-        D2D1_SIZE_U old = canvas.target->GetPixelSize();
-        auto target = static_cast<ID2D1HwndRenderTarget *>(canvas.target);
-        if ((old.width != pixels.width || old.height != pixels.height) && FAILED(target->Resize(pixels))) discardTarget(k);
-    }
-    if (!canvas.target) {
-        ID2D1HwndRenderTarget *target = nullptr;
-        if (FAILED(canvas.d2d->CreateHwndRenderTarget(D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE),
-            D2D1::HwndRenderTargetProperties(k->window, pixels), &target))) return failedDraw(k);
-        canvas.target = target;
-        if (FAILED(canvas.target->CreateSolidColorBrush(D2D1::ColorF(0u), &canvas.brush))) return failedDraw(k);
-    }
+    WinTarget &target = k->target;
+    HRESULT hr = target.prepare(canvas, k->window, pixels);
+    if (FAILED(hr)) return failedDraw(k, hr);
+    const bool retained = target.valid;
     canvas.target->SetDpi((float)(96 * k->scale), (float)(96 * k->scale));
     canvas.inWindow = true;
     canvas.failed = false;
     canvas.target->BeginDraw();
     canvas.target->SetTransform(D2D1::Matrix3x2F::Identity());
+    if (!retained) canvas.target->Clear(D2D1::ColorF(0u));
     k->events.paint(k->events.owner, &canvas, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
     finishClips(&canvas);
-    if (FAILED(canvas.target->EndDraw()) || canvas.failed) return failedDraw(k);
+    target.lastResult = target.finish(canvas);
+    if (FAILED(target.lastResult)) return failedDraw(k, target.lastResult);
     k->retry = false;
 }
 
@@ -736,7 +738,17 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             BeginPaint(window, &ps);
-            draw(k);
+            // Native child placement and modal calls can dispatch another WM_PAINT.
+            if (k->target.painting) k->target.repaint = true;
+            else {
+                k->target.painting = true;
+                draw(k);
+                k->target.painting = false;
+                if (k->target.repaint) {
+                    k->target.repaint = false;
+                    marki_invalidate(k);
+                }
+            }
             EndPaint(window, &ps);
             return 0;
         }
@@ -748,15 +760,28 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             area->ptMinTrackSize = {box.right - box.left, box.bottom - box.top};
             return 0;
         }
+        case WM_SHOWWINDOW:
+            k->target.invalidate();
+            break;
+        case WM_MOVE:
+            if (!k->target.monitor ||
+                MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == k->target.monitor) break;
+            // Moving between outputs need not cause a DPI or client size change.
+            [[fallthrough]];
+        case WM_DISPLAYCHANGE:
+            k->target.displayChanged();
+            marki_invalidate(k);
+            break;
         case WM_FONTCHANGE: case WM_SETTINGCHANGE:
             InterlockedIncrement64(&fontChanges);
-            marki_invalidate(k);
-            return 0;
+            [[fallthrough]];
         case WM_SIZE: case WM_THEMECHANGED:
+            k->target.invalidate();
             if (msg == WM_SIZE && wp == SIZE_MINIMIZED) cancelPointer(k);
             marki_invalidate(k);
             return 0;
         case WM_DPICHANGED: {
+            k->target.displayChanged();
             k->scale = LOWORD(wp) / 96.;
             marki_win_access_place(k->access, 0, 0, 0, 0, k->scale);
             auto next = (RECT *)lp;
@@ -871,6 +896,7 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     Kit *k = (Kit *)calloc(1, sizeof(Kit));
     if (!k) return nullptr;
     k->events = *events;
+    k->target.forced = forceSoftwareRendering();
     if (!GetUserDefaultLocaleName(k->drawing.locale, LOCALE_NAME_MAX_LENGTH)) wcscpy(k->drawing.locale, L"en-US");
     k->scale = systemDpi ? systemDpi() / 96. : 1.;
     k->minWidth = min_w;
@@ -888,7 +914,7 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     bool shared = !k->kind && GetLastError() == ERROR_CLASS_ALREADY_EXISTS &&
         GetClassInfoW(cls.hInstance, name.text, &existing) && existing.lpfnWndProc == message;
     RECT frame = {0, 0, (LONG)round(width * k->scale), (LONG)round(height * k->scale)};
-    AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+    desktopDecorations(&frame, (UINT)round(k->scale * 96.));
     if ((!k->kind && !shared) || FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &k->drawing.d2d)) ||
         FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)&k->drawing.write)) ||
         !CreateWindowExW(0, name.text, caption.text, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
@@ -896,6 +922,8 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
         marki_destroy(k);
         return nullptr;
     }
+    auto windowDpi = (UINT (WINAPI *)(HWND))(void *)GetProcAddress(user, "GetDpiForWindow");
+    if (UINT dpi = windowDpi ? windowDpi(k->window) : 0) k->scale = dpi / 96.;
     return k;
 }
 
@@ -923,7 +951,7 @@ void marki_destroy(void *window) {
     marki_access_bind(k, nullptr, nullptr);
     if (k->window) DestroyWindow(k->window);
     if (k->kind) UnregisterClassW(MAKEINTATOM(k->kind), GetModuleHandleW(nullptr));
-    discardTarget(k);
+    k->target.discard(k->drawing);
     release(k->drawing.d2d);
     release(k->drawing.write);
     free(k);
