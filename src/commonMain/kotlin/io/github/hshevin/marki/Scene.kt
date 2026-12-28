@@ -1,5 +1,23 @@
 package io.github.hshevin.marki
 
+import kotlin.native.ref.WeakReference
+
+/** Shared by inputs of a mounted declaration. Never retain the declaration or its drawing scene. */
+@OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+internal class InputOwner(private val parent: InputOwner?, surface: Surface?) {
+    private val host = surface?.let { WeakReference(it) }
+    private var retired = false
+    val live: Boolean get() = !retired && parent?.live != false
+
+    fun matches(outer: InputOwner?, surface: Surface?) = live && parent === outer && host?.get() === surface
+
+    fun retire() {
+        if (retired) return
+        retired = true
+        host?.get()?.retireInputs()
+    }
+}
+
 open class Hit(
     val id: String, val at: Rect, val name: String, val role: Role, val run: () -> Unit = {},
     val track: ((Pt) -> Unit)? = null, val cancel: () -> Unit = {},
@@ -9,6 +27,7 @@ open class Hit(
     // A layout handle can move a live native field without ending its editing session.
     internal var keepsEditor = false
     internal var previewTrack = false
+    internal var owner: InputOwner? = null
     internal var precise: ((Pt) -> Boolean)? = null
     internal var inLayer = false
 }
@@ -45,6 +64,7 @@ open class Scene(
 
     private var bindings: MutableList<Binding>? = null
     private var checkpoint: Registration? = null
+    internal val inputOwner get() = checkpoint?.owner
     private var scope: String? = null
     internal var onModal: (() -> Unit)? = null
     internal var onField: ((TextField) -> Unit)? = null
@@ -94,7 +114,7 @@ open class Scene(
 
     // Appending is the common case. Save sibling entries only if a modal actually clears them.
     // A checkpoint lives on the stack of a single UiState.paint, never in a retained declaration.
-    internal inner class Registration {
+    internal inner class Registration(val owner: InputOwner) {
         private val parent = checkpoint
         private val hits = targets.size
         private val info = descriptions
@@ -176,6 +196,7 @@ open class Scene(
         val mapping = layer
         val placed = if (mapping == null) hit else mapping.hit(hit) ?: return null
         if (layerDepth > 0) placed.inLayer = true
+        placed.owner = inputOwner
         targets.add(placed)
         return placed
     }
@@ -214,7 +235,7 @@ open class Scene(
         val placed = if (mapping == null) safe else
             safe.copy(at = hit?.at ?: mapping.project(safe.at, !safe.offscreen) ?: return)
         descriptions?.add(placed)
-        bindings?.add(Binding(placed, hit, field, onFocus, action))
+        bindings?.add(Binding(placed, hit, field, onFocus, action, owner = inputOwner))
     }
 
     protected fun absolute(area: Rect) =

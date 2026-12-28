@@ -93,7 +93,8 @@ fun Scene.nativeView(
                 layer != null || suspendNative -> NativeViewState.TRANSFORMED
                 else -> null
             }
-            checkNotNull(surface.nativeViews).offer(NativeRequest(id, scoped(subject), name, host, full, clip, density, reason))
+            checkNotNull(surface.nativeViews).offer(
+                NativeRequest(id, scoped(subject), name, host, full, clip, density, reason, inputOwner))
         }
     }
     if (status == NativeViewState.VISIBLE) {

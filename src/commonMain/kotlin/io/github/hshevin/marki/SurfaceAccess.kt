@@ -15,6 +15,7 @@ internal class SurfaceAccess(
     private var posted = false
     var modal = false
         private set
+    private var modalOwner: InputOwner? = null
     private var dialog: String? = null
     val navigable get() = !modal || dialog != null
     val coveredByHost get() = covered || panel != null
@@ -32,6 +33,7 @@ internal class SurfaceAccess(
         described = true
         scene.onModal = {
             modal = true
+            modalOwner = scene.inputOwner
             if (scene.modalKey == null || dialog != scene.modalKey) navigating = false
             dialog = scene.modalKey
             surface.clearFields()
@@ -45,14 +47,17 @@ internal class SurfaceAccess(
     fun beginFrame() {
         described = false
         modal = false
+        modalOwner = null
     }
 
     fun modalCheckpoint(): () -> Unit {
         val wasModal = modal
+        val owner = modalOwner
         val oldDialog = dialog
         val wasNavigating = navigating
         return {
             modal = wasModal
+            modalOwner = owner
             dialog = oldDialog
             navigating = wasNavigating
         }
@@ -67,6 +72,17 @@ internal class SurfaceAccess(
         // A second invalidation may postpone dispatch for another frame. Retire a missing target
         // immediately so a stale request cannot block the replacement's first action.
         pending?.let { if (it.active?.invoke() == false || controls.target(it.serial, it.act) == null) cancelPending() }
+        send()
+    }
+
+    fun retireInputs() {
+        if (modalOwner?.live == false) {
+            modalOwner = null
+            modal = false
+            dialog = null
+            navigating = false
+        }
+        pending?.let { if (controls.target(it.serial, it.act) == null) cancelPending() }
         send()
     }
 

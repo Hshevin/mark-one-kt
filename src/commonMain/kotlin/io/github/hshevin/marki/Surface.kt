@@ -52,7 +52,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         this.content = content
     }
 
-    private data class Placement(val box: Rect, val style: FieldStyle, val density: Double, val id: String)
+    private data class Placement(
+        val box: Rect, val style: FieldStyle, val density: Double, val id: String, val owner: InputOwner? = null,
+    )
 
     init { MainLoop.start() }
 
@@ -61,6 +63,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val access = SurfaceAccess(this, controls, peer)
     private val hint = Hint(this)
     private var drawing = false
+    private var retireAfterDraw = false
     private val timers = mutableSetOf<ViewTimer>()
     internal val frames = FrameQueue(::redraw)
     private var closeHandlers: MutableSet<() -> Unit>? = null
@@ -72,6 +75,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private var cover: Rect? = null
     // Declared but temporarily under a higher layer. Keep its editor, not its hit, Tab stop or actions.
     private var coveredField: TextField? = null
+    private var coveredOwner: InputOwner? = null
     private var obscured = false
     private var serial = 0
     private enum class Button { PRIMARY, MIDDLE }
@@ -214,11 +218,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal fun clearFields() {
         fields.clear()
         coveredField = null
+        coveredOwner = null
     }
 
     internal fun inputCheckpoint(): () -> Unit {
         val previous = if (fields.isEmpty()) null else fields.toMap()
         val covered = coveredField
+        val owner = coveredOwner
         val restoreModal = access.modalCheckpoint()
         val restoreChildren = nativeViews?.checkpoint()
         return {
@@ -226,13 +232,14 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
                 fields.clear()
                 if (previous != null) fields.putAll(previous)
                 coveredField = covered
+                coveredOwner = owner
                 restoreChildren?.invoke()
                 restoreModal()
             }
         }
     }
     internal fun activate(hit: Hit) {
-        if (open) changing(hit.at) {
+        if (open && hit.owner?.live != false) changing(hit.at) {
             content.activate(hit)
             invalidateContent()
         }
@@ -240,6 +247,28 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal fun refreshActions(): Boolean {
         refresh()
         return canAct && !dirty
+    }
+
+    internal fun retireInputs() {
+        if (closed) return
+        if (drawing) {
+            retireAfterDraw = true
+            return
+        }
+        retireAfterDraw = false
+        val cancel = controls.retiredPress
+        controls.retireInputs()
+        fields.entries.removeAll { it.value.owner?.live == false }
+        if (coveredOwner?.live == false) {
+            coveredField = null
+            coveredOwner = null
+        }
+        val editor = focused
+        val obsolete = placed?.owner?.live == false && editor !in fields && editor !== coveredField
+        access.retireInputs()
+        if (cancel) cancelPointer()
+        if (obsolete && editor === focused) finishText()
+        nativeViews?.retireInputs()
     }
 
     private fun invalidateBindings() {
@@ -389,6 +418,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             nativeViews?.begin()
             throw failure
         } finally { drawing = false }
+        if (retireAfterDraw) retireInputs()
         access.endFrame()
     }
 
@@ -400,12 +430,15 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     internal fun namedField(scene: Scene, field: TextField, box: Rect, style: FieldStyle, id: String): Rect? {
         if (scene.fieldCovered(box)) {
-            if (scene.acceptsInput && focused === field) coveredField = field
+            if (scene.acceptsInput && focused === field) {
+                coveredField = field
+                coveredOwner = scene.inputOwner
+            }
             return null
         }
         val visible = scene.fieldBounds(field, box, focused === field, focused === field && cover == null, id) ?: return null
         if (scene.acceptsInput) {
-            fields[field] = Placement(visible, style, density, id)
+            fields[field] = Placement(visible, style, density, id, scene.inputOwner)
             if (field === focused) scene.paintTrace?.placement(visible)
         }
         return visible
@@ -530,6 +563,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         focused = null
         selectOnAttach = false
         coveredField = null
+        coveredOwner = null
         placed = null
         obscured = false
         changing(attached?.box) {

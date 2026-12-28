@@ -17,6 +17,7 @@ internal interface NativeContainer : AutoCloseable {
 internal class NativeRequest(
     val id: String, val subject: String?, val name: String, val host: NativeViewHost,
     val area: Rect, val clip: Rect?, val density: Double, var blocked: NativeViewState?,
+    val owner: InputOwner? = null,
 )
 
 internal class NativeViews(val surface: Surface, val create: () -> NativeContainer?) {
@@ -26,6 +27,12 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
     private var external = false
 
     fun begin() = requests.clear()
+    fun retireInputs() {
+        requests.entries.removeAll { it.value.owner?.live == false }
+        for (attachment in active.values.toList()) {
+            if (attachment.owner?.live == false) attachment.detach()
+        }
+    }
     fun modal() { for (request in requests.values) request.blocked = NativeViewState.COVERED }
 
     fun checkpoint(): () -> Unit {
@@ -90,6 +97,7 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
             if (surface.closed) return
             if (request.host.state == NativeViewState.CLOSED || requests[request.id] !== request) continue
             val existing = active[request.id]
+            if (existing != null) existing.owner = request.owner
             val blocked = block(request)
             if (blocked != null) {
                 existing?.visibility(blocked)
@@ -100,6 +108,7 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
                 request.host.attachment?.detach(refresh = true)
                 if (surface.closed || request.host.state == NativeViewState.CLOSED) continue
                 NativeAttachment(this, request.id, request.subject, request.host).also {
+                    it.owner = request.owner
                     request.host.attachment = it
                     active[request.id] = it
                 }
@@ -141,6 +150,7 @@ internal class NativeAttachment(
     private val registry: NativeViews, val id: String, private val subject: String?, private val host: NativeViewHost,
 ) {
     private val surface get() = registry.surface
+    var owner: InputOwner? = null
     var state = NativeViewState.ATTACHING
         private set
     var view: NativeView? = null

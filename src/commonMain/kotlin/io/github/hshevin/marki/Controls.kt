@@ -14,6 +14,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     private var updatingPreview: Hit? = null
     internal val previewTrack get() = held?.previewTrack == true && !interrupted
     internal val previewChange get() = updatingPreview != null && held === updatingPreview
+    internal val retiredPress get() = held?.owner?.live == false
     val hovering get() = over != null
     val hits: List<Hit> get() = targets
 
@@ -118,6 +119,12 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         requestFrame = null
         tree = null
         clear()
+    }
+
+    internal fun retireInputs() {
+        targets.removeAll { it.owner?.live == false }
+        if (over != null && targets.none { it.id == over }) over = null
+        tree?.retireInputs()
     }
 
     /** Discard a removed panel and cancel any gesture that belonged to it. */

@@ -70,6 +70,7 @@ class UiState(
         private set
     private var timeline = host?.let { Timeline(it::invalidateObserved) }
     private var lifetime: Cancellation? = null
+    private var inputOwner: InputOwner? = null
     private val lists get() = bindings.lists
     internal val data get() = bindings.data
     private var activeCollection: String? = null
@@ -109,7 +110,10 @@ class UiState(
         val effects = timeline
         effects?.begin(transitions?.now ?: 0L)
         val registry = IdRegistry(regionId, effects, reduced, pass)
-        val registration = scene.Registration()
+        val surface = scene.nativeSurface ?: host
+        val current = inputOwner?.takeIf { it.matches(scene.inputOwner, surface) }
+            ?: InputOwner(scene.inputOwner, surface)
+        val registration = scene.Registration(current)
         var published = false
         collecting = true
         try {
@@ -128,6 +132,9 @@ class UiState(
                 if (lifetime == null && host != null) lifetime = host.whenClosed(::clear)
             } else endLifetime()
             published = true
+            val previous = inputOwner
+            inputOwner = current
+            if (previous !== current) previous?.retire()
         } catch (failure: Throwable) {
             pass.abort()
             if (!pass.cancelled) {
@@ -328,8 +335,10 @@ class UiState(
         }
     }
 
-    /** Release captured row providers and menu callbacks when replacing this region. */
+    /** Withdraw the region's live inputs and release its state, row providers and menu callbacks. */
     fun clear() {
+        val owner = inputOwner
+        inputOwner = null
         textMeasurements.clear()
         dialogs.clear()
         bindings.clear()
@@ -344,5 +353,6 @@ class UiState(
         activeCollection = null
         region = null
         scroll.layout(0.0, 0.0)
+        owner?.retire()
     }
 }
