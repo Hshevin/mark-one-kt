@@ -1,0 +1,4 @@
+package = consumer.win
+headers = host.h
+headerFilter = host.h
+linkerOpts = -ld2d1 -lole32 -luuid -lwindowscodecs

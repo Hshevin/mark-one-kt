@@ -1,9 +1,9 @@
 package io.github.hshevin.marki
 
-// Unlike window contexts, an offscreen context can be destroyed immediately on return.
+// Offscreen and borrowed host contexts can be destroyed immediately on return.
 // Invalidate all entry points together, including measure and any retained Scene wrappers.
 internal class OffscreenCanvas(private var owner: DrawingCanvas?) : DrawingCanvas {
-    private val canvas get() = checkNotNull(owner) { "Offscreen canvas has expired" }
+    private val canvas get() = checkNotNull(owner) { "Drawing scope has expired" }
     private var depth = 0
 
     override fun save() {

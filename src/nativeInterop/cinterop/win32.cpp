@@ -107,6 +107,48 @@ static void finishClips(WinCanvas *canvas) {
 
 #include "winDrawing.h"
 
+struct BorrowedCanvas {
+    WinCanvas drawing;
+    D2D1_MATRIX_3X2_F original;
+};
+
+static void releaseBorrow(BorrowedCanvas *frame) {
+    release(frame->drawing.brush);
+    release(frame->drawing.write);
+    release(frame->drawing.d2d);
+    // The host keeps the target alive throughout this synchronous scope.
+    free(frame);
+}
+
+void *marki_win_borrow_canvas(void *target) {
+    if (!target) return nullptr;
+    auto *frame = (BorrowedCanvas *)calloc(1, sizeof(BorrowedCanvas));
+    if (!frame) return nullptr;
+    WinCanvas &k = frame->drawing;
+    k.target = static_cast<ID2D1RenderTarget *>(target);
+    k.target->GetFactory(&k.d2d);
+    if (!GetUserDefaultLocaleName(k.locale, LOCALE_NAME_MAX_LENGTH)) wcscpy(k.locale, L"en-US");
+    if (!k.d2d || FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+            __uuidof(IDWriteFactory), (IUnknown **)&k.write)) ||
+        FAILED(k.target->CreateSolidColorBrush(D2D1::ColorF(0u), &k.brush))) {
+        releaseBorrow(frame);
+        return nullptr;
+    }
+    k.target->GetTransform(&frame->original);
+    return &k;
+}
+
+int marki_win_return_canvas(void *context) {
+    auto *frame = (BorrowedCanvas *)context;
+    WinCanvas &k = frame->drawing;
+    // Depth zero here means the host's existing clip stack, not an empty D2D stack.
+    finishClips(&k);
+    k.target->SetTransform(frame->original);
+    const bool ok = !k.failed;
+    releaseBorrow(frame);
+    return ok;
+}
+
 void marki_save(void *canvas) {
     WinCanvas *k = (WinCanvas *)canvas;
     Saved *item = k->failedSaves ? nullptr : (Saved *)malloc(sizeof(Saved));
@@ -151,7 +193,23 @@ void marki_clip(void *canvas, double x, double y, double w, double h) {
         failedCommand(k, true);
         return;
     }
-    k->target->PushAxisAlignedClip(rect(x, y, w, h), D2D1_ANTIALIAS_MODE_ALIASED);
+    // Freeze the clip in target DIPs. Some renderers apply DPI to the rectangle
+    // before adding the transform's (still logical) translation. Mapping both
+    // corners here also handles reflections and negative dirty-region offsets.
+    auto clip = rect(x, y, w, h);
+    const bool mapped = transform._31 != 0 || transform._32 != 0 ||
+        transform._11 != 1 || transform._22 != 1;
+    if (w <= 0 || h <= 0) clip = D2D1::RectF();
+    else if (mapped) {
+        const float x0 = clip.left * transform._11 + transform._31;
+        const float x1 = clip.right * transform._11 + transform._31;
+        const float y0 = clip.top * transform._22 + transform._32;
+        const float y1 = clip.bottom * transform._22 + transform._32;
+        clip = D2D1::RectF(fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1), fmaxf(y0, y1));
+    }
+    if (mapped) k->target->SetTransform(D2D1::Matrix3x2F::Identity());
+    k->target->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+    if (mapped) k->target->SetTransform(transform);
     ++k->clips;
 }
 void marki_fill(void *canvas, double x, double y, double w, double h, int color) {

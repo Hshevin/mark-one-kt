@@ -128,6 +128,8 @@ fun Scene.badge(photo: RasterImage) {
 
 `transformed`、`clipped` 只影响绘制。多次裁剪取交集，返回或抛异常都会恢复画布状态。先用 `Scene.inside` 建立布局和命中区域，在内部对绘制做变换。按钮、编辑器、读屏描述和手势注册放在绘制专用块外。绘制与输入布局会分别执行，应用自行决定非矩形区域如何命中。
 
+嵌套 `Scene.inside` 的矩形相对上一层的原点，命中和读屏位置由这些逻辑偏移累加。Windows 将轴对齐裁剪的两个角变换到目标逻辑坐标，再由 Direct2D 应用一次 DPI。旋转或倾斜的裁剪继续用几何蒙版。无需为内层矩形、窗口倍率或局部重绘原点再补一次偏移。
+
 ## 局部重绘
 
 一次性绘制用 `offscreen`。需要跨帧保存像素时，用 `OffscreenBuffer`。两者的宽高均为物理像素，`scale` 为每个逻辑单位对应的像素数。以下例子只更新逻辑宽 320、高 24 的顶栏，下部保持原样。
@@ -147,6 +149,27 @@ fun updateHeader(photo: RasterImage): RasterImage =
 - 缓冲区初始透明。`paint(dirty)` 将逻辑更新区和 `bounds` 相交，向外取整到完整设备像素。空区域跳过回调。每次绘制有独立的状态，逻辑原点始终位于整个缓冲区左上。未覆盖的像素保留，半透明绘制与原内容做源覆盖合成。
 - `snapshot()` 复制一份独立图像，之后可继续绘制。`finish()` 关闭缓冲区并把原像素所有权直接交给新图。两种返回值都由调用方关闭。丢弃未完成的缓冲区用 `close()`。
 - 同一缓冲区的操作必须串行。绘制失败会释放当前工作缓冲区，原异常传给调用方，先前的快照仍可用。回调内借用的 `Canvas` 和使用它创建的 `Scene` 均不可跨帧留存。若手动使用 `save`，请在 `finally` 中配对 `restore`。
+
+## 借用 Windows 宿主的原生画布
+
+在 `mingwX64Main` 中，使用 [withWinCanvas](../src/mingwX64Main/kotlin/io/github/hshevin/marki/WinCanvas.kt) 借用正在绘制的 `ID2D1RenderTarget*`。宿主在拥有该目标的线程上先调用 `BeginDraw`，设置原点、缩放和裁剪。在以下函数返回后继续绘制其他区域，最后由宿主调用一次 `EndDraw` 并处理包括设备丢失在内的返回值。
+
+```kotlin
+import io.github.hshevin.marki.*
+import kotlinx.cinterop.*
+
+@OptIn(ExperimentalForeignApi::class)
+fun paintRegion(target: COpaquePointer, picture: RasterImage, box: Rect) {
+    withWinCanvas(target) { canvas ->
+        canvas.clip(box)
+        canvas.image(picture, box)
+    }
+}
+```
+
+传入真实的 COM 接口指针。避免将指针地址的地址、窗口句柄或 `systemCanvas` 接收的内部上下文传入。借用继承宿主当前的变换、DPI 和裁剪。如果矩阵已经包括缩放和标签原点，直接使用局部逻辑坐标。框架只弹出本次添加的裁剪，恢复原有变换，释放借用时创建的资源。返回或抛错后，回调拿到的画布及衍生的 Scene 都失效。宿主应在整个回调期间持有目标，并避免通过另一个入口修改它。
+
+运行 `.\gradlew.bat -p checks/consumer mingwX64Test` 验证[独立 WIC 宿主](../checks/consumer/src/mingwX64Test/kotlin/consumer/BorrowedCanvasTest.kt)。测试按四档倍率逐像素核对矩阵缩放与目标 DPI 两套约定，检查借用中途抛错、单独的宿主裁剪和继续绘制。
 
 ## 后端、资源与旧宿主
 
