@@ -1,4 +1,0 @@
-package = gallery.bitmap
-headers = bitmap.h
-headerFilter = bitmap.h
-linkerOpts = -lcairo

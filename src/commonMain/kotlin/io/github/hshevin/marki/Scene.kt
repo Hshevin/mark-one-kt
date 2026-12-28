@@ -13,7 +13,7 @@ open class Hit(
 fun List<Hit>.hitAt(point: Pt): Hit? = lastOrNull { it.at.contains(point) }
 
 open class Scene(
-    private val canvas: Canvas, val colors: Colors, val density: Double,
+    internal val canvas: Canvas, val colors: Colors, val density: Double,
     private val targets: MutableList<Hit>, private val hover: String?, private val pressed: String?,
 ) {
     private var origin = Pt.ZERO

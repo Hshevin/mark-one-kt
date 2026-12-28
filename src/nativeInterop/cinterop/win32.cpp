@@ -83,6 +83,27 @@ static ID2D1SolidColorBrush *ink(WinCanvas *k, unsigned argb) {
     k->brush->SetColor(D2D1::ColorF(argb & 0xffffff, (argb >> 24) / 255.f));
     return k->brush;
 }
+static void popMask(WinCanvas *k, Mask *entry);
+
+static void popClips(WinCanvas *k, int depth) {
+    while (k->clips > depth) {
+        Mask *mask = k->masks;
+        if (mask && mask->depth == k->clips) {
+            popMask(k, mask);
+            k->masks = mask->previous;
+            free(mask);
+        } else k->target->PopAxisAlignedClip();
+        --k->clips;
+    }
+}
+
+static void finishClips(WinCanvas *canvas) {
+    while (canvas->top) marki_restore(canvas);
+    popClips(canvas, 0);
+}
+
+#include "winDrawing.h"
+
 void marki_save(void *canvas) {
     WinCanvas *k = (WinCanvas *)canvas;
     Saved *item = (Saved *)malloc(sizeof(Saved));
@@ -96,24 +117,28 @@ void marki_restore(void *canvas) {
     WinCanvas *k = (WinCanvas *)canvas;
     Saved *item = k->top;
     if (!item) return;
-    while (k->clips > item->clips) {
-        k->target->PopAxisAlignedClip();
-        --k->clips;
-    }
+    popClips(k, item->clips);
     k->target->SetTransform(item->transform);
     k->top = item->previous;
     free(item);
 }
 void marki_translate(void *canvas, double x, double y) {
-    WinCanvas *k = (WinCanvas *)canvas;
-    D2D1_MATRIX_3X2_F matrix;
-    k->target->GetTransform(&matrix);
-    matrix._31 += (float)x;
-    matrix._32 += (float)y;
-    k->target->SetTransform(matrix);
+    marki_concat(canvas, 1, 0, 0, 1, x, y);
 }
 void marki_clip(void *canvas, double x, double y, double w, double h) {
     WinCanvas *k = (WinCanvas *)canvas;
+    D2D1_MATRIX_3X2_F transform;
+    k->target->GetTransform(&transform);
+    if (transform._12 != 0 || transform._21 != 0) {
+        // An axis-aligned clip would only clip to the rotated rectangle's bounding box.
+        ID2D1RectangleGeometry *mask = nullptr;
+        if (SUCCEEDED(k->d2d->CreateRectangleGeometry(rect(x, y, w, h), &mask))) {
+            const bool ok = pushMask(k, mask);
+            release(mask);
+            if (ok) return;
+        }
+        w = h = 0;
+    }
     k->target->PushAxisAlignedClip(rect(x, y, w, h), D2D1_ANTIALIAS_MODE_ALIASED);
     ++k->clips;
 }
@@ -217,11 +242,12 @@ static void draw(Kit *k) {
         if (FAILED(canvas.target->CreateSolidColorBrush(D2D1::ColorF(0u), &canvas.brush))) return failedDraw(k);
     }
     canvas.target->SetDpi((float)(96 * k->scale), (float)(96 * k->scale));
+    canvas.failed = false;
     canvas.target->BeginDraw();
     canvas.target->SetTransform(D2D1::Matrix3x2F::Identity());
     k->events.paint(k->events.owner, &canvas, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
-    while (canvas.top) marki_restore(&canvas);
-    if (FAILED(canvas.target->EndDraw())) return failedDraw(k);
+    finishClips(&canvas);
+    if (FAILED(canvas.target->EndDraw()) || canvas.failed) return failedDraw(k);
     k->retry = false;
 }
 

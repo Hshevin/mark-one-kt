@@ -475,3 +475,5 @@ void marki_text(void *cr, double x, double y, double w, double h, const char *wo
     pango_cairo_show_layout(cr, line);
     g_object_unref(line);
 }
+
+#include "gtkDrawing.h"

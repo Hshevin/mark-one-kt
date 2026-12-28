@@ -1,4 +1,0 @@
-package = gallery.bitmap
-headers = bitmap.h
-headerFilter = bitmap.h
-linkerOpts = -lwindowscodecs -ld2d1 -ldwrite -lole32 -luuid

@@ -25,7 +25,14 @@ private open class SystemLayout(
 @ExperimentalForeignApi
 fun systemCanvas(context: COpaquePointer): Canvas = SystemCanvas(context)
 
-private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing = context) {
+private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing = context), DrawingCanvas {
+    override fun concat(transform: Affine) = with(transform) { marki_concat(context, a, b, c, d, tx, ty) }
+    override fun drawImage(image: RasterImage, region: ImageRegion) = context.image(image, region)
+    override fun clipPath(path: VectorPath) = context.path(path, MARKI_PATH_CLIP)
+    override fun fillPath(path: VectorPath, color: Rgba) = context.path(path, MARKI_PATH_FILL, color.toArgb())
+    override fun strokePath(path: VectorPath, color: Rgba, width: Double) =
+        context.path(path, MARKI_PATH_STROKE, color.toArgb(), width)
+
     override fun save() = marki_save(context)
     override fun restore() = marki_restore(context)
     override fun translate(x: Double, y: Double) = marki_translate(context, x, y)
