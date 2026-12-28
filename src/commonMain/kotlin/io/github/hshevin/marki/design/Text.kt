@@ -27,9 +27,11 @@ private fun Ui.copyText(
     val id = ids[local]
     val paragraphs = if ('\n' in value || '\r' in value) value.lines() else listOf(value)
     val cacheable = value.length <= TextMeasurements.MAX_LENGTH
+    val unbounded = paragraphs.any { it.hasUnboundedInk() }
+    var alwaysPaint: List<Int> = emptyList()
     val saved = rememberInk()
     var lines = paragraphs
-    add(Node(id, component, theme, size, measure = { scene ->
+    add(Node(id, component, theme, size, unboundedInk = unbounded, measure = { scene ->
         val advance = paragraphs.maxOf {
             if (cacheable) scene.measure(it, style) else scene.directMeasure(it, style)
         }
@@ -43,6 +45,7 @@ private fun Ui.copyText(
         // establish a reusable set of paragraph lines.
         if (overflow == Overflow.WRAP) saved?.span?.frame = null
         lines = if (overflow == Overflow.WRAP) paragraphs.flatMap { scene.wrap(it, style, width, cacheable) } else paragraphs
+        if (unbounded) alwaysPaint = lines.indices.filter { lines[it].hasUnboundedInk() }
         lines.size * style.lineHeight
     }, draw = { _, box, background ->
         val ink = when (tone) {
@@ -51,7 +54,7 @@ private fun Ui.copyText(
             Tone.DANGER -> theme.palette.danger
         }
         visual(saved, box, background) {
-            paragraph(id, lines, box, style, ink, background, overflow)
+            paragraph(id, lines, box, style, ink, background, overflow, alwaysPaint)
         }
         if (scene.describing && value.isNotEmpty()) scene.describe(ControlInfo(id, box, value, Role.TEXT))
     }))

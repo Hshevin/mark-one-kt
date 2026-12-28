@@ -1,12 +1,12 @@
 <!-- 由 ./marki generate 从公开 API 和独立消费端生成 -->
 # NativeView · 原生子视图
 
-在布局内放置真实平台子视图。为无宿主、无法创建及暂时不能合成的情况提供替代说明。
+在布局内放置真实平台子视图。为无宿主、无法创建及暂时不能合成的情况提供替代说明。自定义说明在屏外也可能求值。
 
 ```kotlin
 fun Ui.nativeView(
     id: String, name: String, host: NativeViewHost, size: Size = Size(height = 180.0),
-    subject: String? = null, fallback: (NativeViewState) -> String = { it.explanation() },
+    subject: String? = null, fallback: (NativeViewState) -> String = defaultNativeFallback,
 )
 ```
 
@@ -17,7 +17,7 @@ fun Ui.nativeView(
 | `host` | `NativeViewHost` | 必填 |
 | `size` | `Size` | `Size(height = 180.0)` |
 | `subject` | `String?` | `null` |
-| `fallback` | `(NativeViewState) -> String` | `{ it.explanation() }` |
+| `fallback` | `(NativeViewState) -> String` | `defaultNativeFallback` |
 
 ## 可编译用例
 
@@ -40,4 +40,4 @@ fun Ui.exampleNativeView(host: NativeViewHost) {
 ./marki inspect NativeView --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Native.kt#L6) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L232) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Native.kt#L8) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L232) · [组件索引](README.md) · [接入指南](../README.md)

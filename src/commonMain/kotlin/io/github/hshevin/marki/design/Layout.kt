@@ -101,6 +101,7 @@ internal class Node(
     val id: String, val component: String, val theme: Theme, val size: Size,
     val group: Group? = null, val measure: (Scene) -> Extent = { Extent(0.0, 0.0) },
     val heightAt: ((Scene, Double) -> Double)? = null,
+    val unboundedInk: Boolean = false,
     val draw: Frame.(Node, Rect, Rgba) -> Unit = { _, _, _ -> },
 ) {
     val children = mutableListOf<Node>()
