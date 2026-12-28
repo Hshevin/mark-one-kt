@@ -1,6 +1,8 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.design.*
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
@@ -198,6 +200,67 @@ class FrameClockTest {
         display.pulse(7L)
         assertEquals(display.source, frames.lastSource)
         assertNull(alarm)
+    }
+
+    @Test fun ninetySilentRequestsDoNotWaitNinetyFullTimeouts() {
+        var elapsed = 0
+        repeat(90) {
+            frames.next {}
+            val late = assertNotNull(display.pending)
+            elapsed += delay
+            time += delay.milliseconds
+            assertNotNull(alarm)()
+            late(it + 1L)
+            assertEquals(FrameSource.TIMER_TIMEOUT, frames.lastSource)
+            assertFalse(frames.armed)
+        }
+        assertEquals(90, redraws)
+        assertTrue(elapsed < 2_000, "Repeated full wait took $elapsed ms")
+    }
+
+    @Test fun reducedMotionReleasesTheLastLiveRegionAndManualPlaybackNeverArmsTheDisplay() {
+        val surface = Surface(object : SurfacePeer {
+            override fun redraw() { redraws++ }
+            override fun copy(text: String) = false
+            override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = false
+            override fun place(box: Rect, style: FieldStyle) {}
+            override fun endEdit(): String? = null
+        }, object : SurfaceContent {})
+        surface.installFrameClock(display)
+        var now = 0L
+        val clock = MotionClock { now }
+        val live = listOf(UiState(surface, "left"), UiState(surface, "right"))
+        for (region in live) region.transitions!!.clock = clock
+        val manual = UiState(clock, surface, "manual")
+        val box = Rect(0.0, 0.0, 240.0, 120.0)
+        fun paint(on: Boolean, reduced: Boolean = false) = surface.frame(1.0) { hits, over, down ->
+            val scene = Scene(TestCanvas(), palette, 1.0, hits, over, down)
+            for (state in live + manual) {
+                val theme = Theme(false, motion = Motion(reduced = reduced && state !== manual))
+                state.paint(scene, box, theme) { motion.value("x", if (on) 20.0 else 0.0, tween(180)) }
+            }
+        }
+        try {
+            paint(false)
+            assertEquals(0, display.requests)
+            paint(true)
+            paint(true)
+            assertEquals(1, display.requests)
+            now += 10
+            display.pulse(10_000_000L)
+            assertEquals(1, redraws)
+            paint(true)
+            val stale = assertNotNull(display.pending)
+            paint(true, reduced = true)
+            assertNull(display.pending)
+            assertFalse(surface.frames.armed)
+            stale(30_000_000L)
+            assertEquals(1, redraws)
+            now += 20
+            paint(false, reduced = true)
+            assertEquals(2, display.requests)
+        } finally { surface.close() }
+        assertTrue(display.closed)
     }
 
     @Test fun movingTheViewAndClosingInsideACallbackRetireEveryOldTicket() {
