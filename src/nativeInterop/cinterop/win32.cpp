@@ -71,6 +71,7 @@ struct Kit {
 
 #include "winDesktop.h"
 #include "winChild.h"
+#include "winDamage.h"
 
 static bool systemDark() {
     DWORD light = 1, size = sizeof(light);
@@ -294,7 +295,7 @@ static void failedDraw(Kit *k) {
     k->retry = true;
 }
 
-static void draw(Kit *k) {
+static void draw(Kit *k, const RECT &update) {
     RECT box;
     GetClientRect(k->window, &box);
     if (box.right <= 0 || box.bottom <= 0 || IsIconic(k->window)) return;
@@ -317,6 +318,8 @@ static void draw(Kit *k) {
     canvas.failed = false;
     canvas.target->BeginDraw();
     canvas.target->SetTransform(D2D1::Matrix3x2F::Identity());
+    // The default HWND render target does not guarantee retention between EndDraw calls.
+    WinDamageScope damage(&canvas, update, k->scale, false);
     k->events.paint(k->events.owner, &canvas, box.right / k->scale, box.bottom / k->scale, k->scale, systemDark());
     finishClips(&canvas);
     if (FAILED(canvas.target->EndDraw()) || canvas.failed) return failedDraw(k);
@@ -709,7 +712,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             BeginPaint(window, &ps);
-            draw(k);
+            draw(k, ps.rcPaint);
             EndPaint(window, &ps);
             return 0;
         }

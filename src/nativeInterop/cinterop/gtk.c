@@ -276,6 +276,29 @@ void marki_invalidate(void *window) {
     Kit *w = window;
     if (w->canvas) gtk_widget_queue_draw(w->canvas);
 }
+void marki_invalidate_area(void *window, double x, double y, double width, double height) {
+    GtkWidget *canvas = ((Kit *)window)->canvas;
+    if (!canvas) return;
+    // GTK takes logical integers even on HiDPI displays. Round both edges independently.
+    const double l = MAX(0., floor(x)), t = MAX(0., floor(y));
+    const double r = MIN(gtk_widget_get_allocated_width(canvas), ceil(x + width));
+    const double b = MIN(gtk_widget_get_allocated_height(canvas), ceil(y + height));
+    if (r > l && b > t) gtk_widget_queue_draw_area(canvas, (int)l, (int)t, (int)(r - l), (int)(b - t));
+    else gtk_widget_queue_draw(canvas);
+}
+
+int marki_paint_area(void *canvas, double *xywh) {
+    // GTK may merge damage from our request, an expose and other widgets. Preserve its actual clip.
+    double l, t, r, b;
+    cairo_clip_extents(canvas, &l, &t, &r, &b);
+    if (cairo_status(canvas) != CAIRO_STATUS_SUCCESS || !(l < r && t < b)) return 0;
+    xywh[0] = l;
+    xywh[1] = t;
+    xywh[2] = r - l;
+    xywh[3] = b - t;
+    return 1;
+}
+
 void marki_close(void *window) {
     Kit *w = window;
     if (w->window) gtk_window_close(GTK_WINDOW(w->window));

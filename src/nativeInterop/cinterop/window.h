@@ -102,6 +102,9 @@ void marki_run(void *window);
 void marki_destroy(void *window);
 void marki_close(void *window);
 void marki_invalidate(void *window);
+// View-local logical units. A zero result requires a complete draw, including after target loss.
+void marki_invalidate_area(void *window, double x, double y, double w, double h);
+int marki_paint_area(void *canvas, double *xywh);
 // Native child planes are kept separate from EDIT and the borrowed paint context.
 void *marki_child_open(void *window, void *hwnd);
 void *marki_child_parent(void *plane);
