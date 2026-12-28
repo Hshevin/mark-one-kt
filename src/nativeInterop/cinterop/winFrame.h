@@ -12,6 +12,7 @@ struct VBlankWait {
     UINT_PTR cookie;
     long long token;
     volatile LONG64 nanos;
+    bool reselect;
     IDXGIFactory1 *factory;
     IDXGIOutput *output;
 };
@@ -21,7 +22,7 @@ struct WinFrameSource {
     HMONITOR monitor;
     UINT message;
     UINT_PTR cookie;
-    bool visible;
+    bool visible, rebind;
     void *owner;
     KitFrameSignal signal;
     long long pending;
@@ -37,7 +38,7 @@ static void releaseWait(VBlankWait *wait) {
 }
 
 static bool selectOutput(VBlankWait *wait) {
-    if (wait->output && wait->factory->IsCurrent()) return true;
+    if (!wait->reselect && wait->output && wait->factory->IsCurrent()) return true;
     release(wait->output);
     release(wait->factory);
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void **)&wait->factory))) return false;
@@ -92,7 +93,6 @@ int marki_frame_request(void *clock, long long token) {
         VBlankWait *wait = (VBlankWait *)calloc(1, sizeof(VBlankWait));
         if (!wait) return 0;
         wait->refs = 1;
-        wait->monitor = f->monitor;
         wait->window = f->window;
         wait->message = f->message;
         wait->cookie = f->cookie;
@@ -100,12 +100,18 @@ int marki_frame_request(void *clock, long long token) {
     }
     f->pending = token;
     VBlankWait *wait = f->wait;
-    // At most one outstanding wait per output, including after a timeout. A stalled
-    // driver cannot create a growing queue of workers or outstanding callbacks.
+    // Keep this one slot for the entire source lifetime. While the driver is stalled,
+    // visibility and output changes only update the UI's desired binding and token.
     if (InterlockedCompareExchange(&wait->busy, 1, 0)) return 1;
+    wait->reselect = f->rebind || wait->monitor != f->monitor;
+    wait->monitor = f->monitor;
     wait->token = token;
     InterlockedIncrement(&wait->refs);
-    if (QueueUserWorkItem(waitForFrame, wait, WT_EXECUTEDEFAULT)) return 1;
+    if (QueueUserWorkItem(waitForFrame, wait, WT_EXECUTEDEFAULT)) {
+        f->rebind = false;
+        return 1;
+    }
+    f->rebind = true;
     InterlockedExchange(&wait->busy, 0);
     releaseWait(wait);
     f->pending = 0;
@@ -147,8 +153,7 @@ static LRESULT CALLBACK frameMessage(HWND window, UINT message, WPARAM w, LPARAM
         if (visible != f->visible || monitor != f->monitor || message == WM_DISPLAYCHANGE) {
             f->visible = visible;
             f->monitor = monitor;
-            releaseWait(f->wait);
-            f->wait = nullptr;
+            f->rebind = true;
             f->signal(f->owner, 0, 0);
         }
     }
