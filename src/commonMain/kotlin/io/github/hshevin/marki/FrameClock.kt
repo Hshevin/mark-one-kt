@@ -5,7 +5,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 internal enum class FrameSource {
-    APPKIT_DISPLAY_LINK, GTK_FRAME_CLOCK, DXGI_VBLANK, TIMER_UNAVAILABLE, TIMER_TIMEOUT,
+    APPKIT_DISPLAY_LINK, CORE_VIDEO_DISPLAY_LINK, GTK_FRAME_CLOCK, DXGI_VBLANK, TIMER_UNAVAILABLE, TIMER_TIMEOUT,
 }
 
 /** Per-view, UI-thread-only. A successful request delivers at most one asynchronous signal.

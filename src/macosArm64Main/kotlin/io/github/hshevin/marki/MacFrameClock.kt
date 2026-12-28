@@ -11,10 +11,12 @@ import platform.darwin.NSObject
 import platform.darwin.NSObjectProtocol
 
 /** AppKit retargets a view's link when it crosses displays. Keep it paused between requests. */
-internal class MacFrameClock(private val view: NSView) : FrameClock {
-    override val source = FrameSource.APPKIT_DISPLAY_LINK
+internal class MacFrameClock(private val view: NSView, useCoreVideo: Boolean = false) : FrameClock {
+    override val source = if (!useCoreVideo && view.respondsToSelector(NSSelectorFromString("displayLinkWithTarget:selector:")))
+        FrameSource.APPKIT_DISPLAY_LINK else FrameSource.CORE_VIDEO_DISPLAY_LINK
     override var changed: (() -> Unit)? = null
     private var link: CADisplayLink? = null
+    private var legacy: CoreVideoFrameClock? = null
     private var maximum = 0L
     private var ready: ((Long) -> Unit)? = null
     private val observers = mutableListOf<NSObjectProtocol>()
@@ -45,7 +47,17 @@ internal class MacFrameClock(private val view: NSView) : FrameClock {
     }
 
     override fun request(ready: (Long) -> Unit): Boolean {
-        val current = link ?: createLink() ?: return false
+        if (source == FrameSource.CORE_VIDEO_DISPLAY_LINK) {
+            val display = (view.window?.screen?.deviceDescription?.get("NSScreenNumber") as? NSNumber)?.unsignedIntValue
+                ?: return false
+            if (legacy?.display != display) {
+                legacy?.close()
+                legacy = CoreVideoFrameClock(display)
+            }
+            legacy?.request(ready)
+            return true
+        }
+        val current = link ?: createLink()
         val rate = view.window?.screen?.maximumFramesPerSecond ?: 0L
         if (rate > 0 && maximum != rate) {
             maximum = rate
@@ -57,8 +69,7 @@ internal class MacFrameClock(private val view: NSView) : FrameClock {
         return true
     }
 
-    private fun createLink(): CADisplayLink? {
-        if (!view.respondsToSelector(NSSelectorFromString("displayLinkWithTarget:selector:"))) return null
+    private fun createLink(): CADisplayLink {
         val native = view.displayLinkWithTarget(Target(::tick), NSSelectorFromString("tick:"))
         // AppKit forward-declares this type. An 'as CADisplayLink' check emits a strong
         // Objective-C class import, preventing the application from starting before macOS 14.
@@ -79,12 +90,15 @@ internal class MacFrameClock(private val view: NSView) : FrameClock {
     override fun cancel() {
         ready = null
         link?.paused = true
+        legacy?.cancel()
     }
 
     override fun close() {
         cancel()
         link?.invalidate()
         link = null
+        legacy?.close()
+        legacy = null
         for (observer in observers) NSNotificationCenter.defaultCenter.removeObserver(observer)
         observers.clear()
     }

@@ -7,6 +7,7 @@
 | 探针记录 | 信号及时间戳 |
 | --- | --- |
 | `APPKIT_DISPLAY_LINK` | macOS 14 及以上使用 [NSView 的 CADisplayLink](../src/macosArm64Main/kotlin/io/github/hshevin/marki/MacFrameClock.kt)，跟随视图所在屏幕，使用链路的 `timestamp`。 |
+| `CORE_VIDEO_DISPLAY_LINK` | 较早的 macOS 使用当前屏幕的 [CVDisplayLink](../src/macosArm64Main/kotlin/io/github/hshevin/marki/CoreVideoFrameClock.kt)，将回调时的主机时钟换算为纳秒。启动、停止和释放由后台串行队列负责。 |
 | `GTK_FRAME_CLOCK` | [GTK 3 绘图区](../src/nativeInterop/cinterop/gtkFrame.h) 的一次性 tick，读取本次 `GdkFrameClock` 的帧时间。合成器、后端或虚拟显示器决定节奏。 |
 | `DXGI_VBLANK` | [Win32 后台任务](../src/nativeInterop/cinterop/winFrame.h) 跨适配器匹配当前 `HMONITOR`，在 `IDXGIOutput::WaitForVBlank` 成功返回后读取性能计数器，发消息回窗口线程。 |
 | `TIMER_TIMEOUT` | 已请求原生信号但未及时收到。首次等待上限为 80 毫秒，连续缺失时用 17 毫秒的单次定时器保护下一次请求。 |
@@ -24,6 +25,8 @@ macOS ARM64
 ./gradlew :linkDebugTestMacosArm64
 build/bin/macosArm64/debugTest/test.kexe '--ktest_filter=*FrameClock*'
 ```
+
+默认路径采样 90 帧。另一个用例强制使用 Core Video 采样 24 帧，便于在新系统上检查旧路径。两者都验证隐藏视图、隐藏窗口和最小化后的恢复。
 
 Windows x64，PowerShell
 
