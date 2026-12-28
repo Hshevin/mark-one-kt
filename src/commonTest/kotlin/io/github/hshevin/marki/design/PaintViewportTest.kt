@@ -33,7 +33,7 @@ class PaintViewportTest {
         }
         val view = Rect(0.0, 0.0, 310.0, 150.0)
         val frame = Frame(scene, UiState(), view, null)
-        fun checkPage(offset: Double) {
+        fun checkPage(offset: Double, drawn: IntProgression) {
             page.measureTree(scene)
             page.reflow(scene, view.w)
             page.arrange(Rect(0.0, -offset, view.w, page.height))
@@ -53,17 +53,17 @@ class PaintViewportTest {
             canvas.recording.labels.clear()
             scene.inside(view) { frame.paint(page, null, theme.palette.background) }
             assertEquals(visible.map { it.id }, hits.map { it.id })
-            assertEquals(visible.map { "Open " + it.id.substringAfter('.') }, canvas.recording.labels)
+            assertEquals(drawn.map { "Open $it" }, canvas.recording.labels)
         }
-        checkPage(0.0)
-        checkPage(40971.5)
-        checkPage(page.height - view.h)
+        checkPage(0.0, 0..4)
+        checkPage(40971.5, 1024..1028)
+        checkPage(page.height - view.h, 2043..2047)
         page.children.reverse()
-        checkPage(25.5)
+        checkPage(25.5, 2047 downTo 2043)
         page.children.removeAt(0)
-        checkPage(25.5)
+        checkPage(25.5, 2046 downTo 2042)
         page.children.subList(5, page.children.size).clear()
-        checkPage(0.0)
+        checkPage(0.0, 2046 downTo 2042)
         assertNull(page.paintIndex)
     }
 
@@ -99,7 +99,7 @@ class PaintViewportTest {
         assertEquals(0, canvas.recording.depth)
     }
 
-    @Test fun compressedParagraphOverflowsItsPanelButOnlyItsVisibleLinesAreDrawn() {
+    @Test fun compressedParagraphOverflowsItsPanelAndKeepsInkFromAdjacentLines() {
         val outer = Rect(17.0, 10.0, 180.0, 44.0)
         val page = Rect(0.0, -66.0, 180.0, 500.0)
         val lines = List(16) { "Line $it" }
@@ -110,7 +110,7 @@ class PaintViewportTest {
                 }
             }
         }
-        assertEquals(lines.subList(3, 5), canvas.recording.labels)
+        assertEquals(lines.subList(2, 6), canvas.recording.labels)
     }
 
     @Test fun aLongParagraphFetchesOnlyTheVisibleSliceAndKeepsItsFullReaderName() {
@@ -141,7 +141,8 @@ class PaintViewportTest {
             }
             assertEquals(value, controls.single { it.id == "doc" }.name)
             assertEquals(probe.height - view.h, ui.scroll.maximum)
-            val expected = List(3) { "Line ${first + it}" }
+            val ink = maxOf(0, first - 1)..minOf(first + 3, lines.lastIndex)
+            val expected = ink.map { "Line $it" }
             assertEquals(expected, canvas.recording.labels)
             probe.arrange(Rect(0.0, -offset, view.w, probe.height))
             for (observer in listOf(null, Trace())) {
@@ -150,7 +151,7 @@ class PaintViewportTest {
                 Frame(scene, ui, view, observer).paint(probe, null, theme.palette.background)
                 if (observer == null) {
                     assertEquals(expected, canvas.recording.labels)
-                    assertEquals(3, lines.reads)
+                    assertEquals(expected.size, lines.reads)
                     println("paragraph first=$first total=${lines.size} reads=${lines.reads} text=${canvas.recording.labels.size}")
                 } else {
                     assertEquals(lines.size, lines.reads)
@@ -176,6 +177,44 @@ class PaintViewportTest {
         val moving = controls.single { it.id == "moving" }
         assertEquals(40.0, moving.at.y)
         assertEquals("moving", hits.hitAt(moving.at.center)?.id)
+    }
+
+    @Test fun drawingOnlyTransformsCanExposeRowsOutsideTheInputClip() {
+        val outer = Rect(0.0, 0.0, 180.0, 60.0)
+        val page = outer.copy(h = 240.0)
+        val translated = Affine.translation(0.0, -120.0)
+        val rotated = Affine.translation(180.0, 180.0) * Affine.rotation(kotlin.math.PI)
+        for (transform in listOf(translated, rotated)) {
+            fun draw(observer: LayoutObserver?): ByteArray {
+                val targets = mutableListOf<Hit>()
+                val image = offscreen(180, 60) { sink ->
+                    val live = Scene(sink, theme.palette.colors(), 1.0, targets, null, null)
+                    val descriptions = live.describeControls {
+                        live.inside(outer) {
+                            live.transformed(transform) {
+                                UiState().paint(live, page, theme, observer) {
+                                    repeat(4) { i ->
+                                        val colors = if (i == 2) Scheme.dark else Scheme.light
+                                        themed(theme.copy(palette = colors)) {
+                                            panel("panel.$i", padding = Space.NONE, size = Size(height = 60.0)) {
+                                                button("action.$i", "", ButtonStyle.QUIET) {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    assertEquals(listOf("action.0"), targets.map { it.id })
+                    assertEquals(listOf("action.0"), descriptions.map { it.id })
+                }
+                return image.use {
+                    assertEquals(Scheme.dark.surface, it.pixel(90, 30))
+                    it.copyRgba()
+                }
+            }
+            assertTrue(draw(Trace()).contentEquals(draw(null)), "transform=$transform")
+        }
     }
 
     @Test fun scrollingDuringExitCanRevealAPreviouslyOffscreenPartOfTheRetainedImage() {

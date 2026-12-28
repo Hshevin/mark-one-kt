@@ -110,7 +110,10 @@ class FractionalViewportTest {
                     assertEquals(full.controls, actual.controls, case)
                     assertEquals(full.hits, actual.hits, case)
                     assertEquals(4, full.labels.size, case)
-                    assertEquals(listOf(full.labels[1]), actual.labels, case)
+                    // Keep the adjacent glyph runs. Only the central field may be interactive.
+                    assertEquals(full.labels.take(3), actual.labels, case)
+                    assertEquals("field-1", actual.controls.single().id, case)
+                    assertEquals(listOf("field-1.focus", "field-1"), actual.hits.map { it.first }, case)
                     assertTrue(actual.fills < full.fills && actual.circles < full.circles, case)
                     if (!full.pixels.contentEquals(actual.pixels)) {
                         val first = actual.pixels.indices.first { actual.pixels[it] != full.pixels[it] } / 4

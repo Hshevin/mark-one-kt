@@ -4,9 +4,16 @@ import io.github.hshevin.marki.*
 import kotlin.math.ceil
 import kotlin.math.floor
 
-// AppKit and Pango centre their native line even if the supplied box is shorter.
-// Allow a quarter em beyond either side of a one-em line.
-private const val TEXT_HEIGHT = 1.5
+// Canvas gives us an advance, not the glyphs' ink bounds. Fallback fonts and stacked
+// marks can cross either end of a line and can extend far above or below its centre.
+// Keep one em at each side, two em from the centre vertically, plus native rounding.
+private fun verticalOverhang(font: Double, lineHeight: Double) =
+    (2 * font + 1 - lineHeight / 2).coerceAtLeast(0.0)
+
+private fun Rect.withLabel(font: Double, lineHeight: Double = h, contentHeight: Double = h): Rect {
+    val extra = verticalOverhang(font, lineHeight)
+    return Rect(x - font, y - extra, w + 2 * font, maxOf(h, contentHeight) + 2 * extra)
+}
 
 internal fun Rect.overlaps(clip: Rect) = clip.w > 0 && clip.h > 0 &&
     left < clip.right && right > clip.left && top < clip.bottom && bottom > clip.top
@@ -14,37 +21,37 @@ internal fun Rect.overlaps(clip: Rect) = clip.w > 0 && clip.h > 0 &&
 /** Adjacent antialiased shapes can share a physical pixel at a fractional clip edge.
  * Round outwards in surface coordinates. Scene still owns the exact input clip. */
 internal class PaintClip(scene: Scene, box: Rect) {
-    private val logical: Rect
     val pixels: Rect
 
     init {
         val visible = scene.nativeClip(box)
         val scale = scene.density
         val origin = scene.offset
-        logical = visible?.translate(-origin.x, -origin.y) ?: Rect(0.0, 0.0, 0.0, 0.0)
-        pixels = if (visible == null || scene.layoutOnly || scale <= 0 || !scale.isFinite()) logical else {
-            val x = floor(visible.left * scale) / scale
-            val y = floor(visible.top * scale) / scale
-            Rect(x - origin.x, y - origin.y, ceil(visible.right * scale) / scale - x,
-                ceil(visible.bottom * scale) / scale - y)
+        pixels = when {
+            visible == null -> Rect(0.0, 0.0, 0.0, 0.0)
+            scene.layoutOnly || scale <= 0 || !scale.isFinite() -> visible.translate(-origin.x, -origin.y)
+            else -> {
+                val x = floor(visible.left * scale) / scale
+                val y = floor(visible.top * scale) / scale
+                Rect(x - origin.x, y - origin.y, ceil(visible.right * scale) / scale - x,
+                    ceil(visible.bottom * scale) / scale - y)
+            }
         }
     }
 
     fun containsLine(box: Rect, origin: Pt, font: Double): Boolean {
-        if (pixels.w <= 0 || pixels.h <= 0 ||
-            box.left + origin.x >= pixels.right || box.right + origin.x <= pixels.left) return false
-        if (box.top + origin.y < logical.bottom && box.bottom + origin.y > logical.top) return true
-        val y = box.centerY + origin.y
-        val half = font * TEXT_HEIGHT / 2
-        return y - half < pixels.bottom && y + half > pixels.top
+        val extra = verticalOverhang(font, box.h)
+        return pixels.w > 0 && pixels.h > 0 &&
+            box.left + origin.x - font < pixels.right && box.right + origin.x + font > pixels.left &&
+            box.top + origin.y - extra < pixels.bottom && box.bottom + origin.y + extra > pixels.top
     }
 
     // Invert containsLine for an equally spaced paragraph, independent of its allocated height.
     fun lines(box: Rect, style: TextStyle, count: Int): IntRange {
         val step = style.lineHeight
-        val extra = (style.size * TEXT_HEIGHT - step) / 2
-        val top = minOf(logical.top, pixels.top - extra) - box.y
-        val bottom = maxOf(logical.bottom, pixels.bottom + extra) - box.y
+        val extra = verticalOverhang(style.size, step)
+        val top = pixels.top - extra - box.y
+        val bottom = pixels.bottom + extra - box.y
         return floor(top / step).toInt().coerceAtLeast(0) until ceil(bottom / step).toInt().coerceAtMost(count)
     }
 }
@@ -86,33 +93,32 @@ internal fun Node.indexPaint(measured: Double, contentHeight: Double) {
 // Ordinary containers do not clip their children. Allow for narrow controls, tall switch
 // tracks and text whose actual line count exceeds a fixed or compressed layout height.
 private fun Node.leafExtent(measured: Double, contentHeight: Double): Rect? = with(bounds) {
-    val label = theme.type.label.size * TEXT_HEIGHT
-    val body = theme.type.body.size * TEXT_HEIGHT
     when (component) {
         "Custom", "Spacer" -> this
-        "Text", "Title" -> {
-            // measure reports one line before wrapping. Its height bounds the font size.
-            val extra = measured * (TEXT_HEIGHT - 1) / 2
-            Rect(x, y - extra, w, extra + maxOf(h, contentHeight + extra))
-        }
+        // The measured height of one line bounds even a caller-supplied style's font size.
+        "Text", "Title" -> withLabel(measured, measured, contentHeight)
         "Button", "IconButton", "MenuButton" -> {
             val icon = theme.icons
             val stroke = minOf(icon.stroke, icon.size / 4)
             val width = maxOf(w, icon.size + theme.space.sm + stroke)
-            val height = maxOf(h, label, minOf(h, icon.size) * (1 + stroke / icon.size))
-            if (width == w && height == h) this else Rect(centerX - width / 2, centerY - height / 2, width, height)
+            val height = maxOf(h, minOf(h, icon.size) * (1 + stroke / icon.size))
+            val ink = if (width == w && height == h) this
+                else Rect(centerX - width / 2, centerY - height / 2, width, height)
+            if (component == "IconButton") ink else ink.withLabel(theme.type.label.size)
         }
         "Switch" -> {
             val width = maxOf(w, theme.space.sm + theme.sizes.track)
-            val height = maxOf(h, body, theme.sizes.thumb + 4)
-            if (width == w && height == h) this else Rect(right - width, centerY - height / 2, width, height)
+            val height = maxOf(h, theme.sizes.thumb + 4)
+            val ink = if (width == w && height == h) this else Rect(right - width, centerY - height / 2, width, height)
+            ink.withLabel(theme.type.body.size)
         }
         "TextField", "SearchField" -> {
             val icon = theme.icons
             val stroke = if (component == "SearchField") minOf(icon.stroke, icon.size / 4) else 0.0
             val width = if (component == "SearchField") maxOf(w, theme.space.sm + icon.size + stroke * .5) else w
-            val height = maxOf(h, body, minOf(h, icon.size) * (1 + stroke / icon.size))
-            if (width == w && height == h) this else Rect(x, centerY - height / 2, width, height)
+            val height = maxOf(h, minOf(h, icon.size) * (1 + stroke / icon.size))
+            val ink = if (width == w && height == h) this else Rect(x, centerY - height / 2, width, height)
+            ink.withLabel(theme.type.body.size)
         }
         else -> null
     }
