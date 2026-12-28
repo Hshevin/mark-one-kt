@@ -59,6 +59,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val hint = Hint(this)
     private var drawing = false
     private val timers = mutableSetOf<ViewTimer>()
+    private var closeHandlers: MutableSet<() -> Unit>? = null
+    private var observedRedraw = false
     private val fields = linkedMapOf<TextField, Placement>()
     private var density = 1.0
     private var placed: Placement? = null
@@ -135,8 +137,33 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     fun invalidate() {
         if (!open) return
+        observedRedraw = false
         dirty = true
         redraw()
+    }
+
+    /** Make hit testing current immediately, while sharing one redraw across all changed regions. */
+    internal fun invalidateObserved() {
+        if (!open) return
+        dirty = true
+        if (observedRedraw) return
+        observedRedraw = true
+        post {
+            if (observedRedraw) {
+                observedRedraw = false
+                redraw()
+            }
+        }
+    }
+
+    internal fun whenClosed(release: () -> Unit): Cancellation {
+        if (closed) {
+            release()
+            return Cancellation {}
+        }
+        val handlers = closeHandlers ?: mutableSetOf<() -> Unit>().also { closeHandlers = it }
+        handlers += release
+        return Cancellation { handlers.remove(release) }
     }
 
     fun copy(text: String) = open && peer.copy(text)
@@ -157,6 +184,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Replace the hit list while retaining any current gesture. Never retains the drawing callback. */
     fun frame(density: Double, draw: (MutableList<Hit>, String?, String?) -> Unit) {
         if (closed) return
+        observedRedraw = false
         this.density = density
         layout(draw)
         if (open) arrange()
@@ -456,7 +484,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         } finally {
             relayout = null
             clearFields()
-            access.close()
+            val handlers = closeHandlers?.toList()
+            closeHandlers?.clear()
+            closeHandlers = null
+            try { handlers?.forEach { it() } } finally { access.close() }
         }
     }
 

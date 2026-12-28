@@ -23,6 +23,7 @@ internal val examples = listOf(
     Example("List", "虚拟列表", "试用翻页键与 Home、End。仅访问视口附近的行。", Ui::exampleList),
     Example("Table", "数据表格", "十万条文档记录。点列标题排序，选中名称后按 F2 编辑，左右键换列。", Ui::exampleTable),
     Example("Tree", "树形控件", "按名称查找并保留上级目录。左右键展开或收起，Shift 加左右键换列。", Ui::exampleTree),
+    Example("Observe", "可观察状态", "切换两组计数，试用同一事件中的多次更新。", Ui::exampleObserve),
     Example("Title", "标题", "默认保留完整的读屏名称，长标题可在尾部省略。", Ui::exampleTitle),
     Example("Text", "正文", "换行遵循实际文字测量，颜色和行高取自局部主题。", Ui::exampleText),
     Example("Row", "行", "同一行可对齐不同高度的内容，空间不足时换行。", Ui::exampleRow),

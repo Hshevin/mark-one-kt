@@ -143,3 +143,11 @@ fun Ui.exampleTable(documents: DataModel<Pair<String, String>>, query: TextField
 fun Ui.exampleTree(folders: DataModel<Triple<String, String?, String>>) {
     tree("archive", "项目档案", folders, showHeader = true)
 }
+
+// 在声明块外用 stateOf(0) 创建状态。只在事件中赋值。读取 value 或 by 委托也会建立订阅。
+fun Ui.exampleObserve(count: ObservableState<Int>) {
+    observe(count) { current ->
+        text("value", "共 $current 份")
+        button("add", "增加") { count.value++ }
+    }
+}
