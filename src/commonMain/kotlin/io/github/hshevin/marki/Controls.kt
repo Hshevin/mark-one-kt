@@ -11,7 +11,9 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     val pressed get() = held != null
     internal val pressedId get() = if (interrupted) null else held?.id
     internal val capturedLayer get() = held?.inLayer == true
-    internal val scrolling get() = held?.scrollTrack == true && !interrupted
+    private var updatingPreview: Hit? = null
+    internal val previewTrack get() = held?.previewTrack == true && !interrupted
+    internal val previewChange get() = updatingPreview != null && held === updatingPreview
     val hovering get() = over != null
     val hits: List<Hit> get() = targets
 
@@ -174,7 +176,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         val previous = over
         over = target?.id
         if (capture?.track != null) {
-            capture.track.invoke(point)
+            track(capture, point)
             invalidate()
         } else if (previous != over || capture != null) highlight(previous, target)
         return capture != null
@@ -182,10 +184,18 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
 
     fun move(point: Pt) { hover(point) }
 
+    private fun track(capture: Hit, point: Pt) {
+        val move = capture.track ?: return
+        if (!capture.previewTrack) return move(point)
+        val previous = updatingPreview
+        updatingPreview = capture
+        try { move(point) } finally { updatingPreview = previous }
+    }
+
     internal fun hover(point: Pt): Hit? {
         val capture = held
         if (capture != null && !interrupted) {
-            if (missingLayerDrag(capture)) interrupted = true else capture.track?.invoke(point)
+            if (missingLayerDrag(capture)) interrupted = true else track(capture, point)
         }
         val next = targets.hitAt(point)
         val previous = over

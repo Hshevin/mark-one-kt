@@ -5,9 +5,13 @@ import kotlin.test.*
 
 class EmbeddedRefreshTest {
     private class Host(val retained: Boolean) : AutoCloseable {
+        var editToken = -1
         val view = Surface(object : SurfacePeer {
             override fun redraw() {}
-            override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = true
+            override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
+                editToken = token
+                return true
+            }
             override fun place(box: Rect, style: FieldStyle) {}
             override fun endEdit(): String? = null
             override fun copy(text: String) = false
@@ -68,6 +72,93 @@ class EmbeddedRefreshTest {
         assertNull(ui.popup)
         draw(body)
         assertTrue(view.targets.isEmpty())
+    }
+
+    @Test fun consecutiveMenuKeysDoNotWaitForAnExtraFrame() = both {
+        var pressed = 0
+        val body: Ui.() -> Unit = {
+            menuButton("menu", "Choose") { listOf(MenuEntry("a", "Alpha") { pressed++ }) }
+        }
+        draw(body)
+        val at = view.targets.single { it.id == "menu" }.at.center
+        view.press(at)
+        view.release(at)
+        draw(body)
+        assertTrue(view.key(Key("down")))
+        assertTrue(view.key(Key("enter")))
+        assertEquals(1, pressed)
+        assertNull(ui.popup)
+    }
+
+    @Test fun nativeEditFeedbackStillAllowsEnterInTheCurrentField() = both {
+        val seen = mutableListOf<String>()
+        val plain = TextField("plain", "Plain", onSubmit = { seen += "plain" })
+        val inside = TextField("name", "Name")
+        val body: Ui.() -> Unit = {
+            textField(plain)
+            form("save", "Save", onSubmit = { seen += "form" }) { field(inside) }
+        }
+        for (field in listOf(plain, inside)) {
+            draw(body)
+            view.focus(field)
+            draw(body)
+            view.changed(editToken, "edited")
+            assertEquals("edited", field.text)
+            assertTrue(view.key(Key("enter")))
+        }
+        assertEquals(listOf("plain", "form"), seen)
+    }
+
+    @Test fun aReplacedPlainFieldCannotSubmitBeforeTheHostRedraws() = both {
+        val seen = mutableListOf<String>()
+        val first = TextField("input", "Name", onSubmit = { seen += "old" })
+        val second = TextField("input", "Name", onSubmit = { seen += "new" })
+        val target = stateOf(first)
+        val body: Ui.() -> Unit = { textField(target.value) }
+        draw(body)
+        view.focus(first)
+        draw(body)
+        target.value = second
+        assertTrue(view.key(Key("enter")))
+        draw(body)
+        assertNull(view.editing)
+        assertTrue(seen.isEmpty())
+        view.focus(second)
+        draw(body)
+        assertTrue(view.key(Key("enter")))
+        assertEquals(listOf("new"), seen)
+    }
+
+    @Test fun splitPreviewMayInvalidateDirectlyOrThroughStateBeforeRelease() = both {
+        for (observed in listOf(false, true)) {
+            val width = stateOf(100.0)
+            var plain = 100.0
+            val changes = mutableListOf<Double>()
+            val body: Ui.() -> Unit = {
+                val current = if (observed) width.value else plain
+                custom("split", Size(height = 200.0)) { box ->
+                    SplitPane(box, Axis.HORIZONTAL, current).handle(this, "grip", "Resize") {
+                        if (observed) width.value = it else {
+                            plain = it
+                            view.invalidate()
+                        }
+                        changes += it
+                    }
+                }
+            }
+            draw(body)
+            view.press(Pt(100.0, 45.0))
+            view.move(Pt(132.0, 45.0))
+            view.release(Pt(132.0, 45.0))
+            assertEquals(listOf(132.0), changes)
+            draw(body)
+            view.press(Pt(132.0, 45.0))
+            view.move(Pt(140.0, 45.0))
+            view.invalidate()
+            view.move(Pt(156.0, 45.0))
+            view.release(Pt(156.0, 45.0))
+            assertEquals(listOf(132.0, 140.0, 132.0), changes)
+        }
     }
 
     @Test fun staleListAndFormCommandsCannotUseEarlierTargets() = both {

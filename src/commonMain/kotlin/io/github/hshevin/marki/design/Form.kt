@@ -50,8 +50,12 @@ internal class Forms(private val state: UiState) {
         actions.clear()
     }
 
+    private fun owner(field: TextField) = actions.values.firstOrNull { form -> form.inputs.any { it.editor === field } }
+
+    fun contains(field: TextField) = owner(field) != null
+
     fun enter(field: TextField): Boolean {
-        val action = actions.values.firstOrNull { form -> form.inputs.any { it.editor === field } } ?: return false
+        val action = owner(field) ?: return false
         submit(action)
         return true
     }

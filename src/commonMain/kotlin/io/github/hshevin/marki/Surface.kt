@@ -100,6 +100,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     // invalidates it immediately, even before the host receives the coalesced paint request.
     private var staleLayout = false
     private var modelChanged = false
+    private var previewInvalidated = false
     internal val staleBindings get() = relayout == null && staleLayout
     internal val staleModel get() = relayout == null && modelChanged
     private val open get() = !closed && acceptingInput
@@ -241,11 +242,16 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         return canAct && !dirty
     }
 
-    fun invalidate() {
-        if (!open) return
+    private fun invalidateBindings() {
+        if (controls.previewTrack && !controls.previewChange) previewInvalidated = true
         modelChanged = true
         staleLayout = true
         dirty = true
+    }
+
+    fun invalidate() {
+        if (!open) return
+        invalidateBindings()
         redraw()
     }
 
@@ -253,9 +259,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
      * Requests in one event turn are merged. Unknown, empty and unsupported regions redraw in full. */
     fun invalidateArea(area: Rect) {
         if (!open) return
-        modelChanged = true
-        staleLayout = true
-        dirty = true
+        invalidateBindings()
         action?.observed = true
         paintState.request(area)
         scheduleRedraw()
@@ -266,9 +270,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     internal fun invalidateObserved(area: Rect?, compareInk: Boolean = false) {
         if (!open) return
-        modelChanged = true
-        staleLayout = true
-        dirty = true
+        invalidateBindings()
         val infer = area == null && compareInk && relayout != null && paintState.canRetain
         if (area != null || infer) action?.observed = true
         paintState.request(area, checkLayout = area != null || infer, compareOnly = infer)
@@ -367,6 +369,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         dirty = false
         staleLayout = false
         modelChanged = false
+        previewInvalidated = false
         nativeViews?.begin()
         clearFields()
         drawing = true
@@ -582,7 +585,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (!open || waitingForLayout) return
         if (pressed && !controls.pressed) return content.drag(at)
         if (!pressed || controls.capturedLayer) refresh()
-        if (!open || !pressed && staleLayout) return
+        if (!open || staleLayout && (!pressed || previewInvalidated)) return
         val next = controls.hover(at)
         if (!pressed) hint.hover(next)
     }
@@ -596,9 +599,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
         if (!controls.pressed) return content.release(at)
         refresh()
-        // A scroll track can invalidate its own preview on press. Keep that capture through
-        // release, but cancel it on a model change, including one before a host redraw.
-        if (!open || staleLayout && (!controls.scrolling || modelChanged)) return controls.cancel()
+        // A scroll or split preview can synchronously invalidate its own geometry. Only a
+        // separate model change cancels it between the final move and the next host paint.
+        if (!open || staleLayout && (!controls.previewTrack || previewInvalidated)) return controls.cancel()
         changing(targets.hitAt(at)?.at) {
             controls.release(at) { hit ->
                 finishText()
@@ -688,6 +691,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
         if (field != null && field !== coveredField) {
             if (fieldCommand) {
+                // An embedded host may replace this already mounted editor in its next
+                // frame. Preserve first-paint commands and IME/multiline editing.
+                if (event.name == "enter" && staleModel && field in fields &&
+                    (event.command || !field.multiline)) return true
                 if (relayout != null && field !in fields) {
                     finishText()
                     return true
@@ -699,8 +706,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             }
             val submit = event.name == "enter" && (event.command || !field.multiline)
             if (event.name == "escape" || submit) {
+                val mounted = field in fields
+                if (submit && mounted && staleModel) return true
                 finishText()
-                if (submit && open && focused == null) field.onSubmit()
+                if (submit && open && focused == null && !(mounted && staleModel)) field.onSubmit()
                 return true
             }
             if (event.name != "f1" && (!event.command || event.name in editingKeys)) return false

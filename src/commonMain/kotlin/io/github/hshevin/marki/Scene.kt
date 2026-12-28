@@ -8,7 +8,7 @@ open class Hit(
 ) {
     // A layout handle can move a live native field without ending its editing session.
     internal var keepsEditor = false
-    internal var scrollTrack = false
+    internal var previewTrack = false
     internal var precise: ((Pt) -> Boolean)? = null
     internal var inLayer = false
 }
@@ -32,6 +32,7 @@ open class Scene(
     private var origin = Pt.ZERO
     internal val offset get() = origin
     private var limit: Rect? = null
+    private var drawingOutsideInput = false
     internal val paintLimit get() = limit
     private var occluders = emptyList<Rect>()
     internal var modalDepth = 0
@@ -145,6 +146,7 @@ open class Scene(
 
     /** A named dialog opts in to normal F6 navigation. Menus keep their own keyboard model. */
     internal fun beginModal(key: String?) {
+        if (drawingOutsideInput) return
         paintTrace?.complex()
         modalDepth++
         modalKey = key
@@ -286,12 +288,21 @@ open class Scene(
 
     /** Clip drawing and hit testing to [at]. Within [draw], its top left becomes the origin. */
     fun inside(at: Rect, draw: () -> Unit) {
-        val clip = visible(at) ?: return
+        val clip = visible(at)
+        // Drawing-only transforms can move this box into the raster while its input
+        // coordinates stay outside. Run the painter under an empty input clip.
+        if (clip == null && (!suspendNative || !(at.w > 0.0 && at.h > 0.0))) return
         val before = origin
         val outer = limit
+        val outside = drawingOutsideInput
+        val previous = acceptsInput
         canvas.save()
         try {
-            limit = clip
+            if (clip == null) {
+                drawingOutsideInput = true
+                acceptsInput = false
+            }
+            limit = clip ?: Rect(0.0, 0.0, 0.0, 0.0)
             origin = before + at.topLeft
             canvas.clip(at)
             canvas.translate(at.x, at.y)
@@ -299,6 +310,8 @@ open class Scene(
         } finally {
             origin = before
             limit = outer
+            drawingOutsideInput = outside
+            if (clip == null) acceptsInput = previous
             canvas.restore()
         }
     }
@@ -340,12 +353,12 @@ open class Scene(
         if (targets.size > before) targets.last().keepsEditor = true
     }
 
-    internal fun scrollDrag(
+    internal fun previewDrag(
         id: String, area: Rect, name: String, cancel: () -> Unit, finish: () -> Unit, move: (Pt) -> Unit,
     ) {
         val before = targets.size
         drag(id, area, name, cancel, finish, accessible = false, move)
-        if (targets.size > before) targets.last().scrollTrack = true
+        if (targets.size > before) targets.last().previewTrack = true
     }
 
     fun fill(box: Rect, color: Rgba) {

@@ -232,8 +232,8 @@ class UiState(
 
     override fun fieldKey(field: TextField, event: Key): Boolean {
         if (popup != null) return false
-        if (host?.staleBindings == true && host.editing === field) {
-            if (event.name == "enter" && forms.present) return true
+        if (host?.staleModel == true && host.editing === field) {
+            if (event.name == "enter" && forms.contains(field)) return true
             if (event.name == "escape" && dialogs.present) return true
         }
         if (event.name == "escape" && dialogs.present) return dialogs.escape()

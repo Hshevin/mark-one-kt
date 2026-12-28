@@ -179,6 +179,35 @@ class PaintViewportTest {
         assertEquals("moving", hits.hitAt(moving.at.center)?.id)
     }
 
+    @Test fun transformedCustomContentPaintsEvenWhenItsHitAreaIsOutsideTheInputClip() {
+        val outer = Rect(0.0, 0.0, 180.0, 60.0)
+        val theme = Theme(false)
+        val calls = mutableListOf<Int>()
+        val hits = mutableListOf<Hit>()
+        offscreen(180, 60) { canvas ->
+            val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, null, null)
+            val labels = scene.describeControls {
+                scene.inside(outer) {
+                    scene.transformed(Affine.translation(0.0, -120.0)) {
+                        UiState().paint(scene, outer.copy(h = 240.0), theme) {
+                            repeat(4) { i ->
+                                custom("region$i", Size(height = 60.0)) { box ->
+                                    calls += i
+                                    fill(box, if (i == 2) Scheme.dark.surface else Scheme.light.surface)
+                                    if (i == 2) modal()
+                                    hit("action$i", box) {}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assertEquals(listOf("action0"), hits.map { it.id })
+            assertEquals(listOf("action0"), labels.map { it.id })
+        }.use { assertEquals(Scheme.dark.surface, it.pixel(90, 30)) }
+        assertEquals(listOf(0, 1, 2, 3), calls)
+    }
+
     @Test fun drawingOnlyTransformsCanExposeRowsOutsideTheInputClip() {
         val outer = Rect(0.0, 0.0, 180.0, 60.0)
         val page = outer.copy(h = 240.0)
