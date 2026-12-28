@@ -16,13 +16,14 @@ internal data class View(
     val theme = Theme(dark, type = Typography(body = body)).withDensity(density)
 }
 
-// Each step changes one layout or text input. Reuse the same client, surface and field models.
+// Reuse the same client, surface and field models while changing layout and text inputs.
 internal fun views(page: Page): List<Pair<String, View>> {
     val initial = View()
     val narrow = initial.copy(width = 312)
     val dark = narrow.copy(dark = true)
     val compact = dark.copy(density = Density.COMPACT)
-    val large = compact.copy(body = TextStyle(18.0, 26.0))
+    val body = compact.theme.type.body
+    val large = compact.copy(body = body.copy(size = body.size + 4.0, lineHeight = body.lineHeight + 4.0))
     val bold = large.copy(body = large.body.copy(weight = Weight.BOLD))
     val scaled = bold.copy(scale = 1.25)
     return buildList {

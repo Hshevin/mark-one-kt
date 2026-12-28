@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 
 COMMON = "first repeat narrow dark compact large bold scaled restore"
 SCROLL = "middle wheel end home tall"
@@ -18,6 +19,15 @@ def read(path):
         key = frame["page"], frame["step"]
         if key in frames:
             raise ValueError(f"{path}: duplicate {key}")
+        for field in ("rgba64", "controls64", "hits64"):
+            if not re.fullmatch("[0-9a-f]{16}", frame[field]):
+                raise ValueError(f"{path}: invalid {key} {field}")
+        for field in ("calls", "observerCalls"):
+            calls = frame[field]
+            if any(type(calls[m]) is not int or calls[m] < 0 for m in METHODS):
+                raise ValueError(f"{path}: invalid {key} {field}")
+            if calls["text"] == 0 or not 0 < calls["distinctWidths"] <= calls["labelWidth"]:
+                raise ValueError(f"{path}: empty or inconsistent {key} {field}")
         frames[key] = frame
     if frames.keys() != STEPS:
         raise ValueError(f"{path}: missing or unexpected frames {frames.keys() ^ STEPS}")
@@ -30,7 +40,7 @@ def compare(before, after, require_culling):
     for key, base in before.items():
         current = after[key]
         name = "/".join(key)
-        for field in base.keys() | current.keys():
+        for field in sorted(base.keys() | current.keys()):
             if field not in ("calls", "observerCalls") and base[field] != current[field]:
                 failures.append(f"{name} {field}: {base[field]} -> {current[field]}")
         for method in METHODS:
