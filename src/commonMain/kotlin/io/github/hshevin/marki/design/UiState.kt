@@ -243,20 +243,24 @@ class UiState(
     override fun key(event: Key): Boolean {
         // Consecutive keys can arrive before a paint. Use the current selection and live row provider.
         if (host?.relayout != null) host.refreshActions()
-        if (host?.staleBindings == true) {
-            if (popup != null && event.name == "escape") {
+        // A menu is constructed by the opening action, before its first paint. Its own
+        // cursor movement invalidates content but does not invalidate the menu entries.
+        popup?.let {
+            if (host?.staleModel != true) return it.menu.key(event, ::dismiss, ::invalidate)
+            if (event.name == "escape") {
                 dismiss()
                 invalidate()
-                return true
             }
-            if (popup != null || dialogs.present || dialogs.exiting) return true
+            return true
+        }
+        if (host?.staleBindings == true) {
+            if (dialogs.present || dialogs.exiting) return true
             if (event.command || event.alt || event.control || lists.isEmpty() && data.isEmpty()) return false
             return when (event.name) {
                 "space", "enter", "home", "end", "up", "down", "left", "right", "pageUp", "pageDown", "f2" -> true
                 else -> false
             }
         }
-        popup?.let { return it.menu.key(event, ::dismiss, ::invalidate) }
         if (dialogs.present && event.name == "escape") return dialogs.escape()
         if (dialogs.exiting) return true
         if (event.command || event.alt || event.control) return false

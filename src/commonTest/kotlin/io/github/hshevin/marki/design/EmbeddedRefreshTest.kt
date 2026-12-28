@@ -40,6 +40,36 @@ class EmbeddedRefreshTest {
         for (retained in listOf(false, true)) Host(retained).use { it.run() }
     }
 
+    @Test fun aNewMenuAcceptsNavigationBeforeItsFirstPaintButCannotActivateAfterRemoval() = both {
+        val visible = stateOf(true)
+        var actions = 0
+        val body: Ui.() -> Unit = {
+            if (visible.value) menuButton("open", "Open") {
+                listOf(MenuEntry("pin", "Pin") { actions++ })
+            }
+        }
+        view.enableSemantics()
+        fun openMenu() {
+            draw(body)
+            val serial = view.semantics.nodes.single { it.info.id == "open" }.serial
+            assertTrue(view.perform(serial, Act.PRESS))
+            assertTrue(view.key(Key("down")))
+        }
+        openMenu()
+        draw(body)
+        assertTrue(view.semantics.nodes.single { it.info.id == "pin" }.info.focused)
+        assertTrue(view.key(Key("enter")))
+        assertEquals(1, actions)
+        openMenu()
+        visible.value = false
+        assertTrue(view.key(Key("enter")))
+        assertEquals(1, actions)
+        assertTrue(view.key(Key("escape")))
+        assertNull(ui.popup)
+        draw(body)
+        assertTrue(view.targets.isEmpty())
+    }
+
     @Test fun staleListAndFormCommandsCannotUseEarlierTargets() = both {
         val target = stateOf("A")
         val chosen = mutableListOf<String>()
