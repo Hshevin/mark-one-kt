@@ -27,8 +27,7 @@ internal class FrameClockProbe(
 
     private data class Sample(val source: FrameSource?, val native: Long, val ui: Long, val paints: Int)
 
-    fun record(surface: Surface, expected: FrameSource, requireSignal: Boolean = false) {
-        val count = 90
+    fun record(surface: Surface, expected: FrameSource, requireSignal: Boolean = false, count: Int = 90) {
         val samples = ArrayList<Sample>(count)
         val start = TimeSource.Monotonic.markNow()
         val frames = surface.frames
@@ -46,17 +45,30 @@ internal class FrameClockProbe(
             samples += Sample(frames.lastSource, frames.lastSignalNanos, start.elapsedNow().inWholeNanoseconds, paints)
             if (calls < count) request()
         }
+        println("frame-start expected=$expected target=$count paints=$paints")
         request()
-        pump { calls >= count }
+        try {
+            pump { calls >= count }
+        } finally {
+            for ((i, s) in samples.withIndex()) {
+                val delta = if (i == 0) 0 else s.ui - samples[i - 1].ui
+                println("frame index=$i source=${s.source} signal_ns=${s.native} ui_ns=${s.ui} delta_ns=$delta paints=${s.paints}")
+            }
+            val native = samples.count { it.source == expected }
+            val timeout = samples.count { it.source == FrameSource.TIMER_TIMEOUT }
+            println("frame-summary expected=$expected signal=${if (native == 0) "NONE" else "RECEIVED"} " +
+                "native=$native timeout=$timeout unavailable=${calls - native - timeout} calls=$calls siblings=$siblings " +
+                "paints=$paints armed=${frames.armed} elapsed_ns=${start.elapsedNow().inWholeNanoseconds}")
+        }
         assertEquals(count, calls)
         assertEquals(count, siblings)
         assertFalse(wrongThread)
         assertFalse(frames.armed)
         var previous = 0L
-        for ((i, s) in samples.withIndex()) {
-            val delta = if (i == 0) 0 else s.ui - samples[i - 1].ui
-            println("frame index=$i source=${s.source} signal_ns=${s.native} ui_ns=${s.ui} delta_ns=$delta paints=${s.paints}")
-            assertTrue(delta >= 0)
+        var lastUI = 0L
+        for (s in samples) {
+            assertTrue(s.ui >= lastUI)
+            lastUI = s.ui
             if (s.source == expected) {
                 assertTrue(s.native > previous)
                 previous = s.native
@@ -65,11 +77,7 @@ internal class FrameClockProbe(
                 assertEquals(0L, s.native)
             }
         }
-        val native = samples.count { it.source == expected }
-        val timeout = samples.count { it.source == FrameSource.TIMER_TIMEOUT }
-        println("frame-summary expected=$expected signal=${if (native == 0) "NONE" else "RECEIVED"} " +
-            "native=$native timeout=$timeout unavailable=${count - native - timeout} calls=$calls siblings=$siblings paints=$paints")
-        if (requireSignal) assertTrue(native > 0, "No $expected callback")
+        if (requireSignal) assertTrue(previous > 0L, "No $expected callback")
         val cancelled = surface.nextFrame { calls++ }
         cancelled.cancel()
         pause()

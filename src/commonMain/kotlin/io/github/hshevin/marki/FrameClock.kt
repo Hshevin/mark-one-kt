@@ -1,5 +1,9 @@
 package io.github.hshevin.marki
 
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
 internal enum class FrameSource {
     APPKIT_DISPLAY_LINK, GTK_FRAME_CLOCK, DXGI_VBLANK, TIMER_UNAVAILABLE, TIMER_TIMEOUT,
 }
@@ -20,6 +24,7 @@ internal interface FrameClock {
  * Timers are also used for custom peers that have no display connection. */
 internal class FrameQueue(
     private val redraw: () -> Unit,
+    private val time: TimeSource = TimeSource.Monotonic,
     private val after: (Int, () -> Unit) -> Cancellation = MainLoop::after,
 ) {
     private var clock: FrameClock? = null
@@ -28,6 +33,7 @@ internal class FrameQueue(
     private var generation = 0L
     private var lastNative = 0L
     private var timedOut = false
+    private var retryAt: TimeMark? = null
     private var dispatching = false
     private var closed = false
 
@@ -52,6 +58,7 @@ internal class FrameQueue(
         stop()
         lastNative = 0L
         timedOut = false
+        retryAt = null
         arm()
     }
 
@@ -88,7 +95,7 @@ internal class FrameQueue(
     private fun arm() {
         if (waiting == null || dispatching || armed || closed || clock?.visible == false) return
         val id = ++generation
-        val native = clock?.request { signal(id, it) } == true
+        val native = retryAt?.hasPassedNow() != false && clock?.request { signal(id, it) } == true
         val delay = if (native && !timedOut) SIGNAL_TIMEOUT_MS else FALLBACK_MS
         alarm = after(delay) {
             if (id == generation) {
@@ -102,17 +109,18 @@ internal class FrameQueue(
         if (id != generation) return
         val current = clock ?: return
         if (nanos <= 0L) {
+            // Re-enumerating adapters for every fallback frame can itself stall slow drivers.
+            // A new output or a restore always retries immediately.
             stop()
-            val retry = generation
-            alarm = after(FALLBACK_MS) {
-                if (retry == generation) deliver(FrameSource.TIMER_UNAVAILABLE, 0L)
-            }
+            retryAt = time.markNow() + 500.milliseconds
+            arm()
         } else if (nanos <= lastNative) {
             // Never consume a second group on the same refresh, or extend its watchdog.
             current.request { signal(id, it) }
         } else {
             lastNative = nanos
             timedOut = false
+            retryAt = null
             deliver(current.source, nanos)
         }
     }

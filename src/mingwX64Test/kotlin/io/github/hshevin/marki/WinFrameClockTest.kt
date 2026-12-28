@@ -9,7 +9,8 @@ import kotlin.test.*
 class WinFrameClockTest {
     private fun pump(done: () -> Boolean) = memScoped {
         var timedOut = false
-        val guard = MainLoop.after(8_000) { timedOut = true }
+        // Leave room for slow software painting under Wine and a watchdog on every sample.
+        val guard = MainLoop.after(20_000) { timedOut = true }
         val msg = alloc<MSG>()
         try {
             while (!done() && !timedOut && GetMessageW(msg.ptr, null, 0u, 0u) > 0) {
@@ -18,6 +19,27 @@ class WinFrameClockTest {
             }
             assertTrue(done(), "Windows frame probe timed out")
         } finally { guard.cancel() }
+    }
+
+    @Test fun borrowedWindowWithoutDirect2D() {
+        val probe = FrameClockProbe(::pump) { MainLoop.isMainThread }
+        val target = assertNotNull(CreateWindowExW(WS_EX_TOOLWINDOW.toUInt(), "STATIC", "MarkI frame clock",
+            WS_POPUP.toUInt(), 0, 0, 32, 32, null, null, GetModuleHandleW(null), null))
+        var redraws = 0
+        val surface = WinView(target, probe) { redraws++ }.surface
+        try {
+            ShowWindow(target, SW_SHOWNOACTIVATE)
+            probe.record(surface, FrameSource.DXGI_VBLANK, count = 12)
+            assertEquals(12, redraws)
+            surface.nextFrame { redraws++ }
+            surface.close()
+            probe.pause()
+            assertEquals(12, redraws)
+            println("frame-close outstanding=1 extra_callbacks=0")
+        } finally {
+            surface.close()
+            DestroyWindow(target)
+        }
     }
 
     @Test fun outputVerticalBlank() {

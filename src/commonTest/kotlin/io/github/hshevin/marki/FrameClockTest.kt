@@ -1,6 +1,8 @@
 package io.github.hshevin.marki
 
 import kotlin.test.*
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 /** The display and the timeout advance independently. No sleeps or screen needed. */
 internal class FakeFrameClock : FrameClock {
@@ -39,7 +41,8 @@ class FrameClockTest {
     private var alarm: (() -> Unit)? = null
     private var redraws = 0
     private val display = FakeFrameClock()
-    private val frames = FrameQueue({ redraws++ }) { milliseconds, work ->
+    private val time = TestTimeSource()
+    private val frames = FrameQueue({ redraws++ }, time) { milliseconds, work ->
         assertNull(alarm)
         delay = milliseconds
         alarm = work
@@ -167,12 +170,34 @@ class FrameClockTest {
         assertTrue(delay < timeout)
         assertNotNull(alarm)()
         assertEquals(FrameSource.TIMER_UNAVAILABLE, frames.lastSource)
+        time += 1.seconds
         display.available = false
         frames.next {}
         assertTrue(delay < timeout)
         assertNotNull(alarm)()
         assertEquals(4, redraws)
         assertEquals(FrameSource.TIMER_UNAVAILABLE, frames.lastSource)
+    }
+
+    @Test fun failedWaitBacksOffWithoutCreatingAnIdleTimerOrDelayingANewOutput() {
+        frames.next {}
+        display.pulse(0L)
+        assertNotNull(alarm)()
+        repeat(5) {
+            frames.next {}
+            assertNotNull(alarm)()
+        }
+        assertEquals(1, display.requests)
+        assertNull(alarm)
+        time += 1.seconds
+        frames.next {}
+        assertEquals(2, display.requests)
+        display.pulse(0L)
+        display.changed?.invoke()
+        assertEquals(3, display.requests)
+        display.pulse(7L)
+        assertEquals(display.source, frames.lastSource)
+        assertNull(alarm)
     }
 
     @Test fun movingTheViewAndClosingInsideACallbackRetireEveryOldTicket() {
