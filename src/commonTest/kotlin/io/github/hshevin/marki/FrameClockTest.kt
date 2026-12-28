@@ -188,6 +188,25 @@ class FrameClockTest {
         assertEquals(1, redraws)
     }
 
+    @Test fun aHostPaintCanResumeAMissedShowWithoutReplacingALiveRequest() {
+        display.visible = false
+        frames.next {}
+        frames.resumeIfNeeded()
+        assertNull(alarm)
+        display.visible = true
+        frames.resumeIfNeeded()
+        val token = assertNotNull(display.pending)
+        val timeout = assertNotNull(alarm)
+        frames.resumeIfNeeded()
+        assertSame(token, display.pending)
+        assertSame(timeout, alarm)
+        display.pulse(1L)
+        frames.resumeIfNeeded()
+        assertEquals(1, redraws)
+        assertEquals(1, display.requests)
+        assertFalse(frames.armed)
+    }
+
     @Test fun watchdogIsDistinctFromUnavailableAndRealSignalsWinAgainAfterRecovery() {
         frames.next {}
         val timeout = delay
@@ -252,6 +271,52 @@ class FrameClockTest {
         }
         assertEquals(90, redraws)
         assertTrue(elapsed < 2_000, "Repeated full wait took $elapsed ms")
+    }
+
+    @Test fun aSlowOutputRetakesTheClockAfterAMissedFirstRefresh() {
+        for (hz in listOf(24, 30, 50)) for (rounded in listOf(17, 31)) {
+            val source = FakeFrameClock()
+            var now = 0L
+            var deadline = 0L
+            var timer: (() -> Unit)? = null
+            var native = 0
+            var fallback = 0
+            val queue = FrameQueue({}, time) { ms, work ->
+                assertNull(timer)
+                deadline = now + (if (ms == 17) rounded else ms) * 1_000_000L
+                timer = work
+                Cancellation { timer = null }
+            }
+            queue.install(source)
+            fun request() {
+                queue.next {
+                    if (queue.lastSource == source.source) native++ else fallback++
+                    request()
+                }
+            }
+            fun advance(to: Long) {
+                time += (to - now).nanoseconds
+                now = to
+            }
+            request()
+            // A driver has one in-flight wait. Its completion still belongs to the old
+            // request if a timer won before that wait finished.
+            repeat(120) { index ->
+                val completion = assertNotNull(source.pending)
+                val at = 100_000_000L + index * (1_000_000_000L / hz)
+                while (deadline < at) {
+                    advance(deadline)
+                    assertNotNull(timer)()
+                }
+                advance(at)
+                if (completion === source.pending) source.pulse(now) else completion(now)
+            }
+            assertTrue(fallback > 0)
+            assertTrue(native >= 90, "Only $native of 120 signals at $hz Hz with a $rounded ms fallback")
+            assertEquals(source.source, queue.lastSource)
+            queue.close()
+            assertNull(timer)
+        }
     }
 
     @Test fun reducedMotionReleasesTheLastLiveRegionAndManualPlaybackNeverArmsTheDisplay() {

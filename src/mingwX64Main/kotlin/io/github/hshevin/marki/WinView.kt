@@ -119,6 +119,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
             surface.nativeViews?.clear()
             return access.hide()
         }
+        surface.frames.resumeIfNeeded()
         val moved = origin.x != area.x || origin.y != area.y
         if (moved) origin = area.topLeft
         density = scale
