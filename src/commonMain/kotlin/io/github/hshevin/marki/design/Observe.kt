@@ -8,6 +8,8 @@ import kotlin.reflect.KProperty
 class ObservableState<T>(initial: T) {
     private var stored = initial
     private val subscribers = mutableSetOf<UiObservation>()
+    internal var revision = 0L
+        private set
 
     var value: T
         get() {
@@ -18,7 +20,8 @@ class ObservableState<T>(initial: T) {
             requireEventWrite()
             if (stored == next) return
             stored = next
-            for (observer in subscribers) observer.changed()
+            revision++
+            for (observer in subscribers) observer.changed(this)
         }
 
     operator fun getValue(owner: Any?, property: KProperty<*>) = value
@@ -42,13 +45,36 @@ internal fun requireEventWrite() {
 }
 
 private class ReadPass(private val observe: Boolean) {
-    var values: MutableSet<ObservableState<*>>? = null
+    var region: MutableMap<ObservableState<*>, Long>? = null
+    var values: MutableMap<ObservableState<*>, Rect?>? = null
     fun read(value: ObservableState<*>) {
+        val reads = region
+        if (reads != null) reads[value] = value.revision else subscribe(value, null)
+    }
+
+    fun subscribe(value: ObservableState<*>, area: Rect?) {
         if (!observe) return
-        val dependencies = values ?: mutableSetOf<ObservableState<*>>().also { values = it }
-        dependencies += value
+        val dependencies = values ?: mutableMapOf<ObservableState<*>, Rect?>().also { values = it }
+        // One read outside a bounded declaration makes the entire subscription unbounded.
+        dependencies[value] = if (area == null || value !in dependencies) area else dependencies[value]?.union(area)
     }
 }
+
+internal fun regionReads(reads: MutableMap<ObservableState<*>, Long>, declare: () -> Unit) {
+    val pass = checkNotNull(Reading.current)
+    val previous = pass.region
+    pass.region = reads
+    try { declare() } finally { pass.region = previous }
+}
+
+/** Replayed declarations must contribute to the new read set too. */
+internal fun subscribeReads(reads: Set<ObservableState<*>>, area: Rect?) {
+    val pass = checkNotNull(Reading.current)
+    for (value in reads) pass.subscribe(value, area)
+}
+
+// The single bridge to Surface damage tracking. Older hosts redraw the whole view.
+private fun Surface.invalidateReads(@Suppress("UNUSED_PARAMETER") area: Rect?) = invalidateObserved()
 
 /**
  * Optional read tracking for custom scenes. [UiState.paint] already tracks its own reads.
@@ -58,12 +84,12 @@ private class ReadPass(private val observe: Boolean) {
 class UiObservation(private val host: Surface) {
     constructor(window: Window) : this(window.surface)
 
-    private var subscriptions: Set<ObservableState<*>> = emptySet()
+    private var subscriptions: Map<ObservableState<*>, Rect?> = emptyMap()
     private var lifetime: Cancellation? = null
     private var revision = 0
     private var reading = false
 
-    internal fun changed() = host.invalidateObserved()
+    internal fun changed(state: ObservableState<*>) = host.invalidateReads(subscriptions[state])
 
     fun <T> observe(draw: () -> T): T {
         check(!reading && !host.closed) { "An observation requires a live, non-reentrant region" }
@@ -74,7 +100,7 @@ class UiObservation(private val host: Surface) {
         reading = true
         try {
             val result = draw()
-            if (revision == token && !host.closed) replace(pass.values ?: emptySet())
+            if (revision == token && !host.closed) replace(pass.values ?: emptyMap())
             return result
         } finally {
             reading = false
@@ -82,9 +108,9 @@ class UiObservation(private val host: Surface) {
         }
     }
 
-    private fun replace(next: Set<ObservableState<*>>) {
-        for (state in subscriptions) if (state !in next) state.unsubscribe(this)
-        for (state in next) if (state !in subscriptions) state.subscribe(this)
+    private fun replace(next: Map<ObservableState<*>, Rect?>) {
+        for (state in subscriptions.keys) if (state !in next) state.unsubscribe(this)
+        for (state in next.keys) if (state !in subscriptions) state.subscribe(this)
         subscriptions = next
         if (next.isEmpty()) {
             lifetime?.cancel()
@@ -94,7 +120,7 @@ class UiObservation(private val host: Surface) {
 
     fun clear() {
         revision++
-        replace(emptySet())
+        replace(emptyMap())
     }
 }
 

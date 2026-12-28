@@ -46,6 +46,7 @@ class UiState(
     internal val forms = Forms(this)
     private val dialogs = Dialogs(this)
     private val observation = host?.let(::UiObservation)
+    private val regions = RegionStore()
     internal var transitions = if (host != null && animate) Transitions({ _, ready -> host.nextFrame(ready) }) {} else null
         private set
     private var timeline = host?.let { Timeline(it::invalidateObserved) }
@@ -60,7 +61,7 @@ class UiState(
 
     internal fun invalidate() { host?.invalidate() }
 
-    /** All callbacks are rebuilt from the current application state, including input-only passes. */
+    /** Rebuild declarations on every pass except for explicitly keyed [Ui.region] subtrees. */
     fun paint(
         scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver? = null, body: Ui.() -> Unit,
     ) {
@@ -72,26 +73,39 @@ class UiState(
     private fun render(
         scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver?, body: Ui.() -> Unit,
     ) {
-        region = bounds
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
+        val pass = RegionPass(regions, scene.regionEnvironment())
+        val previousRegion = region
+        val previousViewport = scroll.viewport
+        val previousContent = scroll.maximum + previousViewport
+        val previousOffset = scroll.offset
         val reduced = transitions == null || theme.motion.reduced
         transitions?.begin(reduced = reduced)
         val effects = timeline
         effects?.begin(transitions?.now ?: 0L)
+        val registry = IdRegistry(regionId, effects, reduced, pass)
         try {
-            contents(scene, bounds, theme, observer, body, IdRegistry(regionId, effects, reduced))
+            contents(scene, bounds, theme, observer, body, registry)
             effects?.end()
-            if (host?.closed == true) return clear()
-            if (effects?.retained == true) {
+            if (host?.closed == true || pass.cancelled) return clear()
+            transitions?.end(effects?.running == true)
+            pass.commit()
+            region = bounds
+            if (effects?.retained == true || regions.entries.isNotEmpty()) {
                 if (lifetime == null && host != null) lifetime = host.whenClosed(::clear)
             } else endLifetime()
-            transitions?.end(effects?.running == true)
         } catch (failure: Throwable) {
-            endLifetime()
+            pass.abort()
+            if (!pass.cancelled) {
+                region = previousRegion
+                scroll.layout(previousContent, previousViewport)
+                scroll.scrollTo(previousOffset)
+            }
+            if (regions.entries.isEmpty()) endLifetime()
             effects?.clear()
             transitions?.clear()
             throw failure
-        }
+        } finally { registry.finish() }
     }
 
     private fun endLifetime() {
@@ -106,13 +120,15 @@ class UiState(
         val barId = "$regionId.scroll"
         Ui(root, theme, registry).body()
         root.measureTree(scene)
-        root.reflow(scene, bounds.w)
+        root.reflow(scene, bounds.w, probe = true)
         val bar = if (root.minHeight > bounds.h) minOf(10.0, bounds.w / 4) else 0.0
         val width = bounds.w - bar
         if (bar > 0) root.reflow(scene, width)
+        registry.regions?.finishProbes(scene)
         val height = maxOf(bounds.h, root.minHeight)
         scroll.layout(height, bounds.h)
         root.arrange(Rect(0.0, -scroll.offset, width, height))
+        registry.regions?.placed(scene, bounds, host, registry.dialog != null || popup != null)
         visible.clear()
         forms.clear()
         popup?.anchor = null
@@ -267,6 +283,7 @@ class UiState(
         endLifetime()
         timeline?.clear()
         observation?.clear()
+        regions.clear()
         dismiss()
         transitions?.clear()
         lists.clear()

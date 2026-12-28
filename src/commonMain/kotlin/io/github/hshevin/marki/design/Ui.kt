@@ -9,6 +9,7 @@ annotation class UiDsl
 @UiDsl
 class Ui internal constructor(
     private val container: Node, val theme: Theme, internal val registry: IdRegistry, val ids: UiIds = UiIds.Root,
+    internal val stretchedColumn: Boolean = true,
 ) {
     internal fun add(node: Node) {
         reserve(node.id, node.component)
@@ -19,10 +20,12 @@ class Ui internal constructor(
 
     internal fun scoped(path: UiIds, type: String): Ui {
         registry.register(path.prefix, type, container, scope = true)
-        return Ui(container, theme, registry, path)
+        return Ui(container, theme, registry, path, stretchedColumn)
     }
 
-    internal fun child(node: Node) = Ui(node, theme, registry, ids)
+    internal fun child(node: Node) = Ui(node, theme, registry, ids,
+        stretchedColumn && node.group?.axis == Axis.VERTICAL && node.group.align == Align.STRETCH &&
+            (node.layer == null || node.component == "Region") && node.layoutMotion == null && node.component != "Dialog")
 
     internal fun group(
         id: String, component: String, size: Size, group: Group, content: Ui.() -> Unit,
@@ -36,7 +39,7 @@ class Ui internal constructor(
     fun themed(theme: Theme, content: Ui.() -> Unit) {
         val local = if (this.theme.motion.reduced && !theme.motion.reduced)
             theme.copy(motion = theme.motion.copy(reduced = true)) else theme
-        Ui(container, local, registry, ids).content()
+        Ui(container, local, registry, ids, stretchedColumn).content()
     }
 
     /** 沿横向分配宽度，按子项最小宽度换行。关闭 wrap 前先检查窄窗。 */
