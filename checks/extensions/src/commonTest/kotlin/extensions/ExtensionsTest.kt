@@ -262,6 +262,79 @@ class ExtensionsTest {
         }
     }
 
+    @Test fun sliderHasOneGestureOneCommitAndNoStaleTarget() {
+        for (density in listOf(1.0, 1.25, 2.0)) Screen(density).use { s ->
+            val model = stateOf(35.0)
+            val subject = stateOf("A")
+            val commits = mutableListOf<Double>()
+            val updates = mutableListOf<Double>()
+            s.body = {
+                val current = subject.value
+                quality("track", model.value, current, change = {
+                    if (subject.value == current) {
+                        updates += it
+                        model.value = it
+                    }
+                }, commit = commits::add)
+                quality("disabled", 20.0, "B", enabled = false, change = { fail("disabled") })
+            }
+            s.draw()
+            val track = s.node("track")
+            val bounds = s.hit("track").at
+            val low = Pt(bounds.left - 80.0, bounds.centerY)
+            val high = Pt(bounds.right + 80.0, bounds.centerY)
+            assertEquals("导出质量", track.info.name)
+            assertEquals(ControlRange(0.0, 100.0, 35.0, 5.0, Axis.HORIZONTAL), track.info.range)
+            assertTrue(s.node("disabled").info.acts.isEmpty())
+            assertFalse(s.surface.perform(s.node("disabled").serial, Act.INCREMENT))
+            s.surface.press(bounds.center)
+            assertEquals(50.0, model.value)
+            s.draw()
+            s.surface.move(high)
+            assertEquals(100.0, model.value)
+            s.press("escape")
+            assertEquals(35.0, model.value)
+            assertTrue(commits.isEmpty())
+            s.surface.release(low)
+            s.draw()
+            s.surface.press(bounds.center)
+            s.surface.move(high)
+            s.surface.release(low)
+            assertEquals(0.0, model.value)
+            assertEquals(listOf(0.0), commits)
+            s.draw()
+            assertTrue(s.surface.perform(track.serial, Act.FOCUS))
+            s.draw()
+            assertTrue(s.node("track").info.focused)
+            s.press("right")
+            s.press("up")
+            assertEquals(10.0, model.value)
+            s.press("end")
+            s.press("left")
+            assertEquals(95.0, model.value)
+            s.press("home")
+            s.draw()
+            assertEquals(0.0, model.value)
+            assertTrue(s.surface.perform(track.serial, Act.INCREMENT))
+            assertTrue(s.surface.perform(track.serial, Act.SET_VALUE, "70"))
+            assertTrue(s.surface.perform(track.serial, Act.DECREMENT))
+            assertEquals(65.0, model.value)
+            assertFalse(s.surface.perform(track.serial, Act.SET_VALUE, "101"))
+            assertFalse(s.surface.perform(track.serial, Act.SET_VALUE, "NaN"))
+            assertEquals(listOf(0.0, 5.0, 10.0, 100.0, 95.0, 0.0, 5.0, 70.0, 65.0), commits)
+            s.draw()
+            s.surface.press(bounds.center)
+            val count = updates.size
+            subject.value = "B"
+            s.draw()
+            s.surface.move(low)
+            s.surface.release(low)
+            assertEquals(count, updates.size)
+            assertEquals(65.0, commits.last())
+            assertFalse(s.surface.perform(track.serial, Act.INCREMENT))
+        }
+    }
+
     @Test fun nativeFieldCommandsRunInsideOutAndNeverInterruptComposition() = Screen().use { s ->
         val events = mutableListOf<String>()
         val field = TextField("query", "Query", onSubmit = { fail("unexpected submit") })

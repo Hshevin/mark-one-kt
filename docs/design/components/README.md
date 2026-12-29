@@ -38,6 +38,7 @@
 | [ColorPicker · 颜色选择器](ColorPicker.md) | 可嵌入的 RGBA 选择器。状态保存在声明块外，确认后读取 value，取消还原草稿。 |
 | [Layout · 自定义布局](Layout.md) | 按自定义策略测量并放置真实子控件。坐标相对容器，内容、命中和读屏范围一起裁剪。 |
 | [Control · 自定义控件](Control.md) | 自定义可操作控件。按分配宽度测高，在局部坐标绘制，点击、回车、空格和读屏使用同一个 onPress。 |
+| [RangeControl · 拖动数值](RangeControl.md) | 自定义可拖动数值控件。按起始局部坐标预览，松开提交，Esc 取消。提供键盘与读屏调节。 |
 | [InputGroup · 输入分组](InputGroup.md) | 按焦点或命中接收子项未处理的按键、字段命令和滚轮。返回 false 可传给外层，子项按无间距纵列排列。 |
 | [Custom · 自绘区域](Custom.md) | 在裁剪后的局部坐标绘制画布。内部的语义和命中由绘制者通过 Scene 注册。 |
 

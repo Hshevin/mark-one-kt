@@ -214,7 +214,8 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         override fun accessibilityRole() = when (info?.role) {
             Role.BUTTON -> NSAccessibilityButtonRole
             Role.CHECK_BOX -> NSAccessibilityCheckBoxRole
-            Role.DRAG_HANDLE, Role.SPLITTER -> NSAccessibilitySplitterRole
+            Role.DRAG_HANDLE -> if (info?.range != null) NSAccessibilitySliderRole else NSAccessibilitySplitterRole
+            Role.SPLITTER -> NSAccessibilitySplitterRole
             Role.TEXT, Role.STATUS -> NSAccessibilityStaticTextRole
             Role.FIELD -> if (info?.multiline == true) NSAccessibilityTextAreaRole else NSAccessibilityTextFieldRole
             Role.GROUP -> NSAccessibilityGroupRole

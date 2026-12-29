@@ -156,24 +156,47 @@ internal fun Ui.control(
     onPress: ControlAction.() -> Unit, onKey: (ControlAction.(Key) -> Boolean)? = null,
     onWheel: ((Double, Double) -> Boolean)? = null, draw: ControlDraw.() -> Unit,
 ) {
+    measuredControl(id, "Control", skin, role, enabled, selected, subject, size, measure, draw) { key, at ->
+        val input = if (enabled && state.input.collecting && scene.acceptsInput && scene.nativeClip(at) != null)
+            ControlInput(state, key, scene.scoped(subject), name, role, onPress, onKey, onWheel) else null
+        if (input != null) bind(key, at, input, subject)
+        scene.item(key, at, name, selected, enabled, subject = subject, role = role, hint = hint,
+            onFocus = input?.let { it::focus }) { input?.press() }
+    }
+}
+
+/** 自定义可拖动数值控件。按起始局部坐标预览，松开提交，Esc 取消。提供键盘与读屏调节。 */
+fun Ui.rangeControl(
+    id: String, name: String, input: RangeInput, enabled: Boolean = true, subject: String? = null,
+    hint: String? = null, size: Size = Size.Natural, measure: ControlMeasure.() -> ControlSize,
+    draw: ControlDraw.() -> Unit,
+) {
+    require(name.isNotBlank()) { "Give the control a readable name" }
+    measuredControl(id, "RangeControl", null, Role.DRAG_HANDLE, enabled, false, subject, size, measure, draw) { key, at ->
+        scene.rangeInput(key, name, at, input, enabled, subject, hint)
+    }
+}
+
+private fun Ui.measuredControl(
+    id: String, type: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
+    subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize, draw: ControlDraw.() -> Unit,
+    register: Frame.(String, Rect) -> Unit,
+) {
     val key = ids[id]
     val style = theme
-    add(Node(key, skin?.component ?: "Control", style, size, ink = skin?.ink ?: InkBounds.box,
+    add(Node(key, skin?.component ?: type, style, size, ink = skin?.ink ?: InkBounds.box,
         unboundedInk = skin?.unbounded == true, measure = { scene ->
-        val natural = ControlMeasure(scene, style, null).run(measure)
-        Extent(natural.width, natural.height, natural.minimumWidth)
-    }, heightAt = if (skin != null) null else { scene, width -> ControlMeasure(scene, style, width).run(measure).height },
-        draw = { _, at, background ->
+            val natural = ControlMeasure(scene, style, null).run(measure)
+            Extent(natural.width, natural.height, natural.minimumWidth)
+        }, heightAt = if (skin != null) null else { scene, width ->
+            ControlMeasure(scene, style, width).run(measure).height
+        }, draw = { _, at, background ->
             val scope = scene.scoped(subject)
             val open = enabled && state.popup?.let { it.id == key && it.subject == scope } == true
             if (open) anchorPopup(at)
             val status = control(key, enabled, selected, role, subject)
-            val input = if (enabled && state.input.collecting && scene.acceptsInput && scene.nativeClip(at) != null)
-                ControlInput(state, key, scope, name, role, onPress, onKey, onWheel) else null
-            if (input != null) bind(key, at, input, subject)
             val painter = ControlDraw(this, key, at, style, background, status, open, clipped = skin == null)
             if (skin == null) scene.inside(at) { painter.run(draw) } else painter.run(draw)
-            scene.item(key, at, name, selected, enabled, subject = subject, role = role, hint = hint,
-                onFocus = input?.let { it::focus }) { input?.press() }
+            register(key, at)
         }))
 }

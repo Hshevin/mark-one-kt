@@ -62,6 +62,16 @@ control("spacing", "行距 · $value", subject = documentId, measure = {
 
 [独立的网格和下拉选择工程](../../checks/extensions) 展示了按宽度换行、系统字段、菜单取消、跳过禁用项和宿主快捷键。它可以直接用原有的单一坐标编译。
 
+## 可拖动的数值
+
+[rangeControl](components/RangeControl.md) 与按钮使用相同的 `ControlMeasure` 和 `ControlDraw`。在自绘区里也可直接调用 `scene.rangeInput` 注册手势和读屏，选色器的四条通道用的是同一实现。应用在声明时提供当前值、最小值、最大值、步长和方向。
+
+- `valueAt` 收到按下时控件的完整局部矩形和相对它的坐标，拖出边缘时坐标可能超出范围。这里定义轨道内边距、方向和取整方式。框架把结果限定在区间内。键盘和读屏按 `ControlRange.step` 增减。
+- 从按下开始预览，`onChange` 更新业务对象。松开时 `onCommit` 提交一次，Esc 或中断时 `onCancel` 收到初始值，默认用 `onChange` 还原。需要保存组合草稿时在 `onBegin` 记录快照。目标可替换时传 `subject`，回调捕获当前对象，不能按可变下标回写。
+- 调节控件保留 `Role.DRAG_HANDLE` 并提供 `range`。原生读屏将这个组合识别为滑块，普通拖动柄保持原角色。按 F6、Tab 聚焦后，方向键按步长改变，Home 和 End 移到两端。读屏可以指定范围内的值，或递增、递减。禁用项只提供描述。
+
+[独立消费端](../../checks/extensions/src/commonMain/kotlin/extensions/Quality.kt) 包含带边距和步长的导出质量示例。
+
 ## 输入经过哪些目标
 
 同一份布局产生控件、按键目标、滚动范围和字段命令。只有完整声明成功后才替换上一份路由。被撤下的页面不能执行旧动作。宿主在输入法组合期间保留按键，弹出菜单从打开当次就接管导航，模态对话框只允许自己这一层的控件参与。原生编辑器的 Enter 或 Esc 优先交给拥有该字段的控件。

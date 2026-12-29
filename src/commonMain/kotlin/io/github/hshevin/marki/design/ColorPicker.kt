@@ -193,29 +193,24 @@ private fun Scene.pickerTrack(
         circle(center, 6.5, ink.paper)
         circle(center, 4.5, color.withAlpha(255))
     }
-    fun set(value: Double) {
-        if (picker.session != session || !value.isFinite()) return
-        picker.edit(input, value.roundToInt().coerceIn(0, 255).toString())
-        host?.invalidateContent()
-    }
     var undo: (() -> Unit)? = null
-    previewDrag(id, box, input.title, cancel = {
-        undo?.invoke()
-        undo = null
-        host?.invalidateContent()
-    }, finish = { undo = null }) { point ->
-        if (session != picker.session) return@previewDrag
-        if (undo == null) undo = picker.checkpoint()
-        set(((point.x - rail.left) / rail.w).coerceIn(0.0, 1.0) * 255)
-    }
-    if (describing) adjustable(id, input.title, box, Role.SCROLL_BAR,
-        ControlRange(0.0, 255.0, color.channel(input).toDouble(), 1.0, Axis.HORIZONTAL), null,
-        { picker.draft.channel(input).toDouble() }) { value ->
-        if (session == picker.session) {
-            host?.finishText()
-            if (host?.closed != true && host?.staleModel != true) set(value)
-        }
-    }
+    val range = ControlRange(0.0, 255.0, color.channel(input).toDouble(), 1.0, Axis.HORIZONTAL)
+    rangeInput(id, input.title, box, RangeInput(range,
+        valueAt = { point, _ -> (((point.x - 8.0) / rail.w).coerceIn(0.0, 1.0) * 255).roundToInt().toDouble() },
+        onBegin = { if (session == picker.session) undo = picker.checkpoint() },
+        onCancel = {
+            if (session == picker.session) undo?.invoke()
+            undo = null
+        },
+        onCommit = { undo = null },
+        onChange = { value ->
+            if (session == picker.session) {
+                if (host?.focused != null) host.finishText()
+                if (session == picker.session && host?.closed != true)
+                    picker.edit(input, value.roundToInt().toString())
+            }
+        },
+    ))
 }
 
 private fun Scene.swatch(at: Rect, color: Rgba, ink: Colors) {

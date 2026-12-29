@@ -101,16 +101,16 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     ): Boolean {
         val entry = target(serial, act) ?: return false
         val custom = entry.action
-        if (custom != null) return custom(act, text)
+        if (custom != null) {
+            val accepted = custom(act, text)
+            if (accepted && act == Act.FOCUS && entry.info.slider && target(serial, act) === entry)
+                focus(serial, entry)
+            return accepted
+        }
         val hit = entry.hit ?: return false
         if (hit.passive || hit.track != null || hit !in targets) return false
         when (act) {
-            Act.FOCUS -> {
-                tree?.focus(serial)
-                focusVersion++
-                entry.onFocus?.invoke()
-                invalidate()
-            }
+            Act.FOCUS -> focus(serial, entry)
             Act.PRESS -> {
                 current = false
                 invalidate()
@@ -120,6 +120,13 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
             else -> return false
         }
         return true
+    }
+
+    private fun focus(serial: Long, entry: Binding) {
+        tree?.focus(serial)
+        focusVersion++
+        entry.onFocus?.invoke()
+        invalidate()
     }
 
     internal fun detach() {
@@ -156,7 +163,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         // Keep capture until release, but a vanished button cannot resume an earlier click.
         val first = held
         if (first != null && !interrupted && (
-                first.track == null && targets.none { first.matchesButton(it) } || missingLayerDrag(first))) {
+                first.track == null && targets.none { first.matchesButton(it) } || missingTrackedTarget(first))) {
             interrupted = true
             if (over == first.id) over = null
         }
@@ -165,9 +172,10 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         return draw(targets, over, pressedId)
     }
 
-    // Keep the drag's initial coordinates, but a hidden layer cannot receive move or finish.
-    private fun missingLayerDrag(first: Hit) = first.inLayer && first.track != null && targets.none {
-        it.inLayer && it.id == first.id && it.role == first.role && it.subject == first.subject &&
+    // Keep the original coordinates while the exact preview or transformed target is present.
+    private fun missingTrackedTarget(first: Hit) = (first.inLayer || first.previewTrack) && first.track != null && targets.none {
+        it.inLayer == first.inLayer && it.previewTrack == first.previewTrack &&
+            it.id == first.id && it.role == first.role && it.subject == first.subject &&
             it.owner === first.owner && it.track != null
     }
 
@@ -207,7 +215,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     internal fun hover(point: Pt): Hit? {
         val capture = held
         if (capture != null && !interrupted) {
-            if (missingLayerDrag(capture)) interrupted = true else track(capture, point)
+            if (missingTrackedTarget(capture)) interrupted = true else track(capture, point)
         }
         val next = targets.hitAt(point)
         val previous = over
@@ -221,7 +229,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
 
     internal inline fun release(point: Pt, activate: (Hit) -> Unit) {
         val first = held ?: return
-        val valid = !interrupted && !missingLayerDrag(first)
+        val valid = !interrupted && !missingTrackedTarget(first)
         interrupted = false
         held = null
         val last = targets.hitAt(point)

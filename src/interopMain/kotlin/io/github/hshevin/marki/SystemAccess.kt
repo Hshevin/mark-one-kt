@@ -47,7 +47,7 @@ internal fun Semantics.withNativeNodes(send: (CPointer<KitAccessNode>?, Int, Lon
             slot.name = info.name.cstr.ptr
             slot.value = if (info.password) null else info.value?.cstr?.ptr
             slot.hint = info.hint.orEmpty().cstr.ptr
-            slot.role = info.role.ordinal + 1
+            slot.role = if (info.slider) MARKI_ROLE_SLIDER else info.role.ordinal + 1
             slot.actions = info.acts.fold(0) { bits, act -> bits or (1 shl (act.ordinal + 1)) }
             slot.enabled = info.enabled.bit()
             slot.selected = info.selected.bit()

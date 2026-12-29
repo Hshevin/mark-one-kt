@@ -162,6 +162,28 @@ class MacAccessTest {
         }
     }
 
+    @Test fun adjustableHandleExposesASliderWithRangeAndExactActions() {
+        var quality = 30.0
+        window({ _, scene ->
+            scene.rangeInput("quality", "Quality", Rect(8.0, 10.0, 188.0, 42.0), RangeInput(
+                ControlRange(0.0, 100.0, quality, 5.0, Axis.HORIZONTAL), { p, _ -> p.x }, { quality = it },
+            ))
+        }) {
+            val track = surface.child("quality") as NSAccessibilityElement
+            assertEquals(NSAccessibilitySliderRole, track.accessibilityRole())
+            assertEquals(0.0, (track.accessibilityMinValue() as NSNumber).doubleValue)
+            assertEquals(100.0, (track.accessibilityMaxValue() as NSNumber).doubleValue)
+            assertTrue(track.accessibilityPerformIncrement())
+            frame()
+            assertEquals(35.0, quality)
+            track.setAccessibilityValue(NSNumber(double = 62.5))
+            frame()
+            assertEquals(62.5, (track.accessibilityValue() as NSNumber).doubleValue)
+            assertTrue(track.accessibilityPerformDecrement())
+            assertEquals(57.5, quality)
+        }
+    }
+
     @Test fun nativeEditingReplacesOneFieldAndCompositionBlocksOtherActions() {
         val read = TextField("read", "Read only", "Original", readOnly = true)
         val field = TextField("editable", "Title")

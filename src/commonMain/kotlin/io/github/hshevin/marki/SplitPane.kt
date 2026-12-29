@@ -79,7 +79,7 @@ class SplitPane(
         scene.scope("split-$axis") {
             if (scene.describing) {
                 val range = ControlRange(minimum, maximum, position, minOf(10.0, maximum - minimum), axis.other)
-                scene.adjustable(id, name, at, Role.SPLITTER, range, null, { value }, ::resize)
+                scene.adjustable(id, name, at, Role.SPLITTER, range, null, { value }, change = ::resize)
             }
             var start: Double? = null
             scene.previewDrag(id, at, name, cancel = {

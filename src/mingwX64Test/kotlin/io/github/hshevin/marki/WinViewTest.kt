@@ -337,6 +337,34 @@ class WinViewTest {
         }
     }
 
+    @Test fun automationReadsSliderRoleAndAdjustsAValueOnTheWindowThread() =
+        embedded(object : SurfaceContent {}) { view, window ->
+            val surface = view.surface
+            var value = 35.0
+            val box = Rect(0.0, 0.0, 220.0, 48.0)
+            surface.enableSemantics()
+            view.paint(LayoutCanvas, box, 1.0, null) {
+                surface.frame(1.0) { hits, over, down ->
+                    val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
+                    surface.describe(scene, box) {
+                        scene.rangeInput("quality", "Quality", box, RangeInput(
+                            ControlRange(0.0, 100.0, value, 5.0, Axis.HORIZONTAL), { p, _ -> p.x },
+                            { check(MainLoop.isMainThread); value = it },
+                        ))
+                    }
+                }
+            }
+            automation(window) {
+                assertEquals(50015, type(find("Quality")))
+                val track = first(fragment(view.access))
+                assertEquals(1, orientation(track))
+                val provider = pattern(track, 10003)
+                assertTrue(setRange(provider, 110.0) < 0)
+                assertEquals(0, setRange(provider, 62.5))
+                onWindow { assertEquals(62.5, value) }
+            }
+        }
+
     @Test fun automationAdjustsHorizontalScrollingAndTheVerticalSplitter() =
         embedded(object : SurfaceContent {}) { view, window ->
             val surface = view.surface

@@ -223,6 +223,25 @@ internal class SurfaceAccess(
             enable()
             navigating = true
         }
+        val focused = controls.focusedSerial
+        if (focused != null && !event.shift) {
+            val info = snapshot.nodes.firstOrNull { it.serial == focused }?.info
+            if (info?.slider == true) {
+                val range = checkNotNull(info.range)
+                when (event.name) {
+                    "left", "down" -> perform(focused, Act.DECREMENT, null)
+                    "right", "up" -> perform(focused, Act.INCREMENT, null)
+                    "home" -> perform(focused, Act.SET_VALUE, range.minimum.toString())
+                    "end" -> perform(focused, Act.SET_VALUE, range.maximum.toString())
+                    else -> return navigation(event)
+                }
+                return true
+            }
+        }
+        return navigation(event)
+    }
+
+    private fun navigation(event: Key): Boolean {
         if (!navigating) return false
         // Hand the whole navigation sequence, including the next Enter, back to the list.
         when (event.name) {

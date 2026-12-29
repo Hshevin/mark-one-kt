@@ -8,6 +8,7 @@ val formats = listOf(Choice("pdf", "PDF"), Choice("paper", "打印机未连接",
 fun main() {
     val design = DesignSystem()
     runWindow(design.options("org.example.export", "导出选项", 760, 420)) { window ->
+        val quality = stateOf(75.0)
         val selection = stateOf("pdf")
         val query = TextField("filter", "搜索文件")
         val note = stateOf("选择导出格式")
@@ -28,6 +29,9 @@ fun main() {
                     }
                     text("hint", "缩窄窗口，观察文字重新换行和控件重新排列。")
                     text("keyboard", "按 F6 和 Tab 移动焦点，空格展开，Esc 取消。")
+                }
+                quality("quality", quality.value, "export", change = { quality.value = it }) {
+                    note.value = "已设置导出质量 $it%"
                 }
                 text("status", note.value)
             }

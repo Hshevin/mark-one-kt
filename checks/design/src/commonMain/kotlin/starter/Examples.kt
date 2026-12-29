@@ -272,3 +272,20 @@ fun Ui.exampleInputGroup(query: TextField, search: (String) -> Unit) {
         submit
     }) { searchField(query) }
 }
+
+// 用控件内的原始局部坐标计算数值。拖动可越过裁剪区域，取消时默认恢复按下前的值。
+fun Ui.exampleRangeControl(value: Double, change: (Double) -> Unit) {
+    val input = RangeInput(
+        ControlRange(0.0, 100.0, value, 1.0, Axis.HORIZONTAL),
+        valueAt = { point, box -> kotlin.math.round(100 * point.x / box.w) },
+        onChange = change,
+    )
+    rangeControl("brightness", "显示亮度", input, measure = {
+        ControlSize(textWidth("显示亮度 100%") + 112, theme.sizes.row, 112.0)
+    }) {
+        val y = bounds.h - 5
+        text("显示亮度 ${value.toInt()}%", bounds.copy(h = y - 2))
+        fill(Rect(0.0, y, bounds.w, 4.0), theme.palette.divider)
+        fill(Rect(0.0, y, bounds.w * value / 100, 4.0), theme.palette.accent)
+    }
+}

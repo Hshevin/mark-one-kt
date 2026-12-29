@@ -162,6 +162,7 @@ static AtkRole node_role(AtkObject *object) {
         case MARKI_ROLE_MENU_ITEM: return ATK_ROLE_MENU_ITEM;
         case MARKI_ROLE_LIST: return ATK_ROLE_LIST;
         case MARKI_ROLE_SCROLL_BAR: return ATK_ROLE_SCROLL_BAR;
+        case MARKI_ROLE_SLIDER: return ATK_ROLE_SLIDER;
         case MARKI_ROLE_GROUP: return ATK_ROLE_GROUPING;
         case MARKI_ROLE_STATUS: return ATK_ROLE_STATUSBAR;
         case MARKI_ROLE_CHECK_BOX: return ATK_ROLE_CHECK_BOX;
@@ -203,7 +204,7 @@ static AtkStateSet *node_states(AtkObject *object) {
         if (info->read_only) atk_state_set_add_state(states, ATK_STATE_READ_ONLY);
         else if (info->enabled) atk_state_set_add_state(states, ATK_STATE_EDITABLE);
     }
-    if (info->role == MARKI_ROLE_SCROLL_BAR || info->role == MARKI_ROLE_SPLITTER)
+    if (info->role == MARKI_ROLE_SCROLL_BAR || info->role == MARKI_ROLE_SPLITTER || info->role == MARKI_ROLE_SLIDER)
         atk_state_set_add_state(states, info->orientation == MARKI_HORIZONTAL ? ATK_STATE_HORIZONTAL : ATK_STATE_VERTICAL);
     return states;
 }
@@ -571,6 +572,7 @@ static void node_update(KitNode *node, const KitAccessNode *next, long long focu
 static GType node_type(int role) {
     switch (role) {
         case MARKI_ROLE_SPLITTER:
+        case MARKI_ROLE_SLIDER:
         case MARKI_ROLE_SCROLL_BAR: return marki_range_get_type();
         case MARKI_ROLE_LIST: return marki_list_get_type();
         case MARKI_ROLE_FIELD: return marki_field_get_type();

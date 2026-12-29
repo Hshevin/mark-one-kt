@@ -488,6 +488,7 @@ static int controlType(int role) {
         case MARKI_ROLE_MENU:        return 50009;
         case MARKI_ROLE_MENU_ITEM:   return 50011;
         case MARKI_ROLE_SCROLL_BAR:  return 50014;
+        case MARKI_ROLE_SLIDER:      return 50015;
         case MARKI_ROLE_STATUS:      return 50017;
         case MARKI_ROLE_TEXT:        return 50020;
         case MARKI_ROLE_GROUP:       return 50026;
@@ -506,7 +507,8 @@ static bool supports(const Node &item, int kind) {
         case SelectionId: return item.role == MARKI_ROLE_LIST;
         case SelectionItemId: return item.role == MARKI_ROLE_ITEM;
         case ValueId: return item.role == MARKI_ROLE_FIELD;
-        case RangeId: return item.role == MARKI_ROLE_SCROLL_BAR || item.role == MARKI_ROLE_SPLITTER;
+        case RangeId: return item.role == MARKI_ROLE_SCROLL_BAR || item.role == MARKI_ROLE_SPLITTER ||
+                             item.role == MARKI_ROLE_SLIDER;
         case ScrollItemId: return can(item, MARKI_ACT_REVEAL);
         default: return false;
     }

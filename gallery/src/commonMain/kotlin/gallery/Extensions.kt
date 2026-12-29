@@ -40,3 +40,27 @@ internal fun Ui.exampleInputGroup(model: GalleryModel) {
         }
     }
 }
+
+internal fun Ui.exampleRangeControl(model: GalleryModel) {
+    val value = model.brightness
+    val input = RangeInput(
+        ControlRange(0.0, 100.0, value, 1.0, Axis.HORIZONTAL),
+        valueAt = { p, box -> kotlin.math.round((p.x - 12) * 100 / (box.w - 24).coerceAtLeast(1.0)) },
+        onChange = { model.brightness = it },
+    )
+    rangeControl("brightness", "显示亮度", input, measure = {
+        val width = textWidth("显示亮度 100%")
+        ControlSize(width + 152.0, theme.sizes.row + theme.type.body.lineHeight, width)
+    }) {
+        val line = theme.type.body.lineHeight
+        text("显示亮度 ${value.toInt()}%", bounds.copy(h = line))
+        val colors = theme.palette
+        val y = line + (bounds.h - line) / 2
+        val w = (bounds.w - 24).coerceAtLeast(0.0)
+        val x = 12 + value / 100 * w
+        fill(Rect(12.0, y - 3, w, 6.0), colors.divider, 3.0)
+        if (value > 0) fill(Rect(12.0, y - 3, x - 12, 6.0), colors.accent, 3.0)
+        val r = if (state.pressed) 11.0 else 9.0
+        fill(Rect(x - r, y - r, r * 2, r * 2), colors.accent, r)
+    }
+}

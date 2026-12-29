@@ -11,13 +11,16 @@ data class ControlRange(
 )
 
 private val adjustments = setOf(Act.INCREMENT, Act.DECREMENT, Act.SET_VALUE)
+private val sliderActions = adjustments + Act.FOCUS
 
 /** Use the live position for consecutive requests in the same frame. Never retain the scene. */
 internal fun Scene.adjustable(
     id: String, name: String, at: Rect, role: Role, range: ControlRange, parent: String?,
-    position: () -> Double, change: (Double) -> Unit,
+    position: () -> Double, hint: String? = null, change: (Double) -> Unit,
 ) {
-    describe(ControlInfo(id, at, name, role, parent = parent, range = range, acts = adjustments)) { act, text ->
+    val acts = if (role == Role.DRAG_HANDLE) sliderActions else adjustments
+    describe(ControlInfo(id, at, name, role, parent = parent, range = range, hint = hint, acts = acts)) { act, text ->
+        if (act == Act.FOCUS) return@describe Act.FOCUS in acts
         val current = position()
         val next = when (act) {
             Act.INCREMENT -> minOf(current + range.step, range.maximum)
