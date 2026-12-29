@@ -229,6 +229,123 @@ class EmbeddedRefreshTest {
         assertEquals(300.0, ui.scroll.offset)
     }
 
+    @Test fun clearingBetweenFramesRetiresOnlyThisOwnerEvenWhenItsIdsAreReused() = both {
+        val sibling = UiState(view, "right", animate = false)
+        val model = stateOf("Report")
+        val editor = TextField("name", "Name")
+        var actions = 0
+        var other = 0
+        view.enableSemantics()
+        fun frame() = scene {
+            ui.paint(this, Rect(0.0, 0.0, 200.0, 300.0), theme) {
+                region("left", Unit) {
+                    button("save", model.value) { actions++ }
+                    textField(editor)
+                }
+            }
+            sibling.paint(this, Rect(220.0, 0.0, 200.0, 300.0), theme) {
+                button("keep", "Keep") { other++ }
+            }
+        }
+        fun node(id: String) = view.semantics.nodes.single { it.info.id == id }
+        frame()
+        val old = node("left/save")
+        val field = node("left/name")
+        val keep = node("keep")
+        assertEquals(1, model.observerCount)
+        ui.clear()
+        ui.clear()
+        assertEquals(0, model.observerCount)
+        assertFalse(view.declares(editor))
+        assertEquals(listOf("keep"), view.targets.map { it.id })
+        assertEquals(listOf(keep), view.semantics.nodes)
+        assertFalse(view.perform(old.serial, Act.PRESS))
+        assertFalse(view.perform(field.serial, Act.SET_TEXT, "late"))
+        view.press(old.info.at.center)
+        view.release(old.info.at.center)
+        assertEquals(0, actions)
+        assertEquals("", editor.text)
+        assertTrue(view.perform(keep.serial, Act.PRESS))
+        assertEquals(1, other)
+        frame()
+        assertEquals(keep.serial, node("keep").serial)
+        assertNotEquals(old.serial, node("left/save").serial)
+        assertNotEquals(field.serial, node("left/name").serial)
+        assertFalse(view.perform(old.serial, Act.PRESS))
+        assertTrue(view.perform(node("left/save").serial, Act.PRESS))
+        assertEquals(1, actions)
+        sibling.clear()
+    }
+
+    @Test fun clearingAnEditorAndCapturedButtonDropsLateInputBeforeTheNextFrame() = both {
+        var ends = 0
+        val editor = TextField("name", "Name", onEnd = { ends++ })
+        val page: Ui.() -> Unit = {
+            textField(editor)
+            button("gone", "Gone") { fail("released a retired button") }
+        }
+        draw(page)
+        view.focus(editor)
+        draw(page)
+        val point = view.targets.single { it.id == "gone" }.at.center
+        view.press(point)
+        assertTrue(view.pressed)
+        assertSame(editor, view.editing)
+        val token = editToken
+        ui.clear()
+        assertFalse(view.pressed)
+        assertNull(view.focused)
+        assertEquals(1, ends)
+        draw(page)
+        view.changed(token, "stale")
+        view.release(point)
+        assertEquals("", editor.text)
+        assertEquals(1, ends)
+    }
+
+    @Test fun anEditorEndCallbackCanWithdrawThePendingClickOrSubmit() = both {
+        for (command in listOf("click", "enter", "reader")) {
+            val editor = TextField("name", "Name", onEnd = ui::clear, onSubmit = { fail("stale submit") })
+            val page: Ui.() -> Unit = {
+                textField(editor)
+                button("save", "Save") { fail("stale click") }
+            }
+            view.enableSemantics()
+            draw(page)
+            view.focus(editor)
+            draw(page)
+            val save = view.semantics.nodes.single { it.info.id == "save" }
+            when (command) {
+                "click" -> {
+                    view.press(save.info.at.center)
+                    view.release(save.info.at.center)
+                }
+                "enter" -> assertTrue(view.key(Key("enter")))
+                else -> view.perform(save.serial, Act.PRESS)
+            }
+            assertNull(view.focused)
+            assertTrue(view.semantics.nodes.isEmpty())
+        }
+    }
+
+    @Test fun clearingDuringTheLastDragUpdateCannotCommitTheRetiredPreview() = both {
+        var moves = 0
+        var cancels = 0
+        draw {
+            custom("preview", Size(height = 60.0)) { box ->
+                drag("handle", box, cancel = { cancels++ }, finish = { fail("stale finish") }) {
+                    if (++moves == 2) ui.clear()
+                }
+            }
+        }
+        val point = view.targets.single { it.id == "handle" }.at.center
+        view.press(point)
+        view.release(point)
+        assertEquals(2, moves)
+        assertEquals(1, cancels)
+        assertFalse(view.pressed)
+    }
+
     @Test fun clearingDuringPaintWithdrawsOnlyThisPagesHitsFieldsAndSemantics() = both {
         val prior = TextField("editor", "Earlier")
         val withdrawn = TextField("editor2", "Withdrawn")

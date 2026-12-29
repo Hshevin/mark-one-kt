@@ -29,9 +29,7 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
     fun begin() = requests.clear()
     fun retireInputs() {
         requests.entries.removeAll { it.value.owner?.live == false }
-        for (attachment in active.values.toList()) {
-            if (attachment.owner?.live == false) attachment.detach()
-        }
+        detachAll(active.values.filter { it.owner?.live == false })
     }
     fun modal() { for (request in requests.values) request.blocked = NativeViewState.COVERED }
 
@@ -136,8 +134,12 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
 
     fun clear() {
         requests.clear()
+        detachAll(active.values.toList())
+    }
+
+    private fun detachAll(attachments: List<NativeAttachment>) {
         var failure: Throwable? = null
-        for (attachment in active.values.toList()) {
+        for (attachment in attachments) {
             try { attachment.detach() } catch (error: Throwable) {
                 if (failure == null) failure = error else failure.addSuppressed(error)
             }

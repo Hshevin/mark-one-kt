@@ -256,19 +256,21 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return
         }
         retireAfterDraw = false
-        val cancel = controls.retiredPress
         controls.retireInputs()
         fields.entries.removeAll { it.value.owner?.live == false }
         if (coveredOwner?.live == false) {
             coveredField = null
             coveredOwner = null
         }
-        val editor = focused
-        val obsolete = placed?.owner?.live == false && editor !in fields && editor !== coveredField
-        access.retireInputs()
-        if (cancel) cancelPointer()
-        if (obsolete && editor === focused) finishText()
-        nativeViews?.retireInputs()
+        try {
+            access.retireInputs()
+            if (controls.retiredPress) cancelPointer()
+        } finally {
+            try {
+                val editor = focused
+                if (placed?.owner?.live == false && editor !in fields && editor !== coveredField) finishText()
+            } finally { nativeViews?.retireInputs() }
+        }
     }
 
     private fun invalidateBindings() {
@@ -417,8 +419,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             clearFields()
             nativeViews?.begin()
             throw failure
-        } finally { drawing = false }
-        if (retireAfterDraw) retireInputs()
+        } finally {
+            drawing = false
+            // An explicit unmount survives a later sibling's failed declaration.
+            if (retireAfterDraw) retireInputs()
+        }
         access.endFrame()
     }
 
@@ -610,7 +615,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val gesture = hit == null || hit.passive
         // A button can disappear or move when an editor ends. Resolve it on release first.
         if (gesture || hit?.track != null && !hit.keepsEditor) finishText()
-        if (!open) return
+        if (!open || hit?.owner?.live == false) return
         down = if (middle) Button.MIDDLE else Button.PRIMARY
         if (gesture) content.press(at, clicks, shift, middle, hit) else controls.press(at)
     }
@@ -639,7 +644,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         changing(targets.hitAt(at)?.at) {
             controls.release(at) { hit ->
                 finishText()
-                if (open) {
+                if (open && hit.owner?.live != false) {
                     content.activate(hit)
                     // A standalone surface can resolve a second click before drawing. A bare
                     // embedded Hit keeps its existing contract until the owner invalidates.
@@ -724,6 +729,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             }
         }
         if (field != null && field !== coveredField) {
+            val owner = fields[field]?.owner ?: placed?.owner
             if (fieldCommand) {
                 // An embedded host may replace this already mounted editor in its next
                 // frame. Preserve first-paint commands and IME/multiline editing.
@@ -743,7 +749,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
                 val mounted = field in fields
                 if (submit && mounted && staleModel) return true
                 finishText()
-                if (submit && open && focused == null && !(mounted && staleModel)) field.onSubmit()
+                // onEnd can synchronously remove the page without changing the field model.
+                if (submit && open && focused == null && owner?.live != false && !(mounted && staleModel))
+                    field.onSubmit()
                 return true
             }
             if (event.name != "f1" && (!event.command || event.name in editingKeys)) return false

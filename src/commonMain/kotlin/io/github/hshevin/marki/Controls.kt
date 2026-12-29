@@ -229,7 +229,8 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
                 return
             }
             first.track.invoke(point)
-            first.run()
+            // The final preview callback may have unmounted this control after capture ended.
+            if (first.owner?.live == false) first.cancel() else first.run()
         } else if (valid && last != null && first.matchesButton(last)) activate(last)
     }
 

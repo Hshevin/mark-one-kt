@@ -104,6 +104,60 @@ class NativeViewHostTest {
         } finally { owner.clear(); surface.close() }
     }
 
+    @Test fun clearingBetweenFramesDetachesTheLiveChildAndRejectsItsOldReaderAction() {
+        val view = surface()
+        val owner = UiState(view, animate = false)
+        fun draw() = view.draw {
+            owner.paint(this, bounds, Theme(false)) {
+                nativeView("child", "Child", host, Size(height = 48.0))
+            }
+        }
+        try {
+            draw()
+            draw()
+            val old = view.semantics.nodes.single { it.info.id == "child" }.serial
+            assertTrue(host.requestFocus())
+            val first = planes.last()
+            owner.clear()
+            assertFalse(first.focused)
+            assertTrue(first.closed)
+            assertFalse(parents.last().attached)
+            assertEquals(NativeViewState.DETACHED, host.state)
+            assertFalse(view.perform(old, Act.FOCUS))
+            draw()
+            draw()
+            assertEquals(NativeViewState.VISIBLE, host.state)
+            assertFalse(view.perform(old, Act.FOCUS))
+            assertTrue(host.requestFocus())
+        } finally { owner.clear(); view.close() }
+    }
+
+    @Test fun aFailedFrameMustStillReleaseAnExplicitlyRetiredEditorAndChild() {
+        val view = surface()
+        val owner = UiState(view, animate = false)
+        val field = TextField("editor", "Editor")
+        try {
+            view.draw {
+                owner.paint(this, bounds, Theme(false)) {
+                    textField(field)
+                    nativeView("child", "Child", host, Size(height = 48.0))
+                }
+            }
+            view.focus(field)
+            assertSame(field, view.editing)
+            assertEquals(NativeViewState.VISIBLE, host.state)
+            assertFailsWith<IllegalArgumentException> {
+                view.draw {
+                    owner.clear()
+                    throw IllegalArgumentException("unrelated page failed")
+                }
+            }
+            assertNull(view.editing)
+            assertEquals(NativeViewState.DETACHED, host.state)
+            assertTrue(planes.last().closed)
+        } finally { owner.clear(); view.close() }
+    }
+
     @Test fun clippingPreservesFullCoordinatesAndOnlyRealFramesCanCreateOrDispose() {
         val view = surface()
         fun draw(scale: Double, left: Double = -16.0, prelayout: Boolean = false) = view.draw(scale, prelayout) {
