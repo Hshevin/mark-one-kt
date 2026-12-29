@@ -88,7 +88,8 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     private var popupArea: Rect? = null
     private var mapping: SceneLayer? = null
     private var revision = 0L
-    private var collecting = false
+    var collecting = false
+        private set
     val retained get() = current.entries.isNotEmpty() || current.layer != null
 
     fun begin() { collecting = true }
@@ -192,7 +193,9 @@ internal class InputRouter(private val state: UiState, private val priority: () 
 
     override fun key(event: Key): Boolean {
         if (collecting || !state.liveInputs) return false
-        val serial = host?.keyFocus?.takeUnless { wheelFocus == host?.keyFocusVersion }
+        val serial = host?.keyFocus?.takeUnless {
+            wheelFocus == host?.keyFocusVersion && keyboardFocus(it) !== active
+        }
         val overlay = priority()
         val pending = host?.needsFrame == true
         val activate = pending && !event.command && !event.alt && !event.control &&

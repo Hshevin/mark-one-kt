@@ -24,38 +24,53 @@ class ControlMeasure internal constructor(private var scene: Scene?, val theme: 
  * The scope drops its drawing context on return, also when a painter throws. */
 @UiDsl
 class ControlDraw internal constructor(
-    private var borrowed: Frame?, private val id: String, at: Rect, val theme: Theme,
-    val background: Rgba, val state: ControlState, val menuOpen: Boolean,
+    private var borrowed: Frame?, private val id: String, private val at: Rect, val theme: Theme,
+    val background: Rgba, val state: ControlState, val menuOpen: Boolean, clipped: Boolean,
 ) {
     val bounds = Rect(0.0, 0.0, at.w, at.h)
-    private val origin = at.topLeft
+    // Declared painters borrow a translated clip. The framework's fixed-height skins
+    // already have conservative ink bounds for font and icon overhang, so move their
+    // primitives instead. Both paint in the identical zero-based local coordinates.
+    private val origin = if (clipped) at.topLeft else Pt.ZERO
+    private val offset = if (clipped) Pt.ZERO else at.topLeft
+    private fun map(box: Rect) = if (offset == Pt.ZERO) box else box.translate(offset.x, offset.y)
     private val frame get() = checkNotNull(borrowed) { "Control painter has ended" }
 
     fun fill(box: Rect, color: Rgba, radius: Double = 0.0) {
-        if (radius == 0.0) frame.scene.fill(box, color) else frame.scene.rounded(box, color, radius)
+        if (radius == 0.0) frame.scene.fill(map(box), color) else frame.scene.rounded(map(box), color, radius)
     }
 
     fun panel(
         box: Rect, fill: Rgba, border: Rgba?, radius: Double = theme.shape.corner,
         width: Double = theme.shape.border,
-    ) = frame.scene.outlined(box, fill, border, radius, width)
+    ) = frame.scene.outlined(map(box), fill, border, radius, width)
 
     fun text(
         value: String, box: Rect = bounds, style: TextStyle = theme.type.body,
         color: Rgba = if (state.enabled) theme.palette.text else theme.palette.disabled,
         on: Rgba = background, overflow: Overflow = Overflow.ELLIPSIS, center: Boolean = false,
-    ) = frame.label(id, value, box, style, color, on, overflow, state.enabled, center, origin)
+    ) = frame.label(id, value, map(box), style, color, on, overflow, state.enabled, center, origin)
 
     fun icon(icon: Icon, box: Rect, color: Rgba, style: IconStyle = theme.icons) =
-        frame.scene.icon(icon, box, color, style)
+        frame.scene.icon(icon, map(box), color, style)
 
     fun segment(from: Pt, to: Pt, color: Rgba, width: Double = 1.5) =
-        frame.scene.segment(from, to, color, width)
+        frame.scene.segment(from + offset, to + offset, color, width)
 
     fun image(
         image: RasterImage, destination: Rect = bounds, source: Rect = image.bounds,
         opacity: Double = 1.0, sampling: ImageSampling = ImageSampling.LINEAR,
-    ) = frame.scene.image(image, destination, source, opacity, sampling)
+    ) = frame.scene.image(image, map(destination), source, opacity, sampling)
+
+    /** Use the same theme and hover transition as the built-in action buttons. */
+    fun buttonPaint(style: ButtonStyle = ButtonStyle.SECONDARY, selected: Boolean = state.selected): ControlPaint =
+        frame.animatedPaint(id, theme, style, state.copy(selected = selected), background)
+
+    internal fun fraction(value: Boolean, duration: Int) =
+        frame.state.transitions?.fraction("$id/toggle", value, duration) ?: if (value) 1.0 else 0.0
+
+    internal fun visual(saved: RegionInk?, paint: ControlPaint, value: Double, draw: () -> Unit) =
+        frame.visual(saved, at, background, paint, value, draw)
 
     internal fun run(block: ControlDraw.() -> Unit) {
         try { block() } finally { borrowed = null }
@@ -83,7 +98,7 @@ private class ControlInput(
     override val identity: Role, private val onPress: ControlAction.() -> Unit,
     private val onKey: (ControlAction.(Key) -> Boolean)?, private val onWheel: ((Double, Double) -> Boolean)?,
 ) : InputTarget {
-    override val keyboard get() = true
+    override val keyboard get() = onKey != null
     override val scrollable get() = onWheel != null
 
     private fun live() = owner.liveInputs && owner.input[id] === this && owner.popup == null &&
@@ -108,11 +123,8 @@ private class ControlInput(
     override fun key(event: Key, focus: KeyFocus): Boolean {
         // Pointer activation or wheel ownership is not keyboard focus.
         if (!focus.focused) return false
-        if ((event.name == "space" || event.name == "enter") && !event.command && !event.control &&
-            !event.alt && !event.shift) {
-            press()
-            return true
-        }
+        // The same navigation and reader dispatcher that activates built-in buttons
+        // owns Enter and Space. Reader focus alone does not opt into F6 navigation.
         val handler = onKey ?: return false
         return dispatch { handler(event) }
     }
@@ -132,23 +144,35 @@ fun Ui.control(
     require(role == Role.BUTTON || role == Role.ITEM || role == Role.CHECK_BOX || role == Role.MENU_ITEM) {
         "Use a role with a press action"
     }
+    control(null, id, name, role, enabled, selected, hint, subject, size, measure, onPress, onKey, onWheel, draw)
+}
+
+/** Only owned, fixed-height painters can prove ink outside their boxes and use retained drawing. */
+internal class ControlSkin(val component: String, val ink: InkBounds, val unbounded: Boolean)
+
+internal fun Ui.control(
+    skin: ControlSkin?, id: String, name: String, role: Role, enabled: Boolean, selected: Boolean,
+    hint: String?, subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize,
+    onPress: ControlAction.() -> Unit, onKey: (ControlAction.(Key) -> Boolean)? = null,
+    onWheel: ((Double, Double) -> Boolean)? = null, draw: ControlDraw.() -> Unit,
+) {
     val key = ids[id]
     val style = theme
-    add(Node(key, "Control", style, size, ink = InkBounds.box, measure = { scene ->
+    add(Node(key, skin?.component ?: "Control", style, size, ink = skin?.ink ?: InkBounds.box,
+        unboundedInk = skin?.unbounded == true, measure = { scene ->
         val natural = ControlMeasure(scene, style, null).run(measure)
         Extent(natural.width, natural.height, natural.minimumWidth)
-    }, heightAt = { scene, width -> ControlMeasure(scene, style, width).run(measure).height },
+    }, heightAt = if (skin != null) null else { scene, width -> ControlMeasure(scene, style, width).run(measure).height },
         draw = { _, at, background ->
             val scope = scene.scoped(subject)
             val open = enabled && state.popup?.let { it.id == key && it.subject == scope } == true
             if (open) anchorPopup(at)
             val status = control(key, enabled, selected, role, subject)
-            val input = if (enabled && scene.acceptsInput && scene.nativeClip(at) != null)
+            val input = if (enabled && state.input.collecting && scene.acceptsInput && scene.nativeClip(at) != null)
                 ControlInput(state, key, scope, name, role, onPress, onKey, onWheel) else null
             if (input != null) bind(key, at, input, subject)
-            scene.inside(at) {
-                ControlDraw(this, key, at, style, background, status, open).run(draw)
-            }
+            val painter = ControlDraw(this, key, at, style, background, status, open, clipped = skin == null)
+            if (skin == null) scene.inside(at) { painter.run(draw) } else painter.run(draw)
             scene.item(key, at, name, selected, enabled, subject = subject, role = role, hint = hint,
                 onFocus = input?.let { it::focus }) { input?.press() }
         }))
