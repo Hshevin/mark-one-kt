@@ -5,7 +5,7 @@ import io.github.hshevin.marki.*
 @DslMarker
 annotation class UiDsl
 
-/** A declaration scope. Keep application state, TextField and callbacks outside the paint. */
+/** A declaration scope. Keep business state outside paint. Use [remember] for component-local values. */
 @UiDsl
 class Ui internal constructor(
     private val container: Node, val theme: Theme, internal val registry: IdRegistry, val ids: UiIds = UiIds.Root,

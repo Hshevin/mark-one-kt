@@ -5,14 +5,16 @@ import io.github.hshevin.marki.design.*
 
 val formats = listOf(Choice("pdf", "PDF"), Choice("paper", "打印机未连接", false), Choice("png", "PNG 图片"))
 
+private val filter = LocalKey<TextField>("filter")
+
 fun main() {
     val design = DesignSystem()
     runWindow(design.options("org.example.export", "导出选项", 760, 420)) { window ->
         val quality = stateOf(75.0)
         val selection = stateOf("pdf")
-        val query = TextField("filter", "搜索文件")
         val note = stateOf("选择导出格式")
         design.content(window) {
+            val query = remember(filter) { TextField("filter", "搜索文件") }
             column("page", gap = Space.LG, padding = Space.LG) {
                 title("heading", "导出选项")
                 inputGroup("search", onFieldKey = { field, key ->

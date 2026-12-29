@@ -64,3 +64,27 @@ internal fun Ui.exampleRangeControl(model: GalleryModel) {
         fill(Rect(x - r, y - r, r * 2, r * 2), colors.accent, r)
     }
 }
+
+private val reverse = LocalKey<ObservableState<Boolean>>("reverse")
+private val showReport = LocalKey<ObservableState<Boolean>>("showReport")
+private val expanded = LocalKey<ObservableState<Boolean>>("expanded")
+private val record = StableKey<String>("record") { it }
+
+internal fun Ui.exampleRemember(model: GalleryModel) {
+    val order = remember(reverse) { stateOf(false) }
+    val report = remember(showReport) { stateOf(true) }
+    val names = if (report.value) listOf("报告", "发票") else listOf("发票")
+    column("records") {
+        row("tools") {
+            button("order", "倒转顺序") { order.value = !order.value }
+            button("toggle", if (report.value) "移除报告" else "插入报告") { report.value = !report.value }
+        }
+        for (name in if (order.value) names.reversed() else names) keyed(record, name) {
+            val open = remember(expanded) { stateOf(false) }
+            button("details", if (open.value) "收起$name" else "展开$name", selected = open.value) {
+                open.value = !open.value
+            }
+            if (open.value) text("description", "$name · 打印份数 ${if (name == "报告") model.reports.value else model.invoices.value}")
+        }
+    }
+}

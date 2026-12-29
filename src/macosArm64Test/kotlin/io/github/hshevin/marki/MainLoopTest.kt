@@ -30,6 +30,10 @@ class MainLoopTest {
         FrameRecoveryTest().anUnrelatedChangeCannotConsumeRecovery(::pump)
     }
 
+    @Test fun localStateRejectsRetiredCompletions() {
+        io.github.hshevin.marki.design.LocalStateTest().aQueuedCompletionCannotInvalidateAReplacement(::pump)
+    }
+
     @Test fun delayedHintsFollowTheLiveTargetAndNeverTakeInput() {
         SemanticsTest().delayedHint(::pump)
     }

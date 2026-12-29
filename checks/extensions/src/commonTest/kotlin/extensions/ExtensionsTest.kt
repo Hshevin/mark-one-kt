@@ -262,6 +262,49 @@ class ExtensionsTest {
         }
     }
 
+    @Test fun keyedEditorKeepsItsNativeSessionAcrossReorderAndEndsBeforeDisposal() = Screen().use { s ->
+        val ids = StableKey<String>("doc") { it }
+        val events = mutableListOf<String>()
+        val query = LocalKey<TextField>("query") {
+            assertNotSame(it, s.surface.editing, "release an editor after native detachment")
+            events += "release-${it.label}"
+        }
+        val docs = stateOf(listOf("Report", "Invoice"))
+        val fields = mutableMapOf<String, TextField>()
+        s.body = {
+            for (name in docs.value) keyed(ids, name) {
+                val field = remember(query) {
+                    TextField("input", name, onEnd = { events += "end-$name" })
+                }
+                fields[name] = field
+                searchField(field)
+            }
+        }
+        s.draw()
+        val report = fields.getValue("Report")
+        s.surface.focus(report)
+        val token = s.editing
+        s.surface.changed(token, "week")
+        docs.value = listOf("Invoice", "Report")
+        s.draw()
+        assertSame(report, fields["Report"])
+        assertSame(report, s.surface.editing)
+        assertEquals("week", report.text)
+        assertEquals(token, s.editing)
+        assertTrue(events.isEmpty())
+        docs.value = listOf("Invoice")
+        s.draw()
+        assertEquals(listOf("end-Report", "release-Report"), events)
+        assertNull(s.surface.editing)
+        docs.value = listOf("Report", "Invoice")
+        s.draw()
+        assertNotSame(report, fields["Report"])
+        assertEquals("", fields.getValue("Report").text)
+        s.close()
+        assertEquals(2, events.count { it == "release-Report" })
+        assertEquals(1, events.count { it == "release-Invoice" })
+    }
+
     @Test fun sliderHasOneGestureOneCommitAndNoStaleTarget() {
         for (density in listOf(1.0, 1.25, 2.0)) Screen(density).use { s ->
             val model = stateOf(35.0)

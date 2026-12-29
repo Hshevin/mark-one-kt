@@ -48,6 +48,19 @@ internal class Region(
 ) {
     val reads = StateReads()
     val sites = IdSites()
+    private var localPaths: MutableList<String>? = null
+
+    fun retain(path: String) {
+        val paths = localPaths ?: mutableListOf<String>().also { localPaths = it }
+        paths += path
+    }
+
+    fun retainIn(pass: LocalStore.Pass?) {
+        val paths = localPaths ?: return
+        val target = checkNotNull(pass)
+        for (path in paths) target.replay(path)
+    }
+
     val children = mutableListOf<Region>()
     var policy = RegionPolicy.REUSE
         private set
@@ -89,6 +102,7 @@ internal class RegionStore {
 
 internal class RegionPass(
     private val store: RegionStore, private val environment: Any?, private val subject: String?,
+    private val sameMount: Boolean = true,
 ) {
     private val revision = store.revision
     private val active = mutableMapOf<String, Region>()
@@ -99,6 +113,7 @@ internal class RegionPass(
     val cancelled get() = revision != store.revision
 
     fun find(path: String, inputs: Any?, theme: Theme, size: Size, bounded: Boolean, type: KClass<*>): Region? {
+        if (!sameMount) return null
         val old = store.entries[path] ?: return null
         return old.takeIf {
             environment == store.environment && subject == store.subject && it.node.theme == theme && it.node.size == size &&

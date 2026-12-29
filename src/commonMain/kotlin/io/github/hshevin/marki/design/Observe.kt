@@ -62,7 +62,7 @@ class ObservableState<T>(initial: T) {
     internal val observerCount get() = subscribers.size
 }
 
-/** Keep this value outside the declaration block. Also supports Kotlin's `var label by stateOf("...")`. */
+/** Retain outside the declaration or with [Ui.remember]. Supports `var label by stateOf("...")`. */
 fun <T> stateOf(initial: T) = ObservableState(initial)
 
 @ThreadLocal
@@ -78,17 +78,19 @@ internal fun requireEventWrite() {
 private class ReadPass(private val observe: Boolean) {
     var region: StateReads? = null
     var values: MutableMap<ObservableState<*>, Rect?>? = null
-    private var held: MutableSet<ObservableState<*>>? = null
+    private var held: MutableMap<ObservableState<*>, Long>? = null
 
     private fun hold(value: ObservableState<*>) {
         if (!observe) return
-        val claimed = held ?: mutableSetOf<ObservableState<*>>().also { held = it }
+        val claimed = held ?: mutableMapOf<ObservableState<*>, Long>().also { held = it }
         if (value in claimed) return
         value.acquire()
-        claimed += value
+        claimed[value] = value.revision
     }
 
-    fun finish() { held?.forEach { it.release() } }
+    fun changedSinceRead() = held?.any { (state, version) -> state.revision != version } == true
+
+    fun finish() { held?.keys?.forEach { it.release() } }
 
     fun read(value: ObservableState<*>) {
         val reads = region
@@ -154,7 +156,11 @@ class UiObservation(private val host: Surface) {
     internal var compareInk = false
     internal fun changed(state: ObservableState<*>) = host.observedValueChanged(areaFor(state), compareInk)
 
-    fun <T> observe(draw: () -> T): T {
+    fun <T> observe(draw: () -> T): T = collect(false, draw)
+
+    internal fun <T> layout(draw: () -> T): T = collect(true, draw)
+
+    private fun <T> collect(layout: Boolean, draw: () -> T): T {
         check(Reading.thread === thread) { "Observe on the UI thread that owns this region" }
         check(!reading && !host.closed) { "An observation requires a live, non-reentrant region" }
         val token = revision
@@ -162,12 +168,28 @@ class UiObservation(private val host: Surface) {
         val pass = ReadPass(true)
         Reading.current = pass
         reading = true
+        var staged = false
         try {
             val result = draw()
-            if (revision == token && !host.closed) replace(pass.values ?: emptyMap())
+            if (revision == token && !host.closed) {
+                val values = pass.values ?: emptyMap()
+                if (layout && (values.isNotEmpty() || subscriptions.isNotEmpty())) {
+                    staged = host.onLayoutResult { success ->
+                        try {
+                            if (success && revision == token && !host.closed) {
+                                replace(values)
+                                // A later sibling or the end of an editor can update a new
+                                // dependency after the draw but before its first subscription.
+                                if (pass.changedSinceRead()) host.observedValueChanged(null, compareInk = false)
+                            }
+                        } finally { pass.finish() }
+                    }
+                }
+                if (!staged) replace(values)
+            }
             return result
         } finally {
-            pass.finish()
+            if (!staged) pass.finish()
             reading = false
             Reading.current = previous
         }

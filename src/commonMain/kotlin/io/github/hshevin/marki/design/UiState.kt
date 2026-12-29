@@ -42,6 +42,7 @@ class UiState(
     private val dialogs = Dialogs(this)
     internal val observation = host?.let(::UiObservation)
     private val regions = RegionStore()
+    private val locals = LocalStore()
     internal var transitions = if (host != null && animate) Transitions(host::nextFrame) {} else null
         private set
     private var timeline = host?.let { Timeline(it::invalidateObserved) }
@@ -86,7 +87,7 @@ class UiState(
         }
         textMeasurements.within(scene, host) {
             if (observation != null) {
-                observation.observe { render(scene, bounds, popupBounds, theme, observer, body) }
+                observation.layout { render(scene, bounds, popupBounds, theme, observer, body) }
                 observation.compareInk = scene.nativeSurface === host && scene.layer == null &&
                     !scene.capturesLayer && !scene.suspendNative
             } else previewReads { render(scene, bounds, popupBounds, theme, observer, body) }
@@ -98,7 +99,12 @@ class UiState(
     ) {
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
         check(!collecting) { "A UiState cannot paint itself recursively" }
-        val pass = RegionPass(regions, textMeasurements.environment, scene.scoped(null))
+        val surface = scene.nativeSurface ?: host
+        val current = inputOwner?.takeIf { it.matches(scene.inputOwner, surface) }
+            ?: InputOwner(scene.inputOwner, surface)
+        val subject = scene.scoped(null)
+        val pass = RegionPass(regions, textMeasurements.environment, subject, current === inputOwner)
+        val local = locals.Pass(current, subject)
         val previousPopup = popup
         val previousAnchor = previousPopup?.anchor
         val previousViewport = scroll.viewport
@@ -109,10 +115,9 @@ class UiState(
         val effects = timeline
         effects?.begin(transitions?.now ?: 0L)
         val registry = IdRegistry(regionId, effects, reduced, pass)
-        val surface = scene.nativeSurface ?: host
-        val current = inputOwner?.takeIf { it.matches(scene.inputOwner, surface) }
-            ?: InputOwner(scene.inputOwner, surface)
+        registry.locals = local
         val registration = scene.Registration(current)
+        var staged = false
         var published = false
         collecting = true
         input.begin()
@@ -127,7 +132,7 @@ class UiState(
             transitions?.end(effects?.running == true)
             pass.commit(textMeasurements.environment)
             input.publish(scene, bounds, popupBounds)
-            if (effects?.retained == true || regions.entries.isNotEmpty() || input.retained ||
+            if (local.needed || effects?.retained == true || regions.entries.isNotEmpty() || input.retained ||
                 dialogs.present || popup != null) {
                 if (lifetime == null && host != null) lifetime = host.whenClosed(::clear)
             } else endLifetime()
@@ -136,6 +141,20 @@ class UiState(
             inputOwner = current
             generation = host?.frameRecovery?.generation
             if (previous !== current) previous?.retire()
+            if (local.needed && host != null && scene.nativeSurface === host) {
+                local.stage()
+                staged = host.onLayoutResult { success ->
+                    if (!success && inputOwner === current) {
+                        // The failed declaration may have captured a value we are about to
+                        // dispose. Rebuild its routes and measurements on the next attempt.
+                        regions.clear()
+                        input.clear()
+                        dialogs.clear()
+                        dismiss()
+                    }
+                    local.finish(success)
+                }
+            }
         } catch (failure: Throwable) {
             pass.abort()
             if (!pass.cancelled) {
@@ -154,6 +173,7 @@ class UiState(
             input.finish()
             rollback.clear()
             registry.finish()
+            if (!staged) local.finish(published)
         }
     }
 
@@ -246,6 +266,6 @@ class UiState(
         dismiss()
         transitions?.clear()
         scroll.layout(0.0, 0.0)
-        owner?.retire()
+        try { owner?.retire() } finally { locals.clear() }
     }
 }

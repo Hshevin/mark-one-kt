@@ -65,6 +65,32 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal val modalInput get() = access.modalOwner
     internal fun inputOwner(serial: Long) = controls.target(serial, Act.FOCUS)?.owner
     private var drawing = false
+    private var results: LayoutResults? = null
+
+    /** A mounted region must survive a later sibling failing or being withdrawn. */
+    internal fun onLayoutResult(action: (Boolean) -> Unit): Boolean {
+        if (!drawing || closed) return false
+        val batch = results ?: LayoutResults().also { results = it }
+        batch.add(action)
+        return true
+    }
+
+    private inline fun layoutPass(collect: () -> Unit) {
+        val parent = results
+        results = null
+        var error: Throwable? = null
+        try {
+            collect()
+        } catch (failure: Throwable) {
+            error = failure
+            throw failure
+        } finally {
+            val batch = results
+            results = parent
+            batch?.finish(error == null && open, original = error)
+        }
+    }
+
     private var retireAfterDraw = false
     private val timers = mutableSetOf<ViewTimer>()
     internal val frames get() = updates.frames
@@ -175,6 +201,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal fun inputCheckpoint(): () -> Unit {
         val restoreFields = editor.checkpoint()
         val receivers = regions.checkpoint
+        val mark = results?.checkpoint ?: 0
         val restoreModal = access.modalCheckpoint()
         val restoreChildren = nativeViews?.checkpoint()
         return {
@@ -183,6 +210,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
                 restoreChildren?.invoke()
                 regions.rollback(receivers)
                 restoreModal()
+                results?.finish(false, mark)
             }
         }
     }
@@ -206,14 +234,15 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return
         }
         retireAfterDraw = false
-        regions.retire()
-        controls.retireInputs()
-        try {
+        var failure = null.releasing { regions.retire() }
+        failure = failure.releasing { controls.retireInputs() }
+        failure = failure.releasing {
             editor.retireInputs {
                 access.retireInputs()
                 if (controls.retiredPress) cancelPointer()
             }
-        } finally { nativeViews?.retireInputs() }
+        }
+        failure.releasing { nativeViews?.retireInputs() }?.let { throw it }
     }
 
     /** A change to the model may make every input target stale. Use [nextFrame] for animation. */
@@ -275,10 +304,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         editor.density = density
         var success = false
         try {
-            layout(draw)
-            if (open) editor.endFrame()
-            if (open) nativeViews?.commit()
-            if (open) access.frameReady()
+            layoutPass {
+                collectLayout(draw)
+                if (open) editor.endFrame()
+                if (open) nativeViews?.commit()
+                if (open) access.frameReady()
+            }
             success = open
         } finally {
             updates.endFrame(version, success)
@@ -299,7 +330,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     internal fun unwritableExposure() = updates.unwritable()
 
-    internal fun layout(draw: (MutableList<Hit>, String?, String?) -> Unit) {
+    internal fun layout(draw: (MutableList<Hit>, String?, String?) -> Unit) = layoutPass { collectLayout(draw) }
+
+    private fun collectLayout(draw: (MutableList<Hit>, String?, String?) -> Unit) {
         val start = versions.requested
         nativeViews?.begin()
         clearFields()
@@ -571,14 +604,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         // another editor, reader or child. Preserve the original failure for the caller.
         var failure: Throwable? = null
         fun release(action: () -> Unit) {
-            try { action() } catch (other: Throwable) {
-                val prior = failure
-                if (prior == null) failure = other
-                else if (prior is Exception && other !is Exception) {
-                    other.addSuppressed(prior)
-                    failure = other
-                } else if (other !== prior) prior.addSuppressed(other)
-            }
+            failure = failure.releasing(action)
         }
         release(frames::close)
         for (timer in timers.toList()) release(timer::cancel)

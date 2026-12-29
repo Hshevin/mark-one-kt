@@ -80,6 +80,7 @@ internal class IdRegistry(
 ) {
     var dialog: DialogPlan? = null
     var recording: Region? = null
+    var locals: LocalStore.Pass? = null
     var timeline = timeline
         get() {
             recording?.restrict(RegionPolicy.REDRAW_ALL)
@@ -100,12 +101,16 @@ internal class IdRegistry(
         recording?.sites?.field(field, id)
     }
 
-    fun replay(region: Region) = checkNotNull(sites).replay(region.sites)
+    fun replay(region: Region) {
+        checkNotNull(sites).replay(region.sites)
+        region.retainIn(locals)
+    }
 
     /** Some component closures capture their Ui receiver. Never retain another region through it. */
     fun finish() {
         sites = null
         recording = null
+        locals = null
         dialog = null
         timeline = null
         regions = null

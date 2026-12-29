@@ -20,6 +20,7 @@
 | [Table · 数据表格](Table.md) | 固定表头、双向滚动的虚拟表格。选择跟随数据键，点可排序列切换顺序，按 F2 编辑。 |
 | [Tree · 树形控件](Tree.md) | 按层级缩进首列的虚拟树。左右键展开或返回父项，筛选保留匹配路径，支持多列与原生编辑。 |
 | [Observe · 可观察状态](Observe.md) | 将 stateOf 创建的值交给声明块。直接读取 value 或使用 by 委托也会自动跟踪。 |
+| [Remember · 局部状态](Remember.md) | 按所在作用域保留组件自己的状态。把 LocalKey 放在声明外，key 改变或组件移除时释放旧值。 |
 | [Region · 局部更新](Region.md) | 按稳定 ID 复用纵向子树。块内直接读取 stateOf。普通参数、动作和状态对象的替换放入不可变的 inputs，没有时传 Unit。 |
 | [AnimatedVisibility · 面板进出场](AnimatedVisibility.md) | 为整个控件组组合进出场。退出时仅保留末帧像素和布局位置，立即移除输入与读屏操作。 |
 | [MotionLayer · 组合动效](MotionLayer.md) | 以自定义进度控制整组的透明度、位移、缩放与旋转。透明度为零时组内不接收输入。 |

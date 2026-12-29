@@ -45,16 +45,24 @@ internal class SurfaceRegions(private val surface: Surface) {
         val previous = current
         current = next
         next = previous
+        var failure: Throwable? = null
         try {
-            for (slot in previous) if (slot.owner.live && find(slot.owner) == null)
-                slot.receiver.unmount(slot.owner)
+            for (slot in previous) if (find(slot.owner) == null)
+                failure = failure.releasing { slot.receiver.unmount(slot.owner) }
             if (find(selected) == null) select(null)
         } finally { previous.clear() }
+        failure?.let { throw it }
     }
 
     fun retire() {
+        // An explicit parent clear also invalidates its nested mounts. Withdraw the
+        // complete suffix of dead owners before a disposer reenters this surface.
+        val withdrawn = current.filter { !it.owner.live }
         current.removeAll { !it.owner.live }
         if (selected?.live == false) select(null)
+        var failure: Throwable? = null
+        for (slot in withdrawn) failure = failure.releasing { slot.receiver.unmount(slot.owner) }
+        failure?.let { throw it }
     }
 
     fun close() {

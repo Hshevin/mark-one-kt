@@ -289,3 +289,12 @@ fun Ui.exampleRangeControl(value: Double, change: (Double) -> Unit) {
         fill(Rect(0.0, y, bounds.w * value / 100, 4.0), theme.palette.accent)
     }
 }
+
+// LocalKey 在组件声明外创建一次。相同的键在不同记录和不同 UiState 中各有一份状态。
+fun Ui.exampleRemember(recordId: String, expanded: LocalKey<ObservableState<Boolean>>) {
+    val open = remember(expanded, key = recordId) { stateOf(false) }
+    button("details", if (open.value) "收起" else "展开", subject = recordId) {
+        open.value = !open.value
+    }
+    if (open.value) text("note", "仅在此记录挂载时保留")
+}

@@ -38,6 +38,13 @@ class MainLoopTest {
         }
     }
 
+    @Test fun localStateRejectsRetiredCompletions() {
+        val window = start()
+        io.github.hshevin.marki.design.LocalStateTest().aQueuedCompletionCannotInvalidateAReplacement { done ->
+            while (!done()) dispatch(take(window, WM_APP))
+        }
+    }
+
     @Test fun delayedHintsFollowTheLiveTargetAndNeverTakeInput() {
         val window = start()
         SemanticsTest().delayedHint { done ->
