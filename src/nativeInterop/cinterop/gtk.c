@@ -21,6 +21,7 @@ typedef struct {
     GtkWidget *window, *overlay, *canvas, *field, *editor;
     GdkRectangle bounds;
     GtkCssProvider *style;
+    GdkCursor *previous_cursor, *resize_cursor;
     PangoContext *measure;
     PangoLanguage *measure_language;
     double measure_dpi;
@@ -117,6 +118,31 @@ void marki_files_bind(void *window, KitOpenFiles callback) {
     g_signal_connect(w->window, "drag-data-received", G_CALLBACK(receive_files), w);
 }
 
+// Use this drawing area's own GdkWindow. Native editors and sibling views retain their cursors.
+void marki_resize_cursor(void *window, int axis) {
+    Kit *w = window;
+    GdkWindow *target = w->canvas ? gtk_widget_get_window(w->canvas) : NULL;
+    if (!target || gdk_window_is_destroyed(target)) return;
+    GdkCursor *current = gdk_window_get_cursor(target);
+    if (!axis) {
+        if (w->resize_cursor && current == w->resize_cursor)
+            gdk_window_set_cursor(target, w->previous_cursor);
+        g_clear_object(&w->resize_cursor);
+        g_clear_object(&w->previous_cursor);
+        return;
+    }
+    GdkDisplay *display = gdk_window_get_display(target);
+    gboolean horizontal = axis == MARKI_HORIZONTAL;
+    GdkCursor *next = gdk_cursor_new_from_name(display, horizontal ? "ew-resize" : "ns-resize");
+    if (!next) next = gdk_cursor_new_for_display(display,
+        horizontal ? GDK_SB_H_DOUBLE_ARROW : GDK_SB_V_DOUBLE_ARROW);
+    if (!next) return;
+    if (current != w->resize_cursor) g_set_object(&w->previous_cursor, current);
+    g_clear_object(&w->resize_cursor);
+    w->resize_cursor = next;
+    gdk_window_set_cursor(target, next);
+}
+
 static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
     Kit *w = data;
     double x = 0, y = 0, dx = 0, dy = 0;
@@ -143,7 +169,8 @@ static gboolean pointer(GtkWidget *canvas, GdkEvent *event, gpointer data) {
             break;
         }
         case GDK_MOTION_NOTIFY: kind = MARKI_MOVE; break;
-        case GDK_LEAVE_NOTIFY: kind = MARKI_MOVE; break;
+        case GDK_ENTER_NOTIFY: kind = MARKI_CURSOR; break;
+        case GDK_LEAVE_NOTIFY: kind = MARKI_LEAVE; break;
         case GDK_GRAB_BROKEN: kind = MARKI_CANCEL; break;
         case GDK_SCROLL: {
             gboolean steps = FALSE;
@@ -219,7 +246,7 @@ static void create_view(Kit *w) {
     w->canvas = marki_drawing_area(w);
     gtk_widget_set_can_focus(w->canvas, TRUE);
     gtk_widget_add_events(w->canvas, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK |
-                          GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
+                          GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
     gtk_container_add(GTK_CONTAINER(w->overlay), w->canvas);
     g_signal_connect(w->overlay, "get-child-position", G_CALLBACK(position), w);
     g_signal_connect(w->canvas, "draw", G_CALLBACK(paint), w);
@@ -308,6 +335,8 @@ void marki_destroy(void *window) {
         g_signal_handlers_disconnect_by_data(w->overlay, w);
         g_object_unref(w->overlay);
     } else if (w->window) gtk_widget_destroy(w->window);
+    g_clear_object(&w->resize_cursor);
+    g_clear_object(&w->previous_cursor);
     g_clear_object(&w->measure);
     g_object_unref(w->style);
     g_free(w);

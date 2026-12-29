@@ -62,6 +62,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val controls = Controls(updates::controlRedraw, updates::feedback)
     private val access = SurfaceAccess(this, controls, peer)
     private val hint = Hint(this)
+    internal val cursor = ResizeCursor(this, controls)
     internal val regions = SurfaceRegions(this)
     internal val hasModal get() = access.modal
     internal val modalInput get() = access.modalOwner
@@ -91,6 +92,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             val batch = results
             results = parent
             batch?.finish(error == null && open, original = error)
+            cursor.refresh()
         }
     }
 
@@ -107,6 +109,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Captured control, or null for a document gesture or an idle pointer. */
     val pressedId get() = controls.pressedId
     val targets: List<Hit> get() = controls.targets
+    /** For custom hosts. The active grip wins during capture, otherwise use the current
+     * local hit. Null means the host should use its usual cursor. Never forces layout. */
+    fun resizeCursor(at: Pt): Axis? = cursor.query(at)
     /** The requested field may still be waiting for its first frame. */
     var focused: TextField?
         get() = editor.focused
@@ -198,6 +203,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun overlay(panel: Controls?, origin: Pt = Pt.ZERO) {
         nativeViews?.external(panel != null)
         access.overlay(panel, origin)
+        cursor.refresh()
     }
     internal fun declares(field: TextField) = editor.declares(field)
     internal fun clearFields() = editor.clearFields()
@@ -241,6 +247,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         retireAfterDraw = false
         var failure = null.releasing { regions.retire() }
         failure = failure.releasing { controls.retireInputs() }
+        cursor.refresh()
         failure = failure.releasing {
             editor.retireInputs {
                 access.retireInputs()
@@ -422,6 +429,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         nativeViews?.cover(area)
         if (area != null) hint.hide()
         access.cover(area != null)
+        cursor.refresh()
         editor.updateVisibility()
     }
 
@@ -471,6 +479,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun press(at: Pt, clicks: Int = 1, shift: Boolean = false, middle: Boolean = false) {
         if (!canAct) return
         if (pressed) cancelPointer()
+        try { beginPress(at, clicks, shift, middle) } finally { cursor.refresh(at) }
+    }
+
+    private fun beginPress(at: Pt, clicks: Int, shift: Boolean, middle: Boolean) {
         hint.hide()
         access.leave()
         if (!open) return
@@ -498,14 +510,25 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun move(at: Pt) {
         if (!canAct || waitingForLayout) return
         if (pressed && !controls.pressed) return content.drag(at)
-        if (!updates.allowHover(pressed, controls.capturedLayer)) return
+        if (!updates.allowHover(pressed, controls.capturedLayer)) return cursor.refresh(at)
         val next = controls.hover(at)
+        cursor.move(at, next)
         if (!pressed) hint.hover(next)
+    }
+
+    internal fun pointerExited() {
+        // Discard hover without feeding an artificial coordinate into a captured drag.
+        if (!pressed) move(Pt(-1.0, -1.0))
+        cursor.refresh(null)
     }
 
     fun release(at: Pt, middle: Boolean = false) {
         if (!canAct || down != (if (middle) Button.MIDDLE else Button.PRIMARY)) return
         down = null
+        try { endPress(at) } finally { cursor.refresh(at) }
+    }
+
+    private fun endPress(at: Pt) {
         if (waitingForLayout) {
             waitingForLayout = false
             return
@@ -536,13 +559,16 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val raw = pressed && !controls.pressed && !waitingForLayout
         down = null
         waitingForLayout = false
-        controls.cancel()
-        if (raw) content.cancel()
+        try {
+            controls.cancel()
+            if (raw) content.cancel()
+        } finally { cursor.refresh() }
     }
 
     /** A focus transfer to our own text editor is not a blur. */
     fun blur() {
         if (!open) return
+        cursor.refresh(null)
         cancelPointer()
         access.leave()
         regions.blur()
@@ -627,6 +653,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         release(frames::close)
         for (timer in timers.toList()) release(timer::cancel)
         release(::cancelPointer)
+        cursor.changed = null
         release(::finishText)
         frameRecovery.onFailure = null
         regions.close()

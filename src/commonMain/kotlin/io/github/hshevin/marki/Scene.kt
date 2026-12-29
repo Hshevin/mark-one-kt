@@ -31,6 +31,7 @@ open class Hit(
     internal var editor: TextField? = null
     internal var submission: EditRequest? = null
     internal var previewTrack = false
+    internal var resizeAxis: Axis? = null
     internal var owner: InputOwner? = null
     internal var precise: ((Pt) -> Boolean)? = null
     internal var inLayer = false
@@ -48,6 +49,8 @@ open class Scene(
     internal var layer: SceneLayer? = null
         private set
     internal var layoutOnly = false
+    internal var hasResizeHandles = false
+        private set
     internal var nativeSurface: Surface? = null
     internal var paintTrace: PaintTrace? = null
     internal var suspendNative = false
@@ -449,11 +452,19 @@ open class Scene(
     }
 
     internal fun previewDrag(
-        id: String, area: Rect, name: String, cancel: () -> Unit, finish: () -> Unit, move: (Pt) -> Unit,
+        id: String, area: Rect, name: String, cancel: () -> Unit, finish: () -> Unit,
+        resizeAxis: Axis? = null, move: (Pt) -> Unit,
     ) {
         val before = targets.size
         drag(id, area, name, cancel, finish, accessible = false, move)
-        if (targets.size > before) targets.last().previewTrack = true
+        if (targets.size > before) {
+            val placed = targets.last()
+            placed.previewTrack = true
+            if (resizeAxis != null) {
+                hasResizeHandles = true
+                placed.resizeAxis = layer?.direction(resizeAxis) ?: resizeAxis
+            }
+        }
     }
 
     /** Draw into the host's already borrowed native context in the same order as Scene

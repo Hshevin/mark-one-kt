@@ -52,6 +52,7 @@ class SplitPane(
     /**
      * Register after both panes so the grip wins hit testing. Store the new size and
      * invalidate in [onResize]. Cancellation restores the original, unclamped preference.
+     * The native cursor follows the axis of motion while this grip is adjustable.
      */
     fun handle(
         scene: Scene, id: String, name: String, grip: Double = 8.0,
@@ -86,7 +87,7 @@ class SplitPane(
             var start: Double? = null
             scene.previewDrag(id, at, name, cancel = {
                 if (changed && value != preferred) onResize(preferred)
-            }, finish = {}) { point ->
+            }, finish = {}, resizeAxis = axis) { point ->
                 val current = axis.coordinate(point)
                 val initial = start
                 if (initial == null) start = current

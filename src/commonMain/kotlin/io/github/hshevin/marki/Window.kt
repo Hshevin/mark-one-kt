@@ -219,6 +219,7 @@ class Window internal constructor(
             val scene = Scene(canvas, options.colors(dark), scale, hits, hover, pressed)
             scene.layoutOnly = layoutOnly
             surface.describe(scene, bounds) { content.paint(scene, bounds) }
+            surface.cursor.mayResize = scene.hasResizeHandles
         }
         if (layoutOnly) surface.layout(draw) else surface.frame(scale, draw)
     }

@@ -68,6 +68,7 @@ struct Kit {
     double scale;
     bool ended;
     UINT releaseMessage;
+    HCURSOR resizeCursor;
     WinCanvas drawing;
     WinTarget target;
 };
@@ -683,6 +684,26 @@ const char *marki_win_key(int vk) {
     }
 }
 
+static bool clientPoint(Kit *k, POINT &p) {
+    RECT client;
+    return k->window && GetCursorPos(&p) && WindowFromPoint(p) == k->window &&
+        ScreenToClient(k->window, &p) && GetClientRect(k->window, &client) && PtInRect(&client, p);
+}
+
+// Captured motion has no WM_SETCURSOR. Update the live cursor here as well, including
+// when the layout changes below a stationary pointer. Never change the shared window class.
+void marki_resize_cursor(void *window, int axis) {
+    Kit *k = (Kit *)window;
+    HCURSOR prior = k->resizeCursor;
+    k->resizeCursor = axis ? LoadCursorW(nullptr, axis == MARKI_HORIZONTAL ? IDC_SIZEWE : IDC_SIZENS) : nullptr;
+    if (!k->window) return;
+    HWND capture = GetCapture();
+    POINT p;
+    if (capture ? capture != k->window : !clientPoint(k, p)) return;
+    if (k->resizeCursor) SetCursor(k->resizeCursor);
+    else if (prior && GetCursor() == prior) SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+}
+
 static void releasePointer(Kit *k) {
     if (!k->releaseMessage) return;
     // ReleaseCapture sends WM_CAPTURECHANGED synchronously.
@@ -836,6 +857,16 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
                                (msg == WM_LBUTTONDBLCLK ? MARKI_DOUBLE : 0));
             return 0;
         }
+        case WM_SETCURSOR: {
+            // An EDIT or the native non-client border owns its own cursor.
+            if ((HWND)wp != window || LOWORD(lp) != HTCLIENT) break;
+            POINT p;
+            if (!clientPoint(k, p)) break;
+            events.pointer(events.owner, MARKI_CURSOR, p.x / k->scale, p.y / k->scale, 0, 0, 0);
+            if (!k->resizeCursor) break;
+            SetCursor(k->resizeCursor);
+            return TRUE;
+        }
         case WM_MOUSEMOVE: {
             TRACKMOUSEEVENT tracking = {sizeof(TRACKMOUSEEVENT), TME_LEAVE, window, 0};
             TrackMouseEvent(&tracking);
@@ -843,7 +874,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_MOUSELEAVE:
-            if (GetCapture() != window) events.pointer(events.owner, MARKI_MOVE, -1, -1, 0, 0, 0);
+            events.pointer(events.owner, MARKI_LEAVE, -1, -1, 0, 0, 0);
             return 0;
         case WM_LBUTTONUP: case WM_MBUTTONUP:
             if (msg != k->releaseMessage) return 0;

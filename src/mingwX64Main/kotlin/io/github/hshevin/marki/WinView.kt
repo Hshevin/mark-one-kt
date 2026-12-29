@@ -185,6 +185,14 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         }
     }
 
+    /** Query after translating an HTCLIENT pointer to logical client units. The shell
+     * owns WM_SETCURSOR, capture and the fallback cursor outside this view. */
+    fun resizeCursor(at: Pt): Axis? {
+        val area = region ?: return null
+        if (!surface.pressed && !area.contains(at)) return null
+        return surface.resizeCursor(at - origin)
+    }
+
     /** Forward a pointer menu request in host logical coordinates, excluding the native EDIT. */
     fun context(at: Pt): Boolean = region?.contains(at) == true && surface.context(at - origin)
     fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean) =

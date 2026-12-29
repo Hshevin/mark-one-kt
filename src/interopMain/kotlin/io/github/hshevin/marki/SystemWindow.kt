@@ -65,6 +65,8 @@ internal fun Surface.nativePointer(kind: Int, at: Pt, dx: Double, dy: Double, fl
     when (kind) {
         MARKI_PRESS -> press(at, if (flags and MARKI_DOUBLE != 0) 2 else 1, flags and MARKI_SHIFT != 0, middle)
         MARKI_MOVE -> move(at)
+        MARKI_CURSOR -> cursor.refresh(at)
+        MARKI_LEAVE -> pointerExited()
         MARKI_RELEASE -> release(at, middle)
         MARKI_CANCEL -> cancelPointer()
         MARKI_WHEEL -> wheel(at, dx, dy, zoom = flags and MARKI_CTRL != 0, steps = flags and MARKI_STEPS != 0)
@@ -80,6 +82,13 @@ internal abstract class SystemSurface : SurfacePeer {
     fun connect(surface: Surface) {
         check(link == null)
         surface.nativeCallbacks = true
+        surface.cursor.changed = { axis ->
+            marki_resize_cursor(handle, when (axis) {
+                Axis.HORIZONTAL -> MARKI_HORIZONTAL
+                Axis.VERTICAL -> MARKI_VERTICAL
+                null -> 0
+            })
+        }
         surface.installFrameClock(SystemFrameClock(handle))
         surface.installNativeViews { systemNativeContainer(window = handle) }
         val access = AccessLink(surface)

@@ -31,6 +31,38 @@ class WinViewTest {
         }
     }
 
+    @Test fun splitCursorUsesLogicalClientCoordinatesAndKeepsCaptureOutsideTheRegion() =
+        embedded(object : SurfaceContent {}) { view, _ ->
+            val area = Rect(37.5, 16.0, 260.0, 120.0)
+            val grip = Pt(92.0, 20.0)
+            val at = area.topLeft + grip
+            val outside = Pt(520.0, 110.0)
+            fun draw(box: Rect, cover: Rect? = null) {
+                view.paint(LayoutCanvas, box, 1.5, cover) {
+                    view.surface.frame(1.5) { hits, hover, pressed ->
+                        val scene = Scene(LayoutCanvas, palette, 1.5, hits, hover, pressed)
+                        SplitPane(Rect(0.0, 0.0, box.w, box.h), Axis.HORIZONTAL, grip.x)
+                            .handle(scene, "width", "Width") {}
+                    }
+                }
+            }
+            assertNull(view.resizeCursor(at))
+            draw(area)
+            assertNull(view.resizeCursor(grip))
+            assertEquals(Axis.HORIZONTAL, view.resizeCursor(at))
+            view.press(at, 1, false, false)
+            view.move(outside)
+            assertEquals(Axis.HORIZONTAL, view.resizeCursor(outside))
+            view.release(outside, false)
+            assertNull(view.resizeCursor(outside))
+            draw(area, area)
+            assertNull(view.resizeCursor(at))
+            val moved = area.translate(45.0, 12.0)
+            draw(moved)
+            assertNull(view.resizeCursor(at))
+            assertEquals(Axis.HORIZONTAL, view.resizeCursor(moved.topLeft + grip))
+        }
+
     @Test fun contextUsesTheCurrentHostOriginOnceAndRespectsTheEditorAndOverlay() {
         val menus = mutableListOf<Pair<Pt, String?>>()
         embedded(object : SurfaceContent {

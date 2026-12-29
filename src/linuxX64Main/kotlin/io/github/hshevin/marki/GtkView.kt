@@ -68,13 +68,18 @@ class GtkView(
     private fun pointer(kind: Int, at: Pt, dx: Double, dy: Double, flags: Int) {
         val action = when (kind) {
             MARKI_PRESS -> Pointer.PRESS
-            MARKI_MOVE -> Pointer.MOVE
+            MARKI_MOVE, MARKI_LEAVE -> Pointer.MOVE
+            MARKI_CURSOR -> return surface.cursor.refresh(at)
             MARKI_RELEASE -> Pointer.RELEASE
             MARKI_WHEEL -> Pointer.WHEEL
             MARKI_CANCEL -> Pointer.CANCEL
             else -> return
         }
-        if (surface.closed || intercept(action, at, dx, dy)) return
+        if (surface.closed) return
+        if (intercept(action, at, dx, dy)) {
+            if (!surface.pressed) surface.cursor.refresh(null)
+            return
+        }
         surface.nativePointer(kind, at, dx, dy, flags)
     }
 

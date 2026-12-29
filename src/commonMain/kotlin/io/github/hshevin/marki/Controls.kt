@@ -179,6 +179,18 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
             it.owner === first.owner && it.track != null
     }
 
+    /** Direction of the active splitter drag or the topmost grip at [at]. On null, restore
+     * the host's usual cursor. Hosts driving Controls directly can query after each event/frame. */
+    fun resizeCursor(at: Pt): Axis? = resizeCursor(targets.hitAt(at))
+
+    internal fun resizeCursor(under: Hit?): Axis? {
+        val capture = held
+        if (capture != null && !interrupted && capture.owner?.live != false) {
+            if (capture.resizeAxis == null || !missingTrackedTarget(capture)) return capture.resizeAxis
+        }
+        return under?.resizeAxis?.takeIf { under.owner?.live != false }
+    }
+
     private fun highlight(previous: String?, next: Hit?) {
         val repaint = feedback ?: return invalidate()
         val old = previous?.let { id -> targets.lastOrNull { it.id == id }?.at }

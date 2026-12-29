@@ -43,6 +43,11 @@ internal fun NSEvent.key(): Key? {
         held(NSEventModifierFlagControl), held(NSEventModifierFlagOption))
 }
 
+internal fun Axis.macResizeCursor(): NSCursor = when (this) {
+    Axis.HORIZONTAL -> NSCursor.resizeLeftRightCursor
+    Axis.VERTICAL -> NSCursor.resizeUpDownCursor
+}
+
 /** The context and its top-left logical coordinates are valid for this frame only. */
 typealias MacPaint = (context: CGContextRef, bounds: Rect, density: Double) -> Unit
 
@@ -108,7 +113,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
 
     init {
         if (direct) wantsLayer = true
-        addTrackingArea(NSTrackingArea(bounds, NSTrackingMouseMoved or NSTrackingMouseEnteredAndExited or
+        addTrackingArea(NSTrackingArea(bounds, NSTrackingCursorUpdate or NSTrackingMouseMoved or NSTrackingMouseEnteredAndExited or
             NSTrackingActiveInKeyWindow or NSTrackingInVisibleRect, this, null))
     }
 
@@ -131,6 +136,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     internal fun attach(surface: Surface, draw: MacPaint) {
         check(host == null)
         host = surface
+        surface.cursor.changed = ::applyResizeCursor
         surface.nativeCallbacks = true
         surface.installFrameClock(MacFrameClock(this))
         surface.installNativeViews { MacNativeContainer(this) }
@@ -143,6 +149,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     fun accessibilityOverlay(child: NSView?) {
         host?.nativeViews?.external(child != null)
         access?.overlay = child
+        if (child != null) host?.cursor?.refresh(null)
     }
 
     override fun isAccessibilityElement() = access != null
@@ -183,7 +190,11 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     override fun viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
     override fun viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true }
     override fun viewDidMoveToWindow() { super.viewDidMoveToWindow(); host?.frames?.changed() }
-    override fun viewDidHide() { super.viewDidHide(); host?.frames?.changed() }
+    override fun viewDidHide() {
+        super.viewDidHide()
+        host?.cursor?.refresh(null)
+        host?.frames?.changed()
+    }
     override fun viewDidUnhide() { super.viewDidUnhide(); host?.frames?.changed() }
 
     private val box get() = bounds.useContents { Rect(0.0, 0.0, size.width, size.height) }
@@ -213,6 +224,27 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     }
 
     private fun point(event: NSEvent) = convertPoint(event.locationInWindow, fromView = null).useContents { Pt(x, y) }
+    private var installedCursor: NSCursor? = null
+
+    private fun applyResizeCursor(axis: Axis?) {
+        val previous = installedCursor
+        val next = if (window?.isKeyWindow() == true && !hiddenOrHasHiddenAncestor && access?.overlay == null)
+            axis?.macResizeCursor() else null
+        installedCursor = next
+        if (next != null) next.set()
+        else if (previous != null && NSCursor.currentCursor == previous) NSCursor.arrowCursor.set()
+    }
+
+    override fun cursorUpdate(event: NSEvent) {
+        val target = host
+        if (target == null || access?.overlay != null) return super.cursorUpdate(event)
+        val at = point(event)
+        target.cursor.refresh(at)
+        // AppKit can request the same cursor again after replacing it on a view boundary.
+        val next = target.resizeCursor(at) ?: return super.cursorUpdate(event)
+        if (installedCursor == null || NSCursor.currentCursor != installedCursor) applyResizeCursor(next)
+    }
+
     override fun rightMouseDown(event: NSEvent) {
         if (access?.overlay != null) return
         if (host?.context(point(event)) != true) super.rightMouseDown(event)
@@ -228,7 +260,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     }
     override fun mouseDragged(event: NSEvent) { if (host?.pressed == true) host?.move(point(event)) }
     override fun mouseMoved(event: NSEvent) { host?.move(point(event)) }
-    override fun mouseExited(event: NSEvent) { if (host?.pressed == false) host?.move(Pt(-1.0, -1.0)) }
+    override fun mouseExited(event: NSEvent) { host?.pointerExited() }
     override fun mouseUp(event: NSEvent) { host?.release(point(event)) }
     override fun otherMouseDown(event: NSEvent) {
         if (event.buttonNumber == 2L) host?.press(point(event),

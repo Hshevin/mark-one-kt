@@ -98,3 +98,23 @@ static void arrange_tool_panels(void *lower, void *upper) {
     gtk_window_maximize(GTK_WINDOW(lower));
     gtk_window_set_transient_for(GTK_WINDOW(upper), GTK_WINDOW(lower));
 }
+
+// The drawing area has its own input window, separate from native editors in the overlay.
+static void *canvas_cursor(void *overlay) {
+    GtkWidget *area = gtk_bin_get_child(GTK_BIN(overlay));
+    return gdk_window_get_cursor(gtk_widget_get_window(area));
+}
+static void canvas_pointer(void *overlay, int kind, double x, double y) {
+    GtkWidget *area = gtk_bin_get_child(GTK_BIN(overlay));
+    GdkEventType types[] = { GDK_MOTION_NOTIFY, GDK_BUTTON_PRESS, GDK_BUTTON_RELEASE, GDK_LEAVE_NOTIFY };
+    GdkEvent *e = gdk_event_new(types[kind]);
+    e->any.window = g_object_ref(gtk_widget_get_window(area));
+    e->any.send_event = TRUE;
+    GdkSeat *seat = gdk_display_get_default_seat(gtk_widget_get_display(area));
+    gdk_event_set_device(e, gdk_seat_get_pointer(seat));
+    if (kind == 0) { e->motion.x = x; e->motion.y = y; }
+    else if (kind == 3) { e->crossing.x = x; e->crossing.y = y; }
+    else { e->button.x = x; e->button.y = y; e->button.button = 1; }
+    gtk_widget_event(area, e);
+    gdk_event_free(e);
+}

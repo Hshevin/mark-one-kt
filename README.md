@@ -145,6 +145,10 @@ window.chooseDirectory("打开目录") { path ->
 
 [SplitPane](src/commonMain/kotlin/io/github/hshevin/marki/SplitPane.kt) 每帧计算两块区域。应用保存期望尺寸，调用 `handle` 登记分隔条并接收新尺寸。`Axis.HORIZONTAL` 表示沿水平方向调整左右两栏。上下两栏用 `Axis.VERTICAL`。先画内容，再登记分隔条，使拖动区域优先接收指针事件。
 
+`runWindow`、`MacView` 和 `GtkView` 自动为可调整的分隔条显示系统光标。左右两栏显示左右双箭头，上下两栏显示上下双箭头。拖动中保留原方向。松开或取消后按当前位置重新命中。没有调整空间、受到裁剪或被弹层遮住的分隔条不请求光标。
+
+自管指针的宿主在分发事件和重新布局后查询 `controls.resizeCursor(at)` 或 `surface.resizeCursor(at)`，传入本地逻辑坐标。`winView.resizeCursor(at)` 接收宿主客户区的逻辑坐标，宿主负责 [`WM_SETCURSOR`](https://learn.microsoft.com/en-us/windows/win32/menurc/wm-setcursor) 和捕获中的指针移动。返回的 `Axis` 表示移动方向，`null` 时恢复宿主自己的光标。不要替换原生文本框或非客户区的光标。
+
 ```kotlin
 // sidebar 与 pan 放在 WindowContent 中，跨帧复用。
 private var sidebar = 216.0

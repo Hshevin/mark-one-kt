@@ -9,6 +9,8 @@ extern "C" {
 #define MARKI_RELEASE 3
 #define MARKI_CANCEL 4
 #define MARKI_WHEEL 5
+#define MARKI_CURSOR 6
+#define MARKI_LEAVE 7
 #define MARKI_CTRL 1
 #define MARKI_SHIFT 2
 #define MARKI_ALT 4
@@ -67,6 +69,9 @@ void marki_access_update(void *window, const KitAccessNode *nodes, int count, lo
 
 // Local position, scroll delta (logical units or MARKI_STEPS), and modifiers.
 typedef void (*KitPointer)(void *owner, int kind, double x, double y, double dx, double dy, int flags);
+
+// MARKI_HORIZONTAL / MARKI_VERTICAL name the motion axis. Zero restores normal client handling.
+void marki_resize_cursor(void *window, int axis);
 
 // Optional, synchronous and independent of capture. Uses the existing event owner.
 typedef int (*KitContext)(void *owner, double x, double y);

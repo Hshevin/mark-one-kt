@@ -38,6 +38,21 @@ internal class SceneLayer(
         return Rect.bounding(corners).takeIf { it.w > 0 && it.h > 0 }
     }
 
+    /** Map the direction of travel through all layers before selecting a screen axis. */
+    fun direction(axis: Axis): Axis {
+        var x = if (axis == Axis.HORIZONTAL) 1.0 else 0.0
+        var y = 1.0 - x
+        var current: SceneLayer? = this
+        while (current != null) {
+            val t = current.transform
+            val next = t.a * x + t.c * y
+            y = t.b * x + t.d * y
+            x = next
+            current = current.outer
+        }
+        return if (kotlin.math.abs(x) >= kotlin.math.abs(y)) Axis.HORIZONTAL else Axis.VERTICAL
+    }
+
     /** A rotated hit belongs to its quadrilateral, even though readers need a bounding rectangle. */
     fun hit(source: Hit): Hit? {
         val at = project(source.at) ?: return null
