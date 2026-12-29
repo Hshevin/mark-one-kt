@@ -93,8 +93,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     val pressedId get() = controls.pressedId
     val targets: List<Hit> get() = controls.targets
     /** The requested field may still be waiting for its first frame. */
-    val focused: TextField? get() = request?.field
-    internal class EditRequest(val field: TextField, val transient: Boolean)
+    var focused: TextField?
+        get() = request?.field
+        private set(value) { request = value?.let(::EditRequest) }
+    internal class EditRequest(val field: TextField) {
+        var transient = false
+    }
     private var request: EditRequest? = null
     internal fun requestFor(field: TextField) = request?.takeIf { it.field === field }
     val editing get() = if (placed != null) focused else null
@@ -467,8 +471,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         // An embedded field already owns commands while waiting for its first placement.
         // A callback can finish and request the very same field again before either is painted.
         serial++
-        val session = EditRequest(field, previous == null && (initial != null || relayout == null))
-        request = session
+        focused = field
+        val session = checkNotNull(request)
+        session.transient = previous == null && (initial != null || relayout == null)
         selectOnAttach = selectAll
         if (initial != null || field in fields) arrange(initial)
         if (initial != null && request === session) updates.editorAttached(session)
@@ -543,7 +548,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val field = focused ?: return
         val attached = placed
         // Detaching the native editor may synchronously send text, focus and close notifications.
-        request = null
+        focused = null
         selectOnAttach = false
         coveredField = null
         coveredOwner = null

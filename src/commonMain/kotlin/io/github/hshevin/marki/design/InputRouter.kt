@@ -47,19 +47,22 @@ internal class InputRoute(
     private val area: Rect?, private val mapping: SceneLayer?,
 ) : WheelArea {
     override val owner get() = this
+    val handlesKeys: Boolean = target.keyboard || parent?.handlesKeys == true
     override fun contains(point: Pt) = area != null && (mapping?.inside(point, area) ?: area.contains(point))
     fun replaces(old: InputRoute) = id == old.id && scope == old.scope && target.identity === old.target.identity
 }
 
 private class Routes {
     val entries = mutableMapOf<String, InputRoute>()
-    val fields = mutableMapOf<TextField, InputTarget>()
+    val fields = mutableMapOf<TextField, InputRoute>()
+    val descendants = mutableMapOf<String, InputRoute>()
     val wheel = mutableListOf<WheelArea>()
     var layer: InputLayer? = null
     fun clear() {
         for (entry in entries.values) entry.target.detach()
         entries.clear()
         fields.clear()
+        descendants.clear()
         wheel.clear()
         layer = null
     }
@@ -100,9 +103,16 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         if (scene.hitCount <= start || !needsCover(parent)) return
         scene.hitRegionsSince(start) { bounds, precise -> next.wheel += Cover(parent, bounds, precise) }
     }
-    fun field(field: TextField, target: InputTarget) {
+    fun field(field: TextField, id: String) {
         check(collecting)
-        check(next.fields.put(field, target) == null) { "Duplicate field command for ${field.id}" }
+        val route = next.entries.getValue(id)
+        check(next.fields.put(field, route) == null) { "Duplicate field command for ${field.id}" }
+    }
+    // A plain child can have a semantic focus or native editor without its own route.
+    // Explicit field handlers (e.g. validation) precede enclosing command handlers.
+    fun enclose(id: String, field: TextField?, parent: InputRoute) {
+        if (parent.handlesKeys) next.descendants[id] = parent
+        if (field != null) next.fields.getOrPut(field) { parent }
     }
     fun modal(layer: InputLayer) {
         next.clear()
@@ -155,7 +165,12 @@ internal class InputRouter(private val state: UiState, private val priority: () 
             return target != null || event.name == "escape" && layer != null
         }
         val ticket = revision
-        if (target?.fieldKey(field, event) == true || revision != ticket || priority() != null) return true
+        val session = host?.requestFor(field)
+        var route = target
+        while (route != null) {
+            if (route.target.fieldKey(field, event) || changed(ticket) || host?.requestFor(field) !== session) return true
+            route = route.parent
+        }
         return event.name == "escape" && layer?.escape() == true
     }
 
@@ -165,7 +180,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         // Collection children have separate ids. Follow the actual semantic parents
         // instead of inferring an owner from an id prefix.
         while (true) {
-            current.entries[node.info.id]?.let { return it }
+            (current.entries[node.info.id] ?: current.descendants[node.info.id])?.let { return it }
             if (node.parent == 0L) return null
             node = nodes.firstOrNull { it.serial == node.parent } ?: return null
         }

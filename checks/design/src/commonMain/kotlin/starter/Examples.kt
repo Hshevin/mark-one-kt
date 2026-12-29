@@ -250,3 +250,25 @@ fun Ui.exampleLayout() {
     }
     layout("center", centered) { title("heading", "居中的子项") }
 }
+
+// 返回自然宽度和最小宽度。收到实际 width 时根据该宽度返回所需高度。
+fun Ui.exampleControl(label: String, choose: () -> Unit) {
+    control("choose", label, measure = {
+        val w = textWidth(label) + theme.space.lg * 2
+        ControlSize(w, theme.sizes.control, minOf(w, 72.0))
+    }, onPress = { choose() }) {
+        val ink = theme.palette.button(ButtonStyle.SECONDARY, state)
+        val paper = ink.fill ?: background
+        panel(bounds, paper, ink.focus ?: ink.border)
+        text(label, bounds.outset(-4.0), color = ink.ink, on = paper, center = true)
+    }
+}
+
+// 只接管本组单行编辑器的普通回车。其余命令保留系统和外层行为。
+fun Ui.exampleInputGroup(query: TextField, search: (String) -> Unit) {
+    inputGroup("find", onFieldKey = { field, key ->
+        val submit = field === query && key.name == "enter" && !key.command && !key.shift && !key.alt && !key.control
+        if (submit) search(query.text)
+        submit
+    }) { searchField(query) }
+}

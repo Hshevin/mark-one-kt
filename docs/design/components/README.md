@@ -37,6 +37,8 @@
 | [Themed · 局部主题](Themed.md) | 局部替换主题。只影响此块内的声明，跨深浅色时用 panel 同时提供背景。 |
 | [ColorPicker · 颜色选择器](ColorPicker.md) | 可嵌入的 RGBA 选择器。状态保存在声明块外，确认后读取 value，取消还原草稿。 |
 | [Layout · 自定义布局](Layout.md) | 按自定义策略测量并放置真实子控件。坐标相对容器，内容、命中和读屏范围一起裁剪。 |
+| [Control · 自定义控件](Control.md) | 自定义可操作控件。按分配宽度测高，在局部坐标绘制，点击、回车、空格和读屏使用同一个 onPress。 |
+| [InputGroup · 输入分组](InputGroup.md) | 按焦点或命中接收子项未处理的按键、字段命令和滚轮。返回 false 可传给外层，子项按无间距纵列排列。 |
 | [Custom · 自绘区域](Custom.md) | 在裁剪后的局部坐标绘制画布。内部的语义和命中由绘制者通过 Scene 注册。 |
 
 [WebView · 网页视图（可选）](WebView.md) 使用独立构建和消费程序。

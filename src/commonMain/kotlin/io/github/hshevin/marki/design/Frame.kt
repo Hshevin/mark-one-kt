@@ -61,7 +61,10 @@ internal class Frame(
     private fun paintContent(node: Node, parent: String?, background: Rgba) {
         val outer = ancestor
         try {
-            if (scene.acceptsInput) node.register?.invoke(this, node, node.bounds)
+            if (scene.acceptsInput) {
+                if (outer != null) state.input.enclose(node.id, node.field, outer)
+                node.register?.invoke(this, node, node.bounds)
+            }
             paintNode(node, parent, background)
         } finally {
             ancestor = outer

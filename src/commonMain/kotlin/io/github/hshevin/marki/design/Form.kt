@@ -35,7 +35,7 @@ internal class FormAction(
         frame.bind(id, box, this)
         owner = state
         scope = frame.scene.scoped(null)
-        for (input in inputs) state.input.field(input.editor, this)
+        for (input in inputs) state.input.field(input.editor, id)
     }
 
     private fun compatible(other: FormAction) = scope == other.scope && inputs.size == other.inputs.size &&

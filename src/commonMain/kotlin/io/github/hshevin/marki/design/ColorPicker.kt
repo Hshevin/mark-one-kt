@@ -30,7 +30,7 @@ fun Ui.colorPicker(id: String, picker: ColorPickerState, size: Size = Size.Natur
         if (scene.acceptsInput && state.host != null) {
             val commands = PickerCommands(state.host, picker)
             bind(key, at, commands)
-            for (input in ColorInput.entries) state.input.field(picker.field(input), commands)
+            for (input in ColorInput.entries) state.input.field(picker.field(input), key)
         }
         scene.paintPicker(key, at, picker, theme.palette.colors(), theme.dark, state.host, null)
     }))

@@ -125,8 +125,9 @@ internal class SurfaceRegions(private val surface: Surface) {
     fun fieldKey(field: TextField, owner: InputOwner?, event: Key, host: SurfaceContent): Boolean {
         if (current.isEmpty()) return host.fieldKey(field, event)
         val slot = priority() ?: find(owner)
+        val session = surface.requestFor(field)
         return delivering(slot) { attempt ->
-            if (host.fieldKey(field, event)) return@delivering true
+            if (host.fieldKey(field, event) || surface.requestFor(field) !== session) return@delivering true
             if (attempt.offered || slot == null || !slot.owner.live || !surface.open || surface.focused !== field)
                 return@delivering false
             attempt.offered = true

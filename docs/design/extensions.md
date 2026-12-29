@@ -32,6 +32,36 @@ layout("actions", centered) {
 
 用 `./marki preview Layout` 打开[响应式双栏样例](../../gallery/src/commonMain/kotlin/gallery/Policies.kt)，调窄至 480 个逻辑单位以下检查堆叠。只需一个子项时，可直接复制[最小消费端用例](components/Layout.md)。
 
+## 控件自己决定尺寸和交互
+
+单个可操作控件用 [control](components/Control.md)。用 [inputGroup](components/InputGroup.md) 可以组合已有控件和原生字段，为整组设置后备按键和滚轮。下例中选择值归应用，菜单只维护本次展开的临时状态。
+
+```kotlin
+val value = density.value
+control("spacing", "行距 · $value", subject = documentId, measure = {
+    val natural = textWidth(value) + 48.0
+    ControlSize(natural, theme.sizes.control, minOf(84.0, natural))
+}, onPress = {
+    openMenu(listOf("紧凑", "标准", "宽松").map { option ->
+        MenuEntry("spacing/$option", option, checked = value == option) {
+            if (currentDocumentId() == documentId) density.value = option
+        }
+    })
+}) {
+    val colors = theme.palette.button(ButtonStyle.SECONDARY, state)
+    val paper = colors.fill ?: background
+    panel(bounds, paper, colors.focus ?: colors.border)
+    text(value, bounds.outset(-4.0), color = colors.ink, on = paper, center = true)
+}
+```
+
+- `ControlMeasure.width` 为 `null` 时返回自然宽度和最小宽度。宽度分配后再次调用，使用本次高度。可能先以页面全宽试排，再扣除滚动条重测。`textWidth` 用当前宿主的文字测量与缓存。测量和绘制时只读取状态。
+- `ControlDraw.bounds` 从控件左上角的零点开始，超出部分被裁剪。`state` 同时给出启用、悬停、按下、选择和焦点。`menuOpen` 表示此按钮的菜单是否打开。`text` 处理单行，公开绘制方法保留主题、图标和布局诊断。跨回调不能使用测量、绘图或操作作用域。需要自行注册多个命中区时可选 `custom` 或组合多个子控件。
+- `name` 作为读屏名称。按钮、复选框、普通选项和菜单项支持按下操作。按下、回车、空格和读屏激活使用同一个 `onPress`。菜单项在展开时取一次快照，选择时仍要核实业务对象。禁用项保留读屏描述，没有操作。
+- 控件的 `onKey` 和 `onWheel` 优先于外层 `inputGroup`。返回 `false` 表示仍需继续处理。原生编辑器只向 `onFieldKey` 传递 Enter 和 Esc，合成中的文字优先留给输入法。回调改变模型、打开菜单或卸载当前页面后，不再沿旧路由继续传递。
+
+[独立的网格和下拉选择工程](../../checks/extensions) 展示了按宽度换行、系统字段、菜单取消、跳过禁用项和宿主快捷键。它可以直接用原有的单一坐标编译。
+
 ## 输入经过哪些目标
 
 同一份布局产生控件、按键目标、滚动范围和字段命令。只有完整声明成功后才替换上一份路由。被撤下的页面不能执行旧动作。宿主在输入法组合期间保留按键，弹出菜单从打开当次就接管导航，模态对话框只允许自己这一层的控件参与。原生编辑器的 Enter 或 Esc 优先交给拥有该字段的控件。

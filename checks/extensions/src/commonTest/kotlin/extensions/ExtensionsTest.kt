@@ -1,0 +1,289 @@
+package extensions
+
+import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
+import kotlin.test.*
+
+/** Independent Gradle consumer. No source inclusion or friend paths to the library. */
+class ExtensionsTest {
+    private class Screen(val scale: Double = 1.0) : SurfacePeer, AutoCloseable {
+        var width = 494.0
+        var height = 344.0
+        var body: Ui.() -> Unit = {}
+        var dark = false
+        var editing = 0
+        var shortcuts = 0
+        var fieldCommand: (TextField, Key) -> Boolean = { _, _ -> false }
+        override var composing = false
+        override fun redraw() {}
+        override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean { editing = token; return true }
+        override fun endEdit(): String? = null
+        override fun place(box: Rect, style: FieldStyle) {}
+        override fun copy(text: String) = false
+        val surface = Surface(this, object : SurfaceContent {
+            override fun fieldKey(field: TextField, event: Key) = fieldCommand(field, event)
+            override fun key(event: Key): Boolean {
+                if (event.command && event.name == "s") { shortcuts++; return true }
+                return false
+            }
+        })
+        val ui = UiState(surface, animate = false)
+        init {
+            surface.keyboardNavigation = true
+            surface.refreshForInput = ::draw
+        }
+
+        fun pixels(): ByteArray {
+            val theme = Theme(dark)
+            val bounds = Rect(8.25, 6.5, width, height)
+            return offscreen(((width + 20) * scale).toInt(), ((height + 20) * scale).toInt(), scale) { canvas ->
+                surface.frame(scale) { hits, hover, pressed ->
+                    val scene = Scene(canvas, theme.palette.colors(), scale, hits, hover, pressed)
+                    surface.describe(scene, bounds) { ui.paint(scene, bounds, theme, body = body) }
+                }
+            }.use { it.copyRgba() }
+        }
+
+        fun draw() { pixels() }
+        fun node(id: String) = surface.semantics.nodes.single { it.info.id == id }
+        fun hit(id: String) = surface.targets.single { it.id == id }
+        fun click(id: String) {
+            val p = hit(id).at.center
+            surface.press(p)
+            surface.release(p)
+        }
+        fun press(name: String) = assertTrue(surface.key(Key(name)), name)
+        override fun close() = surface.close()
+    }
+
+    @Test fun gridRemeasuresAcrossBreakpointsAndUsesTheSamePublicSemantics() {
+        for (density in listOf(1.0, 1.25, 2.0)) Screen(density).use { screen ->
+            val grid: Ui.() -> Unit = {
+                region("cards", Unit) {
+                    layout("grid", Grid(148.0, 6.5)) {
+                        repeat(8) { index ->
+                            if (index == 4) text("item4", "A line that wraps differently at different widths. ".repeat(2))
+                            else button("item$index", "Item $index") {}
+                        }
+                    }
+                }
+            }
+            screen.body = grid
+            for (w in listOf(170.0, 312.5, 540.0, 301.0, 536.0, 239.25)) {
+                screen.width = w
+                screen.height = 270.0
+                val image = screen.pixels()
+                val cells = screen.surface.targets.filter { it.id.startsWith("cards/item") }
+                val top = cells.filter { it.at.y == 6.5 }
+                val expected = when {
+                    w < 300 -> 1
+                    w >= 500 -> 3
+                    else -> if (w - (if (screen.ui.scroll.maximum > 0) 10.0 else 0.0) >= 302.5) 2 else 1
+                }
+                assertEquals(expected, top.size, "grid at $w")
+                assertEquals(8.25, cells.first().at.x)
+                for (cell in cells) assertEquals(cell.at, screen.node(cell.id).info.at)
+                Screen(density).use { fresh ->
+                    fresh.width = w
+                    fresh.height = screen.height
+                    fresh.body = grid
+                    assertTrue(image.contentEquals(fresh.pixels()), "pixels at $density / $w")
+                    assertEquals(fresh.surface.semantics.nodes.map { it.info }, screen.surface.semantics.nodes.map { it.info })
+                    assertEquals(fresh.surface.targets.map { it.at }, screen.surface.targets.map { it.at })
+                }
+            }
+        }
+    }
+
+    @Test fun responsiveDropDownIsItsOwnMeasuredAndFocusableControl() = Screen().use { screen ->
+        val selected = stateOf("pdf")
+        var presses = 0
+        screen.body = {
+            dropDown("format", "Export format", formats, selected.value, "record") { selected.value = it }
+            dropDown("archive", "Archive", formats, "pdf", "copy", enabled = false) { fail("disabled") }
+            button("save", "Save") { presses++ }
+        }
+        screen.draw()
+        val wide = screen.hit("format").at
+        val trigger = screen.node("format")
+        assertEquals("Export format · PDF", trigger.info.name)
+        assertTrue(screen.node("archive").info.acts.isEmpty())
+        assertFalse(screen.surface.perform(screen.node("archive").serial, Act.PRESS))
+        screen.width = 155.0
+        screen.dark = true
+        screen.draw()
+        assertTrue(screen.hit("format").at.h > wide.h)
+        assertEquals(trigger.serial, screen.node("format").serial)
+        screen.press("f6")
+        screen.draw()
+        assertTrue(screen.node("format").info.focused)
+        screen.press("tab")
+        screen.draw()
+        assertTrue(screen.node("save").info.focused)
+        screen.press("space")
+        assertEquals(1, presses)
+        screen.draw()
+        assertTrue(screen.surface.perform(trigger.serial, Act.FOCUS))
+        screen.press("down")
+        assertTrue(screen.ui.menuOpen)
+        screen.press("home")
+        screen.press("down")
+        screen.press("enter")
+        assertEquals("png", selected.value)
+        assertFalse(screen.ui.menuOpen)
+        screen.draw()
+        assertEquals("Export format · PNG 图片", screen.node("format").info.name)
+    }
+
+    @Test fun menuHandlesEscapeOutsideReaderDismissalAndHostCommandsWithoutAForwarder() = Screen().use { s ->
+        val choices = mutableListOf<String>()
+        s.body = { dropDown("export", "Format", formats, "pdf", "file") { choices += it } }
+        s.draw()
+        s.click("export")
+        assertTrue(s.ui.menuOpen)
+        s.press("escape")
+        assertFalse(s.ui.menuOpen)
+        s.draw()
+        s.click("export")
+        s.draw()
+        val menu = s.node("export.menu")
+        assertEquals(Role.MENU, menu.info.role)
+        assertTrue(s.node("export/pdf").info.selected)
+        assertFalse(s.node("export/paper").info.enabled)
+        assertFalse(s.surface.perform(s.node("export/paper").serial, Act.PRESS))
+        assertTrue(s.surface.perform(menu.serial, Act.DISMISS))
+        assertFalse(s.ui.menuOpen)
+        s.draw()
+        s.click("export")
+        s.draw()
+        val outside = Pt(495.0, 340.0)
+        s.surface.press(outside)
+        s.surface.release(outside)
+        assertFalse(s.ui.menuOpen)
+        s.draw()
+        s.click("export")
+        assertTrue(s.surface.key(Key("s", command = true)))
+        assertEquals(1, s.shortcuts)
+        assertFalse(s.ui.menuOpen)
+        assertTrue(choices.isEmpty())
+        s.draw()
+        s.click("export")
+        s.draw()
+        val choice = s.node("export/png")
+        assertTrue(s.surface.perform(choice.serial, Act.PRESS))
+        assertEquals(listOf("png"), choices)
+        s.draw()
+        assertFalse(s.surface.perform(choice.serial, Act.PRESS))
+    }
+
+    @Test fun replacingTheSubjectWithdrawsPointerAndMenuActions() = Screen().use { s ->
+        val subject = stateOf("first")
+        s.body = {
+            val record = subject.value
+            dropDown("size", "Size", formats, "pdf", record) { fail("action for $record") }
+        }
+        s.draw()
+        val at = s.hit("size").at.center
+        val serial = s.node("size").serial
+        s.surface.press(at)
+        subject.value = "second"
+        s.surface.release(at)
+        assertFalse(s.ui.menuOpen)
+        s.draw()
+        assertFalse(s.surface.perform(serial, Act.PRESS))
+        s.click("size")
+        s.draw()
+        val choice = s.node("size/pdf")
+        subject.value = "third"
+        assertFalse(s.surface.perform(choice.serial, Act.PRESS))
+        assertFalse(s.ui.menuOpen)
+    }
+
+    @Test fun nestedHandlersFollowFocusAndHitThenBubbleUnlessTheOwnerWasCleared() = Screen().use { s ->
+        val calls = mutableListOf<String>()
+        var clear = false
+        s.body = {
+            inputGroup("outer", onKey = { calls += "outer-${it.name}"; true },
+                onWheel = { _, _ -> calls += "outer-wheel"; true }) {
+                control("inner", "Row", measure = { ControlSize(80.0, 42.0) }, onPress = {},
+                    onKey = { calls += "inner-${it.name}"; if (clear) s.ui.clear(); false },
+                    onWheel = { _, dy -> calls += "inner-wheel"; dy < 0.0 }) { text("Row") }
+                button("plain", "Action") {}
+            }
+        }
+        s.draw()
+        assertTrue(s.surface.perform(s.node("plain").serial, Act.FOCUS))
+        s.press("right")
+        s.draw()
+        assertTrue(s.surface.perform(s.node("inner").serial, Act.FOCUS))
+        s.press("left")
+        val p = s.hit("inner").at.center
+        s.surface.wheel(p, 0.0, 16.0)
+        s.surface.wheel(p, 0.0, -16.0)
+        assertEquals(listOf("outer-right", "inner-left", "outer-left", "inner-wheel", "outer-wheel", "inner-wheel"), calls)
+        calls.clear()
+        clear = true
+        s.press("right")
+        assertEquals(listOf("inner-right"), calls)
+        assertTrue(s.surface.targets.isEmpty())
+    }
+
+    @Test fun aReopenedFieldDoesNotReceiveThePreviousEditorsCommand() {
+        for (replaceInHost in listOf(false, true)) Screen().use { s ->
+            val calls = mutableListOf<String>()
+            val field = TextField("query", "Query", onSubmit = { fail("new session submitted") })
+            fun replace() {
+                s.surface.finishText()
+                s.surface.focus(field)
+                s.draw()
+            }
+            s.fieldCommand = { _, _ ->
+                calls += "host"
+                if (replaceInHost) replace()
+                false
+            }
+            s.body = {
+                inputGroup("outer", onFieldKey = { _, _ -> calls += "outer"; true }) {
+                    inputGroup("inner", onFieldKey = { _, _ ->
+                        calls += "inner"
+                        if (!replaceInHost) replace()
+                        false
+                    }) { searchField(field) }
+                }
+            }
+            s.draw()
+            s.surface.focus(field)
+            s.draw()
+            val token = s.editing
+            s.press("enter")
+            assertNotEquals(token, s.editing)
+            assertSame(field, s.surface.editing)
+            assertEquals(if (replaceInHost) listOf("host") else listOf("host", "inner"), calls)
+        }
+    }
+
+    @Test fun nativeFieldCommandsRunInsideOutAndNeverInterruptComposition() = Screen().use { s ->
+        val events = mutableListOf<String>()
+        val field = TextField("query", "Query", onSubmit = { fail("unexpected submit") })
+        s.body = {
+            inputGroup("outer", onFieldKey = { _, key -> events += "outer-${key.name}"; true }) {
+                inputGroup("inner", onFieldKey = { f, key ->
+                    assertSame(field, f)
+                    events += "inner-${key.name}"
+                    key.name == "enter"
+                }) { searchField(field) }
+            }
+        }
+        s.draw()
+        s.surface.focus(field)
+        s.draw()
+        s.composing = true
+        assertFalse(s.surface.key(Key("escape")))
+        assertTrue(events.isEmpty())
+        s.composing = false
+        s.press("enter")
+        s.press("escape")
+        assertSame(field, s.surface.editing)
+        assertEquals(listOf("inner-enter", "inner-escape", "outer-escape"), events)
+    }
+}
