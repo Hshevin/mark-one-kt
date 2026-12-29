@@ -191,6 +191,8 @@ fun openFilesWindow(options: WindowOptions) = runWindow(options) { Files() }
 
 ## 动态文档标签
 
+需要管理多窗口、跨窗迁移或保存否决时，使用 [DocumentWindows 与三端原生入口](docs/document-windows.md)。应用可以沿用自己的事件循环和绘制会话。
+
 用 [TabStrip](src/commonMain/kotlin/io/github/hshevin/marki/TabStrip.kt) 计算一帧的只读几何。传入标签条可用的 `Rect`、按宿主顺序排列的 `List<TabItem>` 和当前文档 ID。每次增删、改名、换序、切换或调整尺寸后重新计算。ID 须非空白且唯一，标题可以相同。无需创建 `Workspace` 或启用停靠。
 
 ```kotlin
