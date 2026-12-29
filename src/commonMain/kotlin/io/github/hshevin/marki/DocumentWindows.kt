@@ -56,6 +56,24 @@ class DocumentWindows<W : Any, T : Any>(
     fun owner(tab: T): W? = source(tab)?.window
     fun index(tab: T): Int = source(tab)?.tabs?.position(tab) ?: -1
 
+    /** Wrap inside one group, without changing selection or activation. */
+    fun neighbor(tab: T, offset: Int): T? {
+        val items = source(tab)?.tabs ?: return null
+        if (items.size < 2) return null
+        return items[(items.position(tab).toLong() + offset).mod(items.size.toLong()).toInt()]
+    }
+
+    /** Stop at the first matching document, without materializing a flattened snapshot. */
+    fun findTab(predicate: (T) -> Boolean): T? {
+        val token = revision
+        for (group in groups) for (item in group.tabs) {
+            val matches = predicate(item)
+            if (token != revision) return null
+            if (matches) return item
+        }
+        return null
+    }
+
     fun register(window: W): Boolean {
         if (group(window) != null) return false
         return publish(groups + DocumentGroup(window, emptyList(), null), active)

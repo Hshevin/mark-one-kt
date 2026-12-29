@@ -15,7 +15,7 @@ documents.move(notes, second)
 ```
 
 - `register` 允许先装好空窗口。`add` 默认追加并选中。`select(page, activate = false)` 更新后台窗口的选择。`activate(window)` 只改变活动窗口。
-- `tabs(window)`、`selected(window)`、`owner(page)`、`index(page)`、`active` 和 `current` 是读取入口。`tabs` 按窗口注册顺序平铺。原生重排对账后按对账顺序读取。标题栏可直接将当前窗口的标签投影为 [TabStrip](../README.md#动态文档标签) 的输入。
+- `tabs(window)`、`selected(window)`、`owner(page)`、`index(page)`、`active` 和 `current` 是读取入口。`tabs` 按窗口注册顺序平铺。原生重排对账后按对账顺序读取。`neighbor(tab, ±1)` 在同组中循环查询前后项，只有一个标签时返回空。`findTab` 可按原生标识查询，不分配平铺列表。标题栏可直接将当前窗口的标签投影为 [TabStrip](../README.md#动态文档标签) 的输入。
 - `move` 的下标按取出标签后的最终位置计算。迁移最后一项时源窗口退出模型，标签不会进入 `removed`。先结束原生编辑和手势，再切换父窗口，最后释放空窗口。
 - `changed` 一次收到整次变更的前后快照。通知期间模型已更新，可以读取新位置和选择，重复报告相同选择或相同快照不会再次通知。冲突的嵌套写入返回 `false`。用 `notifying` 区分受控写入引起的同步回调。不要把过渡中的原生列表当作最终顺序回写。
 - 原生已完成拆窗、并窗或重排后，将所有组组成 `List<DocumentGroup<W, T>>` 交给 `reconcile(groups, active)`。每个现有标签必须恰好出现一次，非空组必须有有效选择。`change.native` 为真时无需反向执行同一组原生动作。全量快照无效时保留原状态。

@@ -53,6 +53,25 @@ class DocumentWindowsTest {
         assertTrue(model.windows.isEmpty())
     }
 
+    @Test fun neighborsStayLocalAndLookupStopsAtTheFirstLiveMatch() = with(Host()) {
+        val start = changes.size
+        assertSame(c, model.neighbor(a, -1))
+        assertSame(b, model.neighbor(a, 4))
+        assertSame(a, model.neighbor(b, Int.MAX_VALUE - 2))
+        assertSame(b, model.neighbor(a, Int.MIN_VALUE))
+        assertNull(model.neighbor(Tab(), 1))
+        var visits = 0
+        assertSame(b, model.findTab { ++visits == 2 })
+        assertEquals(2, visits)
+        assertSame(b, model.current)
+        assertEquals(start, changes.size)
+        assertTrue(model.move(c, 2000))
+        assertNull(model.neighbor(c, 1))
+        assertSame(a, model.neighbor(b, 1))
+        assertNull(model.findTab { it === a && model.remove(a) })
+        assertNull(model.findTab { it === a })
+    }
+
     @Test fun vetoThrowAndReentryNeverLeaveHalfAWindow() = with(Host()) {
         val checks = mutableListOf<Tab>()
         val count = changes.size
