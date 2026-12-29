@@ -23,9 +23,10 @@ class Ui internal constructor(
         return Ui(container, theme, registry, path, stretchedColumn)
     }
 
-    internal fun child(node: Node, path: UiIds = ids) = Ui(node, theme, registry, path,
-        stretchedColumn && node.group?.axis == Axis.VERTICAL && node.group.align == Align.STRETCH &&
-            (node.layer == null || node.component == "Region") && node.layoutMotion == null && node.component != "Dialog")
+    internal fun child(
+        node: Node, path: UiIds = ids, stable: Boolean = node.layer == null && node.layoutMotion == null,
+    ) = Ui(node, theme, registry, path,
+        stretchedColumn && stable && node.group?.axis == Axis.VERTICAL && node.group.align == Align.STRETCH)
 
     internal fun group(
         id: String, component: String, size: Size, group: Group, content: Ui.() -> Unit,
@@ -63,7 +64,7 @@ class Ui internal constructor(
     /** 沿父容器主轴按权重分掉剩余空间。固定留白用 gap 或 padding。 */
     fun spacer(weight: Double = 1.0) {
         require(weight > 0)
-        add(Node("${container.id}.spacer.${container.children.size}", "Spacer", theme, Size(weight = weight)))
+        add(Node("${container.id}.spacer.${container.children.size}", "Spacer", theme, Size(weight = weight), ink = InkBounds.box, wrapsAfter = true))
     }
 
     /** 窄窗中先缩短标题和搜索框，再将放不下的操作移到下一行。 */
@@ -95,7 +96,7 @@ class Ui internal constructor(
 
     /** 在裁剪后的局部坐标绘制画布。内部的语义和命中由绘制者通过 Scene 注册。 */
     fun custom(id: String, size: Size, draw: Scene.(Rect) -> Unit) {
-        add(Node(ids[id], "Custom", theme, size, draw = { _, at, _ ->
+        add(Node(ids[id], "Custom", theme, size, ink = InkBounds.box, customDrawing = true, draw = { _, at, _ ->
             scene.inside(at) { scene.draw(Rect(0.0, 0.0, at.w, at.h)) }
         }))
     }

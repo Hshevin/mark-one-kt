@@ -88,6 +88,7 @@ fun Ui.form(
     size: Size = Size.Natural, onSubmit: () -> Unit, content: FormScope.() -> Unit,
 ) {
     require(title.isNotBlank() && submitLabel.isNotBlank())
+    registry.recording?.restrict(RegionPolicy.REDECLARE)
     val form = FormScope().apply(content)
     val action = FormAction(ids[id], form.inputs, enabled, onSubmit)
     val node = Node(action.id, "Form", theme, size,

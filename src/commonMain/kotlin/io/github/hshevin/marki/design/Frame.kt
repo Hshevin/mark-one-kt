@@ -55,7 +55,7 @@ internal class Frame(
         if (observer != null) {
             val layer = when {
                 overlay != null -> Layer.OVERLAY
-                node.component == "Custom" -> Layer.CUSTOM
+                node.customDrawing -> Layer.CUSTOM
                 parent == null && state.scroll.maximum > 0 -> Layer.SCROLL
                 else -> Layer.CONTENT
             }

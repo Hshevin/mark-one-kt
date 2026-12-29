@@ -9,6 +9,7 @@ fun Ui.animatedVisibility(
     content: Ui.() -> Unit,
 ) {
     require(enter.entering && !exit.entering) { "Use an enter effect for enter and an exit effect for exit" }
+    registry.recording?.restrict(RegionPolicy.REDRAW_ALL)
     val key = ids[id]
     val timeline = activeTimeline
     val layer = timeline?.track("visibility/$key") { Visibility() }
@@ -30,6 +31,7 @@ fun Ui.animatedVisibility(
 fun Ui.motionLayer(
     id: String, pose: MotionPose, size: Size = Size.Natural, content: Ui.() -> Unit,
 ) {
+    registry.recording?.restrict(RegionPolicy.REDRAW_ALL)
     val node = motionGroup(ids[id], "MotionLayer", size)
     node.layer = GroupLayer(pose)
     add(node)
@@ -40,6 +42,7 @@ fun Ui.motionLayer(
 fun Ui.animatedLayout(
     id: String, spec: MotionSpec = tween(), size: Size = Size.Natural, content: Ui.() -> Unit,
 ) {
+    registry.recording?.restrict(RegionPolicy.REDRAW_ALL)
     val node = motionGroup(ids[id], "AnimatedLayout", size)
     node.layoutMotion = activeTimeline?.let { LayoutMotion(it, spec) }
     add(node)

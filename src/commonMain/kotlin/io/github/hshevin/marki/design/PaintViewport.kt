@@ -78,7 +78,7 @@ internal fun Node.indexPaint(measured: Double, contentHeight: Double) {
     paintBounds = when {
         unboundedInk || layoutMotion != null || form != null || motion != null &&
             (motion.slot != null || motion.exiting || motion.pose != MotionPose.Identity) -> null
-        group == null -> leafExtent(measured, contentHeight)
+        group == null -> ink?.extent(this, measured, contentHeight)
         index != null -> nested?.let { bounds.union(it) }
         else -> children.extent(bounds, 0, total)
     }
@@ -93,36 +93,51 @@ private fun TextField.hasUnboundedDisplayInk() = when {
 
 // Ordinary containers do not clip their children. Allow for narrow controls, tall switch
 // tracks and text whose actual line count exceeds a fixed or compressed layout height.
-private fun Node.leafExtent(measured: Double, contentHeight: Double): Rect? = with(bounds) {
-    when (component) {
-        "Custom", "Spacer" -> this
-        // The measured height of one line bounds even a caller-supplied style's font size.
-        "Text", "Title" -> withLabel(measured, measured, contentHeight)
-        "Button", "IconButton", "MenuButton" -> {
-            val icon = theme.icons
-            val stroke = minOf(icon.stroke, icon.size / 4)
-            val width = maxOf(w, icon.size + theme.space.sm + stroke)
-            val height = maxOf(h, minOf(h, icon.size) * (1 + stroke / icon.size))
-            val ink = if (width == w && height == h) this
-                else Rect(centerX - width / 2, centerY - height / 2, width, height)
-            if (component == "IconButton") ink else ink.withLabel(theme.type.label.size)
+internal fun interface InkBounds {
+    fun extent(node: Node, lineHeight: Double, contentHeight: Double): Rect?
+
+    companion object {
+        val box = InkBounds { node, _, _ -> node.bounds }
+        val text = InkBounds { node, line, content -> node.bounds.withLabel(line, line, content) }
+        val button = action(true)
+        val icon = action(false)
+        val field = editor(false)
+        val search = editor(true)
+        val toggle = InkBounds { node, _, _ ->
+            val theme = node.theme
+            with(node.bounds) {
+                val width = maxOf(w, theme.space.sm + theme.sizes.track)
+                val height = maxOf(h, theme.sizes.thumb + 4)
+                val ink = if (width == w && height == h) this else Rect(right - width, centerY - height / 2, width, height)
+                ink.withLabel(theme.type.body.size)
+            }
         }
-        "Switch" -> {
-            val width = maxOf(w, theme.space.sm + theme.sizes.track)
-            val height = maxOf(h, theme.sizes.thumb + 4)
-            val ink = if (width == w && height == h) this else Rect(right - width, centerY - height / 2, width, height)
-            ink.withLabel(theme.type.body.size)
+
+        private fun action(hasLabel: Boolean) = InkBounds { node, _, _ ->
+            val theme = node.theme
+            val glyph = theme.icons
+            val stroke = minOf(glyph.stroke, glyph.size / 4)
+            with(node.bounds) {
+                val width = maxOf(w, glyph.size + theme.space.sm + stroke)
+                val height = maxOf(h, minOf(h, glyph.size) * (1 + stroke / glyph.size))
+                val ink = if (width == w && height == h) this
+                    else Rect(centerX - width / 2, centerY - height / 2, width, height)
+                if (hasLabel) ink.withLabel(theme.type.label.size) else ink
+            }
         }
-        "TextField", "SearchField" -> {
-            if (field?.hasUnboundedDisplayInk() == true) return null
-            val icon = theme.icons
-            val stroke = if (component == "SearchField") minOf(icon.stroke, icon.size / 4) else 0.0
-            val width = if (component == "SearchField") maxOf(w, theme.space.sm + icon.size + stroke * .5) else w
-            val height = maxOf(h, minOf(h, icon.size) * (1 + stroke / icon.size))
-            val ink = if (width == w && height == h) this else Rect(x, centerY - height / 2, width, height)
-            ink.withLabel(theme.type.body.size)
+
+        private fun editor(withIcon: Boolean) = InkBounds { node, _, _ ->
+            if (node.field?.hasUnboundedDisplayInk() == true) return@InkBounds null
+            val theme = node.theme
+            val glyph = theme.icons
+            val stroke = if (withIcon) minOf(glyph.stroke, glyph.size / 4) else 0.0
+            with(node.bounds) {
+                val width = if (withIcon) maxOf(w, theme.space.sm + glyph.size + stroke * .5) else w
+                val height = maxOf(h, minOf(h, glyph.size) * (1 + stroke / glyph.size))
+                val ink = if (width == w && height == h) this else Rect(x, centerY - height / 2, width, height)
+                ink.withLabel(theme.type.body.size)
+            }
         }
-        else -> null
     }
 }
 

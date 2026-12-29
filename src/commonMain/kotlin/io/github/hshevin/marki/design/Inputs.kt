@@ -19,7 +19,7 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
     registry.field(field, id)
     val face = theme.type.body
     val sizes = theme.sizes
-    add(Node(id, component, theme, size, measure = {
+    add(Node(id, component, theme, size, ink = if (icon == null) InkBounds.field else InkBounds.search, measure = {
         Extent(sizes.field, maxOf(sizes.control, face.lineHeight + 4), sizes.minField)
     }, draw = { _, at, _ ->
         val host = state.host

@@ -32,4 +32,4 @@ fun Ui.exampleThemed() {
 ./marki inspect Themed --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Ui.kt#L39) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L108) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Ui.kt#L40) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L108) · [组件索引](README.md) · [接入指南](../README.md)

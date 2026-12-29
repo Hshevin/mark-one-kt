@@ -93,12 +93,6 @@ internal class IdRegistry(
 
     fun register(id: String, type: String, parent: Node, scope: Boolean = false) {
         checkNotNull(sites).register(id, type, parent.id, parent.children.size + 1, scope, recording?.sites)
-        val region = recording ?: return
-        // Forms validate live editors during declaration. Dialogs and motion use pass-local plans.
-        when (type) {
-            "Form" -> region.restrict(RegionPolicy.REDECLARE)
-            "Dialog", "AnimatedLayout", "AnimatedVisibility", "MotionLayer" -> region.restrict(RegionPolicy.REDRAW_ALL)
-        }
     }
 
     fun field(field: TextField, id: String) {

@@ -31,7 +31,7 @@ private fun Ui.copyText(
     var alwaysPaint: List<Int> = emptyList()
     val saved = rememberInk()
     var lines = paragraphs
-    add(Node(id, component, theme, size, unboundedInk = unbounded, measure = { scene ->
+    add(Node(id, component, theme, size, ink = InkBounds.text, unboundedInk = unbounded, measure = { scene ->
         val advance = paragraphs.maxOf {
             if (cacheable) scene.measure(it, style) else scene.directMeasure(it, style)
         }

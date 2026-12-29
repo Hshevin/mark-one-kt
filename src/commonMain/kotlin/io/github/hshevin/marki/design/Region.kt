@@ -19,14 +19,14 @@ fun Ui.region(
     }
     add(node)
     registry.register(path.prefix, "Region", node, scope = true)
-    if (pass == null) return child(node, path).content()
+    if (pass == null) return child(node, path, stable = true).content()
     val parent = registry.recording
     val entry = saved ?: Region(path.prefix, node, inputs, bounded, content::class, prior?.identity ?: Any())
     if (saved != null) pass.replay(registry, saved)
     else {
         registry.recording = entry
         try {
-            entry.reads.collect { child(node, path).content() }
+            entry.reads.collect { child(node, path, stable = true).content() }
         } finally {
             registry.recording = parent
         }

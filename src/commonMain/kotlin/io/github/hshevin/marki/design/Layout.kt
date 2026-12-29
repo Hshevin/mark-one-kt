@@ -102,6 +102,9 @@ internal class Node(
     val group: Group? = null, val measure: (Scene) -> Extent = { Extent(0.0, 0.0) },
     val heightAt: ((Scene, Double) -> Double)? = null,
     val unboundedInk: Boolean = false,
+    val ink: InkBounds? = null,
+    val wrapsAfter: Boolean = false,
+    val customDrawing: Boolean = false,
     val draw: Frame.(Node, Rect, Rgba) -> Unit = { _, _, _ -> },
 ) {
     val children = mutableListOf<Node>()
@@ -234,7 +237,7 @@ internal class Node(
                         if (split > start) end = split
                         break
                     }
-                    if (children[end].component == "Spacer") split = end + 1
+                    if (children[end].wrapsAfter) split = end + 1
                     used = next
                     end++
                 }

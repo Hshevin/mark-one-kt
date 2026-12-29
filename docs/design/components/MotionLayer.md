@@ -38,4 +38,4 @@ fun Ui.exampleMotionLayer(progress: MotionValue) {
 ./marki inspect MotionLayer --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Animated.kt#L30) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L190) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Animated.kt#L31) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L190) · [组件索引](README.md) · [接入指南](../README.md)

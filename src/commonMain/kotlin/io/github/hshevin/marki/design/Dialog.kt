@@ -11,10 +11,11 @@ fun Ui.dialog(
 ) {
     require(title.isNotBlank() && width.isFinite() && width > 0)
     val key = ids[id]
+    registry.recording?.restrict(RegionPolicy.REDRAW_ALL)
     reserve(key, "Dialog")
     val root = Node(key, "Dialog", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
     val action = DialogAction(key, subject, open, title, initialFocus, restoreFocus, dismissOnOutside, onDismiss)
-    child(root).idScope(id) {
+    child(root, stable = false).idScope(id) {
         animatedVisibility("layer", open, enter, exit, animateInitially = true, subject = subject) {
             panel("panel") {
                 row("heading") {
