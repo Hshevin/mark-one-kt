@@ -42,4 +42,4 @@ fun Ui.exampleIconButton(back: () -> Unit) {
 ./marki inspect IconButton --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Buttons.kt#L27) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L29) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Buttons.kt#L41) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L29) · [组件索引](README.md) · [接入指南](../README.md)

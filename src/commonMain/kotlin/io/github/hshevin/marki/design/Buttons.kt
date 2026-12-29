@@ -12,8 +12,22 @@ internal class Popup(
         invalidate()
         return true
     }
-    override fun key(event: Key) = menu.key(event, dismiss, invalidate)
+    override fun key(event: Key): Boolean {
+        if (event.name != "escape" && (event.command || event.control || event.alt)) {
+            escape()
+            return false
+        }
+        return menu.key(event, dismiss, invalidate)
+    }
     override fun wheel(delta: Double) { if (menu.scroll(delta)) invalidate() }
+}
+
+internal fun Frame.anchorPopup(at: Rect) {
+    val clip = scene.nativeClip(at) ?: return
+    val offset = scene.offset
+    val mapping = scene.layer
+    val anchor = if (mapping == null) clip else mapping.project(clip) ?: return
+    state.popup?.anchor = anchor.translate(-offset.x, -offset.y)
 }
 
 /** 普通操作默认次按钮。主要操作用 PRIMARY，破坏性操作用 DANGER 并传 subject 绑定目标。 */
@@ -57,11 +71,7 @@ private fun Ui.actionButton(
         val owner = state
         val menuScope = if (menu == null) null else scene.scoped(subject)
         val open = menu != null && owner.popup?.let { it.id == id && it.subject == menuScope } == true
-        if (open && enabled) {
-            val projection = scene.layer
-            owner.popup?.anchor = if (projection == null) at
-                else projection.project(absolute(at))?.translate(-area.x, -area.y)
-        }
+        if (open && enabled) anchorPopup(at)
         val control = control(id, enabled, selected || open, Role.BUTTON, subject)
         val paint = animatedPaint(id, theme, style, control, background)
         visual(saved, at, background, paint, advance) {

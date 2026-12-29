@@ -39,3 +39,26 @@ layout("actions", centered) {
 - 键盘跟随显式焦点及其读屏父项。用 F6 和 Tab 进入列表后，方向键可交回该列表。没有显式焦点时，最近操作的集合可以继续处理按键。只有一张列表或表格时，它也能接收首次方向键。
 - 滚轮按当前指针、绘制顺序、祖先裁剪和逆变换命中。上层普通按钮会遮住下层列表。内层滚到底后，剩余事件交给它的祖先或页面，不能穿透到重叠的兄弟控件。
 - 滚动另一张列表会改变下一次集合按键的去向，读屏光标仍保留原位置。读屏再次请求焦点时，即使仍是同一项，也会重新取得按键。
+
+## 在已有画面上放置菜单按钮
+
+同一窗口已经绘制了文档、图片或画布时，保留一个 `UiState(surface, "tools")`，在该表面的 `describe` 块中先画正文，再画菜单入口。以下两个矩形都使用调用方 `Scene` 当前的局部坐标。
+
+```kotlin
+scene.scope(documentId) {
+    ui.paintOverlay(scene, buttonArea, viewport, theme) {
+        menuButton("spacing", "行间距", size = Size(height = buttonArea.h)) {
+            listOf(
+                MenuEntry("normal", "标准", checked = normal) { setSpacing(documentId, 1.0) },
+                MenuEntry("double", "双倍", checked = !normal) { setSpacing(documentId, 2.0) },
+            )
+        }
+    }
+}
+```
+
+- `bounds` 约束控件。根背景透明，按钮仍按主题绘制。普通 `paint` 仍填充根背景。把 `popupBounds` 设为完整的可交互视口，菜单及其外点关闭区域受这个范围和外层裁剪的共同限制。不要先用只包住按钮的 `scene.inside` 把视口裁掉。
+- `menuOpen` 从打开动作起就可读。菜单替换同一场景中先前登记的命中、字段及读屏内容。菜单打开时先转发按键和滚轮给这个 `UiState`。外点、Esc、读屏的 `DISMISS` 或 `ui.blur()` 都可以关闭菜单。带 Command、Ctrl 或 Alt 的应用快捷键先关闭菜单并返回 `false`，方便宿主继续处理。
+- `Surface` 仍负责指针、编辑器和组合输入。窗口失焦时转发 `blur`，卸载时调用 `ui.clear()`。业务目标可能变化时使用 `scene.scope(subject)`，动作里仍要核对当前对象。自管窗口应在状态变化时请求重绘，遵循[输入刷新约定](../../README.md#两帧之间的输入和焦点)。
+
+[完整的嵌入菜单示例](../../checks/design/src/commonMain/kotlin/starter/EmbeddedMenu.kt) 可用同一份 MarkI 库单独编译。

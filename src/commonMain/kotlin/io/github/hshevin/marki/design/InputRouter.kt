@@ -76,6 +76,9 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     // an explicit focus request for the very same serial takes precedence again.
     private var wheelFocus: Long? = null
     private var region: Rect? = null
+    private var visible: Rect? = null
+    private var popupArea: Rect? = null
+    private var mapping: SceneLayer? = null
     private var revision = 0L
     private var collecting = false
     val retained get() = current.entries.isNotEmpty() || current.layer != null
@@ -101,13 +104,16 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         next.clear()
         next.layer = layer
     }
-    fun publish(bounds: Rect) {
+    fun publish(scene: Scene, bounds: Rect, popupBounds: Rect?) {
         val old = current
         current = next
         next = old
         active = active?.let { previous -> current.entries[previous.id]?.takeIf { it.replaces(previous) } }
         if (active == null) wheelFocus = null
         region = bounds
+        visible = scene.nativeClip(bounds)
+        popupArea = if (popupBounds == null) visible else scene.nativeClip(popupBounds)
+        mapping = scene.layer
         revision++
     }
     fun finish() {
@@ -118,6 +124,9 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         active = null
         wheelFocus = null
         region = null
+        visible = null
+        popupArea = null
+        mapping = null
         revision++
         current.clear()
         next.clear()
@@ -222,10 +231,16 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         return true
     }
 
+    private fun contains(at: Pt): Boolean {
+        val area = (if (priority() == null) visible else popupArea) ?: return false
+        return mapping?.inside(at, area) ?: area.contains(at)
+    }
+
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
-        if (collecting || zoom || !state.liveInputs || region?.contains(at) != true) return
+        if (collecting || zoom || !state.liveInputs || !contains(at)) return
+        val overlay = priority()
         if (host?.needsFrame == true) host?.refreshActions()
-        if (!state.liveInputs || region?.contains(at) != true || host?.staleModel == true) return
+        if (!state.liveInputs || !contains(at) || host?.staleModel == true || overlay !== priority()) return
         priority()?.let { it.wheel(dy); return }
         val layer = current.layer
         if (layer?.exiting == true) return

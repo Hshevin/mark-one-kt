@@ -793,7 +793,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         hint.hide()
         val unit = if (steps) 36.0 else 1.0
         if (!canAct) return
+        val modal = access.modal
         if (!zoom && staleLayout && !refreshActions() && (targets.isNotEmpty() || access.blocksContent)) return
+        if (modal && !access.modal) return
         if (canAct) content.wheel(at, dx * unit, dy * unit, zoom)
     }
 
@@ -823,11 +825,16 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
         val fieldCommand = event.name == "enter" || event.name == "escape"
         val tab = event.name == "tab" && !event.command && !event.alt
-        if (access.modal || fieldCommand && focused != null || tab && keyboardNavigation) {
+        val modal = access.modal
+        if (modal || fieldCommand && focused != null || tab && keyboardNavigation) {
             val editor = focused
             val token = serial
             refreshActions()
             if (fieldCommand && editor != null && (editor !== focused || token != serial)) return true
+            if (modal && !access.modal && !event.command && !event.control && !event.alt) {
+                if (fieldCommand && editor != null && editor !in fields) finishText()
+                return true
+            }
             if (!open || access.coveredByHost) return false
             // Menus keep their own keys. A field declared by the top layer uses the same
             // editor, field commands and Tab order as any other field.

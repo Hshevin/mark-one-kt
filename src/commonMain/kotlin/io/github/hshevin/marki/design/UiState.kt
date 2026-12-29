@@ -55,9 +55,25 @@ class UiState(
 
     internal fun invalidate() { host?.invalidateContent() }
 
+    /** True from the opening action until dismissal, including the interval before the first menu paint. */
+    val menuOpen: Boolean get() = popup != null && liveInputs
+
     /** Rebuild declarations on every pass except for explicitly keyed [Ui.region] subtrees. */
     fun paint(
         scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver? = null, body: Ui.() -> Unit,
+    ) = paintLayer(scene, bounds, null, theme, observer, body)
+
+    /** Lay out controls over an existing drawing without filling the root background.
+     * Both bounds use the incoming Scene's local coordinates. Only the popup can escape
+     * [bounds], within [popupBounds] and the caller's clip. Paint after underlying content. */
+    fun paintOverlay(
+        scene: Scene, bounds: Rect, popupBounds: Rect, theme: Theme,
+        observer: LayoutObserver? = null, body: Ui.() -> Unit,
+    ) = paintLayer(scene, bounds, popupBounds, theme, observer, body)
+
+    private fun paintLayer(
+        scene: Scene, bounds: Rect, popupBounds: Rect?, theme: Theme,
+        observer: LayoutObserver?, body: Ui.() -> Unit,
     ) {
         if (host?.closed == true || host?.frameRecovery?.failed == true) return
         if (generation != null && generation != host?.frameRecovery?.generation) {
@@ -69,15 +85,15 @@ class UiState(
         }
         textMeasurements.within(scene, host) {
             if (observation != null) {
-                observation.observe { render(scene, bounds, theme, observer, body) }
+                observation.observe { render(scene, bounds, popupBounds, theme, observer, body) }
                 observation.compareInk = scene.nativeSurface === host && scene.layer == null &&
                     !scene.capturesLayer && !scene.suspendNative
-            } else previewReads { render(scene, bounds, theme, observer, body) }
+            } else previewReads { render(scene, bounds, popupBounds, theme, observer, body) }
         }
     }
 
     private fun render(
-        scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver?, body: Ui.() -> Unit,
+        scene: Scene, bounds: Rect, popupBounds: Rect?, theme: Theme, observer: LayoutObserver?, body: Ui.() -> Unit,
     ) {
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
         check(!collecting) { "A UiState cannot paint itself recursively" }
@@ -100,12 +116,12 @@ class UiState(
         collecting = true
         input.begin()
         try {
-            contents(scene, bounds, theme, observer, body, registry)
+            contents(scene, bounds, popupBounds, theme, observer, body, registry)
             effects?.end()
             if (host?.closed == true || pass.cancelled) return clear()
             transitions?.end(effects?.running == true)
             pass.commit(textMeasurements.environment)
-            input.publish(bounds)
+            input.publish(scene, bounds, popupBounds)
             if (effects?.retained == true || regions.entries.isNotEmpty() || input.retained ||
                 dialogs.present || popup != null) {
                 if (lifetime == null && host != null) lifetime = host.whenClosed(::clear)
@@ -142,7 +158,8 @@ class UiState(
     }
 
     private fun contents(
-        scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver?, body: Ui.() -> Unit, registry: IdRegistry,
+        scene: Scene, bounds: Rect, popupBounds: Rect?, theme: Theme, observer: LayoutObserver?,
+        body: Ui.() -> Unit, registry: IdRegistry,
     ) {
         val root = Node(regionId, "Root", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
         val barId = "$regionId.scroll"
@@ -156,7 +173,7 @@ class UiState(
         popup?.anchor = null
         scene.inside(bounds) {
             val frame = Frame(scene, this, bounds, observer)
-            scene.fill(frame.viewport, theme.palette.background)
+            if (popupBounds == null) scene.fill(frame.viewport, theme.palette.background)
             frame.paint(root, null, theme.palette.background)
             if (bar > 0) scroll.bar(scene, barId, "页面滚动条", Rect(width, 0.0, bar, bounds.h), ::invalidate)
             if (registry.dialog != null) {
@@ -165,11 +182,16 @@ class UiState(
             }
             if (dialogs.present || registry.dialog != null) rollback += dialogs.checkpoint()
             dialogs.paint(registry.dialog, frame)
-            popup?.let { popup ->
-                val anchor = popup.anchor
-                if (anchor == null || anchor.intersection(frame.viewport) == null) dismiss()
-                else popup.menu.paint(scene, "${popup.id}.menu", popup.name, anchor, frame.viewport, ::dismiss, ::invalidate)
-            }
+        }
+        val popup = popup ?: return
+        val limit = popupBounds ?: bounds
+        val anchor = popup.anchor?.translate(bounds.x, bounds.y)?.intersection(bounds)
+        if (anchor == null || scene.nativeClip(limit) == null) return dismiss()
+        // Restore the incoming clip before applying the popup's viewport. A toolbar
+        // may occupy only one row at the bottom of a much larger drawing.
+        scene.inside(limit) {
+            popup.menu.paint(scene, "${popup.id}.menu", popup.name,
+                anchor.translate(-limit.x, -limit.y), Rect(0.0, 0.0, limit.w, limit.h), ::dismiss, ::invalidate)
         }
     }
 
