@@ -207,6 +207,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         override val desktop get() = this@MacWindow.desktop
         override val layoutCanvas: Canvas get() = MacLayout
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
+        override fun print(session: PrintSession) = macPrint(session)
         override fun updateTitle(title: String) { native.title = title }
         override fun chooseFile(title: String) = choose(title, false)
         override fun chooseSaveFile(options: SaveFileOptions) = MacSaveFile(options).show()

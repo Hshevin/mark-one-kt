@@ -72,6 +72,7 @@ struct Kit {
     WinTarget target;
 };
 
+#include "winPrint.h"
 #include "winDesktop.h"
 #include "winChild.h"
 #include "winDamage.h"

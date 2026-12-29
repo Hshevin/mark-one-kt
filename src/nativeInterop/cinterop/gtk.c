@@ -32,6 +32,7 @@ typedef struct {
 } Kit;
 
 #include "gtkAccess.h"
+#include "gtkPrint.h"
 #include "gtkDesktop.h"
 #include "gtkFrame.h"
 #include "gtkTextMeasurement.h"

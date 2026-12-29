@@ -123,6 +123,12 @@ int marki_edit(void *window, int token, const char *label, const char *value, in
              int read_only, int password);
 void marki_place(void *window, double x, double y, double w, double h, int background, int foreground);
 void marki_editor_label(void *window, const char *label);
+// Page and count are 1-based. Zero from either callback cancels the operation.
+typedef int (*KitPaginate)(void *owner, double width, double height, double x, double y, double w, double h);
+typedef int (*KitPrintPage)(void *owner, void *context, int page);
+// A non-null output is reserved for isolated file verification. Never opens a printer.
+int marki_print(void *window, void *owner, const char *title, int paper, int landscape, KitPaginate paginate,
+                KitPrintPage draw, const char *output, char **error);
 void marki_title(void *window, const char *title);
 char *marki_languages(void);
 void marki_show_editor(void *window, int visible);

@@ -158,6 +158,7 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
     override fun redrawArea(area: Rect) {
         if (::handle.isInitialized && !disposed) marki_invalidate_area(handle, area.x, area.y, area.w, area.h)
     }
+    override fun print(session: PrintSession) = systemPrint(session, handle)
     override fun updateTitle(title: String) { if (::handle.isInitialized && !disposed) marki_title(handle, title) }
     override fun paste() = marki_paste(handle).takeString()
     override fun chooseFile(title: String) =

@@ -24,3 +24,6 @@
 - (NSString * _Nullable)accessibilityActionDescription:(NSString * _Nonnull)action;
 - (void)accessibilityPerformAction:(NSString * _Nonnull)action;
 @end
+
+typedef int (*KitMacPaginate)(void *owner, double width, double height, double x, double y, double w, double h);
+typedef int (*KitMacPrintPage)(void *owner, void *context, int page);

@@ -64,6 +64,7 @@ internal interface WindowPeer : SurfacePeer {
     val desktop: DesktopWindow? get() = null
     // A pre-paint input pass has no drawing context but must lay out the same hit targets.
     val layoutCanvas: Canvas get() = LayoutCanvas
+    fun print(session: PrintSession): PrintResult = PrintResult.Failed("Printing unavailable on this host")
     fun updateTitle(title: String) {}
     fun paste(): String?
     fun chooseFile(title: String): String?
@@ -189,12 +190,19 @@ class Window internal constructor(
     /** Open after returning from the current input or screen-reader request.
      * False means the window is closed or already has a picker. Cancellation returns null.
      * Closing the window discards any pending request or result. */
-    fun chooseFile(title: String, result: (String?) -> Unit) = queuePicker({ peer.chooseFile(title) }, result)
-    fun chooseDirectory(title: String, result: (String?) -> Unit) = queuePicker({ peer.chooseDirectory(title) }, result)
+    fun chooseFile(title: String, result: (String?) -> Unit) = queueDialog({ peer.chooseFile(title) }, result)
+    fun chooseDirectory(title: String, result: (String?) -> Unit) = queueDialog({ peer.chooseDirectory(title) }, result)
 
     /** Offer native format selection and overwrite confirmation. Never creates or writes a file. */
     fun chooseSaveFile(options: SaveFileOptions, result: (String?) -> Unit) =
-        queuePicker({ peer.chooseSaveFile(options) }, result)
+        queueDialog({ peer.chooseSaveFile(options) }, result)
+
+    /** Present the system print dialog after the current event. Like file selection,
+     * this returns false when busy or closed and drops results after the window closes. */
+    fun print(document: PrintDocument, result: (PrintResult) -> Unit): Boolean = queueDialog({
+        val session = PrintSession(document) { open }
+        session.run { peer.print(session) }
+    }, result)
 
     private fun pick(show: () -> String?): String? {
         if (!open || picking) return null
@@ -202,13 +210,20 @@ class Window internal constructor(
         return try { show().takeIf { open } } finally { picking = false }
     }
 
-    private fun queuePicker(show: () -> String?, result: (String?) -> Unit): Boolean {
+    private fun <T> queueDialog(show: () -> T, result: (T) -> Unit): Boolean {
         if (!open || picking) return false
         picking = true
-        post {
+        try {
+            post {
+                val value = try {
+                    if (!open) return@post
+                    show()
+                } finally { picking = false }
+                if (open) result(value)
+            }
+        } catch (failure: Throwable) {
             picking = false
-            val path = pick(show)
-            if (open) result(path)
+            throw failure
         }
         return true
     }

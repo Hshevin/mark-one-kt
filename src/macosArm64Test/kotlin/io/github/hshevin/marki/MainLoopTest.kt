@@ -18,6 +18,10 @@ class MainLoopTest {
         io.github.hshevin.marki.design.ObservationTest().coalesces(::pump)
     }
 
+    @Test fun printingProtectsTheModalSessionAndLateResults() {
+        WindowTest().printCallbacks(::pump)
+    }
+
     @Test fun pickerYieldsToTheSystemAndDropsStaleRequests() {
         WindowTest().pickerCallbacks(::pump)
     }

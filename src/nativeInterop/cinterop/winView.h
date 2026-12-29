@@ -6,6 +6,7 @@
 extern "C" {
 #endif
 
+int marki_win_print_bitmap(void *context, KitImage *image);
 void *marki_win_clip_png(KitImage *image, int limit, int *over);
 void *marki_win_clip_dib(KitImage *image);
 KitImage *marki_win_read_dib(const void *data, unsigned long long length, int side, int limit, int *over);

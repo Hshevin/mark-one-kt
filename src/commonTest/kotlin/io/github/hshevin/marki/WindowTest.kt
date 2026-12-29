@@ -25,6 +25,7 @@ class WindowTest {
     private var wheel = Pt.ZERO
     private var editorStyle: FieldStyle? = null
     private var select: (String, Boolean) -> String? = { _, _ -> error("unexpected chooser") }
+    private var printing: (PrintSession) -> PrintResult = { error("unexpected print") }
     private val peer = object : WindowPeer {
         override fun redraw() { redraws++ }
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean {
@@ -43,6 +44,7 @@ class WindowTest {
         }
         override fun copy(text: String) = error("unexpected copy")
         override fun paste() = error("unexpected paste")
+        override fun print(session: PrintSession) = printing(session)
         override fun chooseSaveFile(options: SaveFileOptions) = select(options.suggestedName, false)
         override fun chooseFile(title: String) = select(title, false)
         override fun chooseDirectory(title: String) = select(title, true)
@@ -103,6 +105,36 @@ class WindowTest {
         target.closed()
         assertFalse(target.receiveFiles(batch))
         assertEquals(3, calls)
+    }
+
+    internal fun printCallbacks(pump: (() -> Boolean) -> Unit) {
+        val doc = PrintDocument("Test pages", paginate = { 2 }) { _, _ -> fail() }
+        var result: PrintResult? = null
+        printing = { job ->
+            check(job.document === doc)
+            check(!win.chooseFile("busy") { fail() })
+            check(!win.print(doc) { fail() })
+            PrintResult.Cancelled
+        }
+        assertTrue(win.print(doc) { result = it })
+        assertNull(result)
+        assertNull(win.chooseDirectory("busy"))
+        pump { result != null }
+        assertEquals(PrintResult.Cancelled, result)
+        printing = { error("driver unavailable") }
+        assertTrue(win.print(doc) { result = it })
+        pump { result is PrintResult.Failed }
+        assertEquals("driver unavailable", assertIs<PrintResult.Failed>(result).message)
+        printing = { job ->
+            win.closed()
+            check(job.paginate(210.0, 297.0, at) == 0)
+            PrintResult.Submitted
+        }
+        assertTrue(win.print(doc) { fail("Result delivered after window close") })
+        var done = false
+        MainLoop.post { done = true }
+        pump { done }
+        assertFalse(win.print(doc) { fail() })
     }
 
     internal fun pickerCallbacks(pump: (() -> Boolean) -> Unit) {

@@ -23,7 +23,7 @@ kotlin {
         definitionFile.set(bindings.resolve("macView.def"))
         includeDirs(bindings)
     }
-    tasks.named(macView.interopProcessingTaskName) { inputs.file(bindings.resolve("macView.h")) }
+    tasks.named(macView.interopProcessingTaskName) { inputs.files(bindings.resolve("macView.h"), bindings.resolve("macPrint.h")) }
     for ((target, source) in listOf(mingwX64() to "win32.cpp", linuxX64() to "gtk.c")) {
         val flags = if (source == "gtk.c") {
             listOf("-xc", "-std=gnu11", "-fPIC", "-Werror=implicit-function-declaration", "-I$publicHeaders") + gtkIncludes()
@@ -44,6 +44,7 @@ kotlin {
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkView.h" else "winView.h"))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkChild.h" else "winChild.h"))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkAccess.h" else "winAccess.h"))
+            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkPrint.h" else "winPrint.h"))
             inputs.file(bindings.resolve(if (source == "gtk.c") "gtkDesktop.h" else "winDesktop.h"))
             if (source == "gtk.c") inputs.files(bindings.resolve("gtkTextMeasurement.h"), bindings.resolve("gtkClipboard.h"))
             inputs.files(bindings.resolve("frame.h"), bindings.resolve(if (source == "gtk.c") "gtkFrame.h" else "winFrame.h"))

@@ -201,6 +201,16 @@ private class Notes(private val window: Window) : WindowContent {
                     }
                 }
             },
+            MenuEntry("print", "打印分页示例…", detail = "模拟数据") {
+                window.print(printExample()) { result ->
+                    status = when (result) {
+                        PrintResult.Submitted -> "系统已接收打印工作"
+                        PrintResult.Cancelled -> "已取消打印"
+                        is PrintResult.Failed -> "打印失败 · ${result.message}"
+                    }
+                    window.invalidate()
+                }
+            },
             MenuEntry("clear", "清除参考路径", enabled = note.file != null, danger = true) {
                 note.file = null
                 dirty()

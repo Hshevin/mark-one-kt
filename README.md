@@ -10,6 +10,7 @@ MarkI 是一个 Kotlin/Native 桌面 UI 框架。用同一份 Kotlin 代码描�
 - [局部更新](docs/design/regions.md) 说明可观察状态、区域复用和保留画面的条件。用 `./marki preview Region` 操作同一页里的两组按钮。普通滚动页面会[筛选可见内容](docs/design/paint-viewport.md)，布局会[复用文字测量结果](docs/design/text-measurement.md)。
 - [宿主重画](docs/surface-damage.md)、[显示时钟](docs/frame-clock.md)和 [Windows 渲染后端](docs/windows-renderer.md) 说明原生窗口如何提交画面，以及裁剪、遮挡和软件回退的限制。可用[独立消费端](checks/ui-performance)对照实际绘制次数和画面。
 - [图像、路径和离屏绘制](docs/drawing.md) 介绍 PNG、JPEG、原生像素、路径裁剪、仿射变换和局部重绘。[MarkI Lens](checks/drawing) 从窗口和导出命令复用同一段绘制代码。
+- [系统打印](docs/printing.md) 支持按纸张和可打印区域分页、选择页码、取消以及错误反馈。
 - [MarkI Notes](sample/src/commonMain/kotlin/sample/Notes.kt) 演示列表、菜单、输入、滚动、拖动和关闭确认。便笺仅保存在内存中。文件选择和文件夹选择仅显示路径。
 - [MarkI Studio](docs/workspace.md) 演示可选的面板停靠、独立窗口、布局预设和画布智能吸附。工作区默认固定，应用传入 `DockOptions()` 才允许用户调整布局。
 - [等高线图块](docs/tiles.md) 演示按视口生成图像、后台交付、缩放预览与过期结果回收。它仅使用通用绘图接口。
