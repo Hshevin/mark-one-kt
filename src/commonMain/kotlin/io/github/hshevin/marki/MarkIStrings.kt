@@ -6,6 +6,7 @@ object MarkIStrings {
     val closeNamed = LocalizedString("关闭{0}", "Close {0}", "Fermer {0}")
     val open = LocalizedString("打开", "Open", "Ouvrir")
     val save = LocalizedString("保存", "Save", "Enregistrer")
+    val printing = LocalizedString("正在打印", "Printing", "Impression en cours")
     val cancel = LocalizedString("取消", "Cancel", "Annuler")
     val replace = LocalizedString("替换", "Replace", "Remplacer")
     val overwrite = LocalizedString("文件已存在，是否替换？", "Replace the existing file?", "Remplacer le fichier existant ?")

@@ -22,7 +22,8 @@ internal fun systemPrint(session: PrintSession, parent: COpaquePointer?, output:
             }, staticCFunction { data, context, number ->
                 val job = data.job()
                 job.guarded(0) { if (job.drawNative(number, checkNotNull(context))) 1 else 0 }
-            }, output, error.ptr)
+            }, staticCFunction { data -> data.job().guarded(0) { 1 } },
+            MarkIStrings.printing.text, MarkIStrings.cancel.text, output, error.ptr)
         when (status) {
             1 -> PrintResult.Submitted
             0 -> PrintResult.Cancelled

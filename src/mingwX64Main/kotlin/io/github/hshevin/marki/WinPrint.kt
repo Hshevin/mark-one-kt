@@ -17,11 +17,12 @@ internal fun PrintSession.drawNative(index: Int, context: COpaquePointer): Boole
     return offscreen(width, height, scale) { canvas ->
         canvas.fill(Rect(0.0, 0.0, width / scale, height / scale), Rgba(255, 255, 255))
         canvas.translate(-box.x, -box.y)
-        drawn = draw(index, canvas as DrawingCanvas)
+        drawn = draw(index, canvas as DrawingCanvas) { marki_win_print_continue(context) != 0 }
     }.use { image ->
         drawn && image.withPixels {
-            check(marki_win_print_bitmap(context, it.clipboardHandle) != 0) { "Cannot transfer page to GDI" }
-            true
+            val result = marki_win_print_bitmap(context, it.clipboardHandle)
+            check(result >= 0) { "Cannot transfer page to GDI" }
+            result > 0
         }
     }
 }

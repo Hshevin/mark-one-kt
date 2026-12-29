@@ -49,7 +49,9 @@ static void print_page(GtkPrintOperation *op, GtkPrintContext *context, gint pag
 }
 
 int marki_print(void *window, void *owner, const char *title, int paper, int landscape, KitPaginate paginate,
-                KitPrintPage draw, const char *output, char **error) {
+                KitPrintPage draw, int (*active)(void *), const char *progress, const char *cancel,
+                const char *output, char **error) {
+    (void)active; (void)progress; (void)cancel; // GTK handles its own print UI.
     GtkWindow *parent = window ? GTK_WINDOW(window) : NULL;
     if (output ? !gtk_init_check(NULL, NULL) : !parent) return -1;
     GtkPrintOperation *op = gtk_print_operation_new();

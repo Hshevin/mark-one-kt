@@ -132,7 +132,8 @@ typedef int (*KitPaginate)(void *owner, double width, double height, double x, d
 typedef int (*KitPrintPage)(void *owner, void *context, int page);
 // A non-null output is reserved for isolated file verification. Never opens a printer.
 int marki_print(void *window, void *owner, const char *title, int paper, int landscape, KitPaginate paginate,
-                KitPrintPage draw, const char *output, char **error);
+                KitPrintPage draw, int (*active)(void *), const char *progress, const char *cancel,
+                const char *output, char **error);
 void marki_title(void *window, const char *title);
 char *marki_languages(void);
 void marki_show_editor(void *window, int visible);

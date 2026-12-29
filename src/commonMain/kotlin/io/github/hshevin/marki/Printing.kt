@@ -13,6 +13,13 @@ data class PrintLayout internal constructor(val paper: Rect, val printable: Rect
 
 /** Original document page numbers, starting at one, even when printing only a range. */
 class PrintPage internal constructor(val number: Int, val count: Int, val layout: PrintLayout) {
+    internal var checkpoint: (() -> Boolean)? = null
+
+    /** Call periodically during an expensive render. On Windows this also dispatches UI messages. */
+    fun checkCancelled() {
+        if (checkpoint?.invoke() == false) cancel()
+    }
+
     /** Stop this job without reporting a rendering error. Previously spooled pages may still print. */
     fun cancel(): Nothing = throw PrintCancelled()
 }
@@ -93,14 +100,17 @@ internal class PrintSession(val document: PrintDocument, private val active: () 
         count
     }
 
-    fun draw(index: Int, target: DrawingCanvas): Boolean = guarded(false) {
+    fun draw(index: Int, target: DrawingCanvas, canContinue: () -> Boolean = { true }): Boolean = guarded(false) {
         require(index in 1..count) { "Invalid print page $index" }
         val borrowed = OffscreenCanvas(target)
+        val page = PrintPage(first + (index - 1), total, layout)
         target.save()
         try {
             target.clip(layout.printable)
-            document.render(PrintPage(first + (index - 1), total, layout), borrowed)
+            page.checkpoint = { canContinue() && active() }
+            document.render(page, borrowed)
         } finally {
+            page.checkpoint = null
             try { borrowed.finish() } finally { target.restore() }
         }
         true
