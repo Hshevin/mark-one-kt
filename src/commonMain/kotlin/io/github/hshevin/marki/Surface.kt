@@ -96,6 +96,15 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     var closed = false
         private set
 
+    /**
+     * Optional synchronous host display request for a press between embedded frames. The host
+     * must acquire a fresh context and finish a real [frame] before returning, or do nothing.
+     * Never save a prior frame's draw lambda or canvas here. No call on hover or invalidation.
+     */
+    var refreshForInput: (() -> Unit)? = null
+        set(value) { if (!closed || value == null) field = value }
+    private var refreshingInput = false
+
     // Only a standalone window can safely recompute its hit list without rendering a real frame.
     internal var relayout: (() -> Unit)? = null
     internal var acceptingInput = true
@@ -608,16 +617,35 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         } finally { inContext = false }
     }
 
+    private fun currentPress(at: Pt): Boolean {
+        if (!staleLayout) return true
+        val display = refreshForInput ?: return targets.isEmpty() && !access.blocksContent
+        if (drawing || access.coveredByHost || peer.composing) return false
+        val before = targets.hitAt(at)
+        val modal = access.modal
+        refreshingInput = true
+        try { display() } finally { refreshingInput = false }
+        if (!open || staleLayout || refreshForInput !== display || access.coveredByHost ||
+            modal != access.modal || peer.composing) return false
+        val now = targets.hitAt(at)
+        // A disappearing hit must not fall through into a document gesture. Equally, a
+        // new control cannot take an earlier press on bare content. No old callback runs.
+        if (before == null || now == null) return before == null && now == null && !modal
+        return before.id == now.id && before.role == now.role && before.subject == now.subject &&
+            before.owner === now.owner && before.owner?.live != false &&
+            before.passive == now.passive && (before.track == null) == (now.track == null)
+    }
+
     fun press(at: Pt, clicks: Int = 1, shift: Boolean = false, middle: Boolean = false) {
-        if (!open) return
+        if (!open || refreshingInput || drawing) return
         if (pressed) cancelPointer()
         hint.hide()
         access.leave()
         refresh()
         if (!open) return
-        if (staleLayout && targets.isNotEmpty()) {
-            // Embedded content has no input-only painter. Consume the pair without turning a
-            // stale button into either an action on its old subject or a document gesture.
+        if (!currentPress(at)) {
+            if (!open) return
+            // Pair the ignored down/up even if a valid frame arrives before the release.
             down = if (middle) Button.MIDDLE else Button.PRIMARY
             waitingForLayout = true
             return
@@ -783,6 +811,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             finishText()
         } finally {
             relayout = null
+            refreshForInput = null
             paintState.clear()
             clearFields()
             val handlers = closeHandlers?.toList()

@@ -113,7 +113,20 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     }
 
     fun attach(content: SurfaceContent, draw: MacPaint): Surface =
-        Surface(peer, content).also { attach(it, draw) }
+        Surface(peer, content).also { surface ->
+            attach(surface, draw)
+            surface.refreshForInput = {
+                val owner = window
+                if (host === surface && owner != null && owner.visible && !owner.miniaturized &&
+                    !hiddenOrHasHiddenAncestor && access?.overlay == null) {
+                    // Ask AppKit to borrow a new graphics context, or let the backing
+                    // allocate a fresh IOSurface. Never call the last frame's closure.
+                    needsDisplay = true
+                    displayIfNeeded()
+                    if (direct && surface.staleBindings) layer?.displayIfNeeded()
+                }
+            }
+        }
 
     internal fun attach(surface: Surface, draw: MacPaint) {
         check(host == null)

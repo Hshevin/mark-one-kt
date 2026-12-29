@@ -3,8 +3,8 @@
 package io.github.hshevin.marki
 
 import kotlinx.cinterop.*
-import platform.AppKit.NSApplication
-import platform.AppKit.NSGraphicsContext
+import platform.AppKit.*
+import platform.Foundation.NSMakeRect
 import platform.CoreFoundation.*
 import platform.CoreGraphics.*
 import platform.IOSurface.*
@@ -62,6 +62,84 @@ class MacBackingTest {
                 }
                 assertEquals(outer, NSGraphicsContext.currentContext?.CGContext)
             }.close()
+        } finally { CGColorSpaceRelease(space) }
+    }
+
+    @Test fun aNewPressCanObtainFreshHitsFromBothEmbeddedDrawingPaths() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val space = checkNotNull(CGColorSpaceCreateWithName(kCGColorSpaceSRGB))
+        try {
+            for (backing in listOf(null, MacBacking(space, ::allocate))) {
+                val size = NSMakeRect(0.0, 0.0, 420.0, 300.0)
+                val window = NSWindow(size, NSWindowStyleMaskBorderless, NSBackingStoreBuffered, false)
+                val view = MacView(size, backing)
+                window.releasedWhenClosed = false
+                window.alphaValue = 0.0
+                window.ignoresMouseEvents = true
+                window.animationBehavior = NSWindowAnimationBehaviorNone
+                window.contentView = view
+                val page = Pt(150.0, 160.0)
+                val box = Rect(12.0, 14.0, 68.0, 30.0)
+                var commands = 0
+                var frames = 0
+                var pan = 0.0
+                var anchor = Pt.ZERO
+                lateinit var surface: Surface
+                val content = object : SurfaceContent {
+                    override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = surface.invalidate()
+                    override fun press(at: Pt, clicks: Int, shift: Boolean, middle: Boolean, hit: Hit?) {
+                        anchor = at
+                        surface.invalidate()
+                    }
+                    override fun drag(at: Pt) { pan = at.x - anchor.x; surface.invalidate() }
+                    override fun cancel() { pan = 0.0; surface.invalidate() }
+                }
+                surface = view.attach(content) { context, bounds, scale ->
+                    val frame = ++frames
+                    surface.frame(scale) { hits, over, down ->
+                        val scene = Scene(macCanvas(context), palette, scale, hits, over, down)
+                        surface.describe(scene, bounds) {
+                            scene.fill(bounds, palette.paper)
+                            scene.button("tool", "Tool", box) {
+                                assertEquals(frames, frame)
+                                commands++
+                                surface.invalidate()
+                            }
+                        }
+                    }
+                }
+                try {
+                    window.orderFront(null)
+                    window.displayIfNeeded()
+                    view.displayIfNeeded()
+                    view.layer?.displayIfNeeded()
+                    assertTrue(frames > 0)
+                    fun click() {
+                        surface.move(box.center)
+                        surface.press(box.center)
+                        surface.release(box.center)
+                        surface.move(Pt(-1.0, -1.0))
+                    }
+                    click()
+                    surface.wheel(page, 0.0, -120.0, zoom = true)
+                    val previous = frames
+                    surface.press(page)
+                    assertTrue(frames > previous, "Fresh frame, direct=" + (backing != null))
+                    surface.move(Pt(126.0, 186.0))
+                    assertEquals(-24.0, pan)
+                    surface.cancelPointer()
+                    assertEquals(0.0, pan)
+                    repeat(4) { click() }
+                    assertEquals(5, commands)
+                    surface.press(page)
+                    surface.move(Pt(124.0, 180.0))
+                    assertEquals(-26.0, pan)
+                    surface.cancelPointer()
+                } finally {
+                    view.detach()
+                    window.close()
+                }
+            }
         } finally { CGColorSpaceRelease(space) }
     }
 }
