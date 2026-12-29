@@ -84,6 +84,9 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
         return surface.canAct && attachment.matches(request) && block(request) == null
     }
 
+    private fun current(request: NativeRequest) = !surface.closed && request.owner?.live != false &&
+        request.host.state != NativeViewState.CLOSED && requests[request.id] === request
+
     /** Only the outer display pass commits. An input lookup may replace pending geometry but cannot mount. */
     fun commit() {
         if (requests.isEmpty() && active.isEmpty()) return
@@ -92,8 +95,7 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
             if (request == null || !attachment.matches(request)) attachment.detach()
         }
         for (request in requests.values.toList()) {
-            if (surface.closed) return
-            if (request.host.state == NativeViewState.CLOSED || requests[request.id] !== request) continue
+            if (!current(request)) continue
             val existing = active[request.id]
             if (existing != null) existing.owner = request.owner
             val blocked = block(request)
@@ -104,7 +106,8 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
             val attachment = existing ?: run {
                 // The same host may be transferred to another window before the source repaints.
                 request.host.attachment?.detach(refresh = true)
-                if (surface.closed || request.host.state == NativeViewState.CLOSED) continue
+                // The source child's close callback can withdraw this request or move it again.
+                if (!current(request) || request.host.attachment != null) continue
                 NativeAttachment(this, request.id, request.subject, request.host).also {
                     it.owner = request.owner
                     request.host.attachment = it

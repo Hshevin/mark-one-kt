@@ -158,6 +158,33 @@ class NativeViewHostTest {
         } finally { owner.clear(); view.close() }
     }
 
+    @Test fun theSourceChildCanWithdrawItsDestinationWhileMovingBetweenSurfaces() {
+        val source = surface()
+        val target = surface()
+        val page = UiState(target, animate = false)
+        var attached = 0
+        val child = NativeViewHost {
+            attached++
+            object : NativeView {
+                override fun layout(layout: NativeViewLayout) {}
+                override fun close() = page.clear()
+            }
+        }
+        try {
+            source.draw { nativeView("child", "Child", child, area) }
+            assertEquals(NativeViewState.VISIBLE, child.state)
+            target.draw {
+                page.paint(this, bounds, Theme(false)) {
+                    nativeView("child", "Child", child, Size(height = 48.0))
+                }
+            }
+            assertEquals(1, attached)
+            assertEquals(NativeViewState.DETACHED, child.state)
+            assertTrue(target.semantics.nodes.isEmpty())
+            assertTrue(planes.all { it.closed })
+        } finally { target.close(); source.close() }
+    }
+
     @Test fun clippingPreservesFullCoordinatesAndOnlyRealFramesCanCreateOrDispose() {
         val view = surface()
         fun draw(scale: Double, left: Double = -16.0, prelayout: Boolean = false) = view.draw(scale, prelayout) {

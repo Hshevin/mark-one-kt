@@ -328,6 +328,62 @@ class EmbeddedRefreshTest {
         }
     }
 
+    @Test fun tabAndReaderFocusMustRecheckTheTargetAfterEndingThePreviousEdit() = both {
+        val other = UiState(view, "other", animate = false)
+        view.enableSemantics()
+        for (reader in listOf(false, true)) for (clearTarget in listOf(false, true)) {
+            var submits = 0
+            val first = TextField("first", "First", onEnd = {
+                if (clearTarget) other.clear() else ui.clear()
+            })
+            val second = TextField("second", "Second", onSubmit = { submits++ })
+            fun frame() = scene {
+                ui.paint(this, area.copy(w = 200.0), theme) { textField(first) }
+                other.paint(this, area.copy(x = 210.0, w = 200.0), theme) { textField(second) }
+            }
+            frame()
+            view.focus(first)
+            frame()
+            if (reader) {
+                val id = view.semantics.nodes.single { it.info.id == "second" }.serial
+                assertEquals(!clearTarget, view.perform(id, Act.FOCUS))
+            } else assertTrue(view.key(Key("tab")))
+            assertEquals(!clearTarget, view.focused === second)
+            view.key(Key("enter"))
+            assertEquals(if (clearTarget) 0 else 1, submits)
+            other.clear()
+            ui.clear()
+        }
+    }
+
+    @Test fun explicitPlacementAndRemountingTheSameObjectCannotReviveAnEditToken() = both {
+        val field = TextField("name", "Name")
+        val page: Ui.() -> Unit = { textField(field) }
+        for (remount in listOf(false, true)) {
+            draw(page)
+            if (remount) view.focus(field)
+            else view.focus(field, area, FieldStyle(false, palette.paper, palette.text))
+            assertSame(field, view.editing)
+            val old = editToken
+            if (remount) scene {
+                ui.clear()
+                ui.paint(this, area, theme, body = page)
+            } else ui.clear()
+            assertNull(view.focused)
+            assertEquals(remount, view.declares(field))
+            view.changed(old, "late")
+            assertEquals("", field.text)
+            if (remount) {
+                view.focus(field)
+                assertNotEquals(old, editToken)
+                view.changed(old, "late again")
+                assertEquals("", field.text)
+                view.changed(editToken, "new")
+                assertEquals("new", field.text)
+            }
+        }
+    }
+
     @Test fun clearingDuringTheLastDragUpdateCannotCommitTheRetiredPreview() = both {
         var moves = 0
         var cancels = 0

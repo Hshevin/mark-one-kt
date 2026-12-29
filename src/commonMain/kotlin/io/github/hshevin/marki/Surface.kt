@@ -258,7 +258,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         retireAfterDraw = false
         controls.retireInputs()
         fields.entries.removeAll { it.value.owner?.live == false }
-        if (coveredOwner?.live == false) {
+        val retiredCover = coveredOwner?.live == false
+        val previous = serial
+        if (retiredCover) {
             coveredField = null
             coveredOwner = null
         }
@@ -267,8 +269,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             if (controls.retiredPress) cancelPointer()
         } finally {
             try {
-                val editor = focused
-                if (placed?.owner?.live == false && editor !in fields && editor !== coveredField) finishText()
+                // Reusing a TextField in a new mount cannot transfer the old native edit token.
+                if (placed?.owner?.live == false || retiredCover && serial == previous) finishText()
             } finally { nativeViews?.retireInputs() }
         }
     }
@@ -476,8 +478,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         field: TextField, initial: Placement?, selectAll: Boolean = false, active: (() -> Boolean)? = null,
     ) {
         if (!open) return
+        // Keep an already published target distinct from a new, pre-layout focus request.
+        // Ending another edit can synchronously unmount the page selected by Tab or a reader.
+        val requested = fields[field]?.owner
         if ((focused !== field || selectAll) && !canFocus(field, selectAll)) return
         nativeViews?.releaseFocus()
+        if (requested?.live == false) return
         if (focused === field) {
             controls.unfocus()
             if (selectAll && !obscured && field !== coveredField) {
@@ -489,7 +495,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         finishText()
         if (!open || focused != null || !canFocus(field, selectAll) || active?.invoke() == false) return
         access.leave()
-        if (active?.invoke() == false) return
+        if (active?.invoke() == false || requested?.live == false) return
         // An embedded field already owns commands while waiting for its first placement.
         // A callback can finish and request the very same field again before either is painted.
         serial++
@@ -505,7 +511,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private fun arrange(initial: Placement? = null) {
         val owner = focused ?: return
         if (owner === coveredField) return updateVisibility()
-        val next = initial ?: fields[owner] ?: return finishText()
+        val registered = fields[owner]
+        val next = when {
+            initial == null -> registered ?: return finishText()
+            registered == null -> initial
+            else -> initial.copy(id = registered.id, owner = registered.owner)
+        }
         val old = placed
         if (next == old) return updateVisibility()
         placed = next
@@ -553,7 +564,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** Only the current native editor may report confirmed text. */
     fun changed(token: Int, text: String) {
-        if (open && serial == token) changing(editingBounds) {
+        if (open && serial == token && placed?.owner?.live != false) changing(editingBounds) {
             if (editing?.update(text) == true) {
                 controls.unfocus()
                 invalidateContent()
