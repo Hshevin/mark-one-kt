@@ -61,6 +61,17 @@ class TextMeasurementsTest {
         assertEquals(8, meter.calls)
     }
 
+    @Test fun originalConstructorAndCopySignaturesRetainTheirDefaultsAndPreserveSlant() {
+        val constructor: (Double, Double, Weight) -> TextStyle = ::TextStyle
+        val upright = constructor(14.0, 22.0, Weight.REGULAR)
+        assertEquals(TextStyle(14.0, 22.0), upright.copy())
+        val slanted = upright.copy(italic = true)
+        val copy: (Double, Double, Weight) -> TextStyle = slanted::copy
+        assertTrue(copy(14.0, 24.0, Weight.BOLD).italic)
+        assertTrue(slanted.copy(lineHeight = 28.0).italic)
+        assertFalse(slanted.copy(italic = false).italic)
+    }
+
     @Test fun slantAndWeightAreIndependentAcrossCachedMeasurementsAndLines() {
         val drawing = scene()
         val cache = ui.textMeasurements
