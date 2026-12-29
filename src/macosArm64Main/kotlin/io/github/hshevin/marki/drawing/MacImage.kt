@@ -3,6 +3,8 @@
 package io.github.hshevin.marki
 
 import io.github.hshevin.marki.mac.marki_mac_decode
+import io.github.hshevin.marki.mac.marki_mac_decode_limited
+import io.github.hshevin.marki.mac.marki_mac_png_data
 import io.github.hshevin.marki.mac.marki_mac_opaque
 import io.github.hshevin.marki.mac.marki_mac_png
 import io.github.hshevin.marki.mac.marki_mac_pop_context
@@ -53,14 +55,31 @@ private fun tryPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): 
     return MacPixels(ctx, opaque)
 }
 
-internal actual fun decodePixels(path: String?, bytes: ByteArray?, maxPixels: Int): ImagePixels? = autoreleasepool {
-    val source = if (bytes == null) marki_mac_decode(path, null, 0, MAX_IMAGE_SIDE, maxPixels)
-    else bytes.usePinned { marki_mac_decode(null, it.addressOf(0), bytes.size, MAX_IMAGE_SIDE, maxPixels) }
+internal fun RasterImage.pasteboardPng() = withPixels { pixels ->
+    (pixels as MacPixels).image()?.let { marki_mac_png_data(it) }
+}
+
+internal actual fun decodePixels(
+    path: String?, bytes: ByteArray?, maxPixels: Int, maxSide: Int, onLimit: (() -> Unit)?,
+): ImagePixels? = autoreleasepool {
+    val source = if (bytes == null) marki_mac_decode(path, null, 0, maxSide, maxPixels)
+    else bytes.usePinned { data ->
+        if (onLimit == null) marki_mac_decode(null, data.addressOf(0), bytes.size, maxSide, maxPixels)
+        else memScoped {
+            val over = alloc<IntVar>()
+            val source = marki_mac_decode_limited(null, data.addressOf(0), bytes.size, maxSide, maxPixels, over.ptr)
+            if (over.value != 0) onLimit()
+            source
+        }
+    }
     if (source == null) return@autoreleasepool null
     try {
         val width = CGImageGetWidth(source).toInt()
         val height = CGImageGetHeight(source).toInt()
-        if (!validImageSize(width, height, maxPixels)) return@autoreleasepool null
+        if (width > maxSide || height > maxSide || !validImageSize(width, height, maxPixels)) {
+            onLimit?.invoke()
+            return@autoreleasepool null
+        }
         val result = tryPixels(width, height, width * 4, false) ?: return@autoreleasepool null
         // Quartz's default bottom-left coordinates put the first decoded row at the buffer start.
         CGContextDrawImage(result.context, CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()), source)

@@ -17,9 +17,23 @@ private class SystemPixels(ptr: CPointer<KitImage>) : NativePixels(
 internal actual fun newPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): ImagePixels =
     SystemPixels(checkNotNull(marki_image_new(width, height, rowBytes, if (opaque) 1 else 0)) { "Cannot allocate a bitmap" })
 
-internal actual fun decodePixels(path: String?, bytes: ByteArray?, maxPixels: Int): ImagePixels? {
-    val data = if (bytes == null) marki_image_decode(path, null, 0, MAX_IMAGE_SIDE, maxPixels)
-        else bytes.usePinned { marki_image_decode(null, it.addressOf(0), bytes.size, MAX_IMAGE_SIDE, maxPixels) }
+internal fun clipboardImage(pixels: CPointer<KitImage>) = RasterImage(SystemPixels(pixels))
+
+internal val ImagePixels.clipboardHandle get() = (this as SystemPixels).handle
+
+internal actual fun decodePixels(
+    path: String?, bytes: ByteArray?, maxPixels: Int, maxSide: Int, onLimit: (() -> Unit)?,
+): ImagePixels? {
+    val data = if (bytes == null) marki_image_decode(path, null, 0, maxSide, maxPixels)
+    else bytes.usePinned { buffer ->
+        if (onLimit == null) marki_image_decode(null, buffer.addressOf(0), bytes.size, maxSide, maxPixels)
+        else memScoped {
+            val over = alloc<IntVar>()
+            val image = marki_image_decode_limited(null, buffer.addressOf(0), bytes.size, maxSide, maxPixels, over.ptr)
+            if (over.value != 0) onLimit()
+            image
+        }
+    }
     return data?.let(::SystemPixels)
 }
 

@@ -624,3 +624,4 @@ void marki_text(void *cr, double x, double y, double w, double h, const char *wo
 }
 
 #include "gtkDrawing.h"
+#include "gtkClipboard.h"

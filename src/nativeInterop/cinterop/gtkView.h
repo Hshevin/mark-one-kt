@@ -20,3 +20,10 @@ void *marki_gtk_area_create(void);
 void marki_gtk_area_bind(void *drawing, void *owner, KitAccessAction callback);
 void marki_gtk_area_update(void *drawing, const KitAccessNode *nodes, int count, long long focus);
 void marki_gtk_area_release(void *drawing);
+
+#include "drawing.h"
+void *marki_gtk_clip_offer(const char *selection, int *flags);
+const void *marki_gtk_clip_read(void *request, int kind, int *length);
+void marki_gtk_clip_release(void *request);
+int marki_gtk_clip_write(const char *selection, const char *text, const char *html, const char *files,
+                         KitImage *image, int limit);

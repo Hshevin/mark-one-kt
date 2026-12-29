@@ -45,6 +45,12 @@ struct Imaging {
 };
 
 KitImage *marki_image_decode(const char *path, const void *bytes, int count, int max_side, int max_pixels) {
+    return marki_image_decode_limited(path, bytes, count, max_side, max_pixels, NULL);
+}
+
+KitImage *marki_image_decode_limited(const char *path, const void *bytes, int count, int max_side, int max_pixels,
+                                     int *too_large) {
+    if (too_large) *too_large = 0;
     if (max_side < 1 || max_side > 32767 || max_pixels < 1 || max_pixels > 134217728 ||
         (!path && (!bytes || count < 1))) return nullptr;
     Imaging codec = {};
@@ -61,9 +67,11 @@ KitImage *marki_image_decode(const char *path, const void *bytes, int count, int
                    SUCCEEDED(stream->InitializeFromMemory((BYTE *)bytes, count))) {
             codec.factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &decoder);
         }
-        UINT w, h;
-        if (decoder && SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) &&
-            w > 0 && h > 0 && w <= (UINT)max_side && h <= (UINT)max_side && w <= (UINT)max_pixels / h &&
+        UINT w = 0, h = 0;
+        bool sized = decoder && SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h;
+        bool over = sized && (w > (UINT)max_side || h > (UINT)max_side || w > (UINT)max_pixels / h);
+        if (too_large && over) *too_large = 1;
+        if (sized && !over &&
             SUCCEEDED(codec.factory->CreateFormatConverter(&converter)) &&
             SUCCEEDED(converter->Initialize(frame, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone,
                                             nullptr, 0, WICBitmapPaletteTypeCustom))) {

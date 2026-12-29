@@ -112,6 +112,7 @@ static void finishClips(WinCanvas *canvas) {
 }
 
 #include "winDrawing.h"
+#include "winClipboard.h"
 
 struct BorrowedCanvas {
     WinCanvas drawing;

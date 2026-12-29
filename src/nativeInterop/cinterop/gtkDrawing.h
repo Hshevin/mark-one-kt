@@ -49,6 +49,12 @@ static void image_size(GdkPixbufLoader *loader, int w, int h, gpointer data) {
 }
 
 KitImage *marki_image_decode(const char *path, const void *bytes, int count, int max_side, int max_pixels) {
+    return marki_image_decode_limited(path, bytes, count, max_side, max_pixels, NULL);
+}
+
+KitImage *marki_image_decode_limited(const char *path, const void *bytes, int count, int max_side, int max_pixels,
+                                     int *too_large) {
+    if (too_large) *too_large = 0;
     if (max_side < 1 || max_side > 32767 || max_pixels < 1 || max_pixels > 134217728 ||
         (!path && (!bytes || count < 1))) return NULL;
     FILE *stream = path ? g_fopen(path, "rb") : NULL;
@@ -78,6 +84,7 @@ KitImage *marki_image_decode(const char *path, const void *bytes, int count, int
         fclose(stream);
     }
     ok = gdk_pixbuf_loader_close(loader, NULL) && ok && !limit.rejected;
+    if (too_large && limit.rejected) *too_large = 1;
     GdkPixbuf *buf = ok ? gdk_pixbuf_loader_get_pixbuf(loader) : NULL;
     KitImage *image = NULL;
     if (buf) {

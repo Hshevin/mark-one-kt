@@ -162,4 +162,6 @@ internal interface ImagePixels : AutoCloseable {
 }
 
 internal expect fun newPixels(width: Int, height: Int, rowBytes: Int, opaque: Boolean): ImagePixels
-internal expect fun decodePixels(path: String?, bytes: ByteArray?, maxPixels: Int): ImagePixels?
+internal expect fun decodePixels(
+    path: String?, bytes: ByteArray?, maxPixels: Int, maxSide: Int = MAX_IMAGE_SIDE, onLimit: (() -> Unit)? = null,
+): ImagePixels?

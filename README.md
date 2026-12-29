@@ -270,6 +270,8 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 3. 已知输入框位置时，在打开编辑的事件中调用 `surface.focus(field, box, style)`，把视图内的逻辑坐标直接交给系统编辑器。下一帧仍用同一个 `field` 登记实际位置。尚无布局时可用 `surface.focus(field)` 等待首帧，此时系统还不能接收文字，但 `fieldKey` 已能处理 Enter 和 Esc。例如刚打开查找栏就按 Esc，宿主可在回调中关闭查找栏并调用 `surface.finishText()`。下一帧若未登记该字段，焦点请求随即失效。新字段首次登记前，Tab 和 Shift+Tab 不会跳回上一帧的旧字段。普通按钮在同一控件上松开时才结束输入并执行动作，拖出取消不打断编辑。点击画布或开始拖动前先结束输入。编辑器回传时携带本次编辑的编号。
 4. 输入法组字期间把按下事件交给系统，松键仍要传给 `surface.keyUp()`，以便结束之前按住的操作。捕获丢失时调用 `cancelPointer()`，窗口失焦时调用 `blur()`。标签被隐藏、移走或关闭前由应用结束编辑并取消手势。需要询问能否关闭时，保留实例直到用户确认。销毁系统控件前调用 `surface.close()`，Mac 和 GTK 还须通过各自宿主的 `detach()` 或 `close()` 解除原生引用。
 
+需要在用户明确操作时交换文本、HTML、本地文件列表和图片，参见[多格式剪贴板](docs/clipboard.md)。借用画布时也可直接放入[颜色选择器](docs/design/color-picker.md)。
+
 ### 右键菜单与窗口首击
 
 在 `WindowContent` 或 `SurfaceContent` 中覆盖 `context(at: Pt, hit: Hit?): Boolean`。应用用 `at` 定位菜单，用 `hit?.id` 或 `hit?.subject` 判断操作对象。命中取最上层控件或被动区域，空白处为 `null`。已处理时返回 `true`，默认返回 `false`。菜单动作执行前重新核实对象，不要保存整帧的 `Hit`。

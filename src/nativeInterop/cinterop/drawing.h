@@ -14,6 +14,8 @@ typedef struct {
 KitImage *marki_image_new(int width, int height, int row_bytes, int opaque);
 void marki_image_commit(KitImage *image);
 KitImage *marki_image_decode(const char *path, const void *bytes, int count, int max_side, int max_pixels);
+KitImage *marki_image_decode_limited(const char *path, const void *bytes, int count, int max_side, int max_pixels,
+                                     int *too_large);
 void marki_image_release(KitImage *image);
 int marki_image_png(KitImage *image, const char *path);
 void *marki_bitmap_begin(KitImage *image, double scale, int x, int y, int w, int h, int preserve);

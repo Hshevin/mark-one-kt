@@ -1,9 +1,14 @@
 #pragma once
 #include "window.h"
+#include "drawing.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+void *marki_win_clip_png(KitImage *image, int limit, int *over);
+void *marki_win_clip_dib(KitImage *image);
+KitImage *marki_win_read_dib(const void *data, unsigned long long length, int side, int limit, int *over);
 
 // Only a standalone application chooses the process DPI mode.
 void marki_prepare_window(void);
