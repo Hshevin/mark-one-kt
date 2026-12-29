@@ -96,7 +96,7 @@ class ListView(val scroll: ScrollState = ScrollState()) {
                         parent = id, index = i, count = count, hint = entry.hint, subject = entry.subject), rowHeight, invalidate)
                 }
             }
-            if (bar > 0) scroll.bar(scene, "$id-scroll", "${name}滚动条", Rect(width, 0.0, bar, area.h), id, invalidate)
+            if (bar > 0) scroll.bar(scene, "$id-scroll", MarkIStrings.scrollBar(name), Rect(width, 0.0, bar, area.h), id, invalidate)
         }
     }
 }

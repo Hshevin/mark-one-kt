@@ -65,7 +65,7 @@ private fun Scene.paintPicker(
             shield("$id.background", box)
             outlined(box, ink.paper, ink.hairline, 12.0, 1.0)
             if (width < 150 || height < 230) {
-                label("空间不足，请放大面板", box, color = ink.secondary, center = true)
+                label(DesignStrings.tooSmall.text, box, color = ink.secondary, center = true)
                 return@scope
             }
             val inset = if (width < 225) 8.0 else 14.0
@@ -73,11 +73,11 @@ private fun Scene.paintPicker(
             val line = (height - 104.0) / 6
             val fieldHeight = minOf(line - 4, 32.0)
             val swatch = (inner - 10.0) / 2
-            label("当前", Rect(inset, 7.0, swatch, 20.0), 12.0, ink.secondary)
-            label("预览", Rect(inset + swatch + 10, 7.0, swatch, 20.0), 12.0, ink.secondary)
+            label(DesignStrings.current.text, Rect(inset, 7.0, swatch, 20.0), 12.0, ink.secondary)
+            label(DesignStrings.preview.text, Rect(inset + swatch + 10, 7.0, swatch, 20.0), 12.0, ink.secondary)
             swatch(Rect(inset, 30.0, swatch, 30.0), picker.value, ink)
             swatch(Rect(inset + swatch + 10, 30.0, swatch, 30.0), picker.draft, ink)
-            if (describing) describe(ControlInfo("$id/preview", Rect(inset, 7.0, inner, 53.0), "颜色预览",
+            if (describing) describe(ControlInfo("$id/preview", Rect(inset, 7.0, inner, 53.0), DesignStrings.colorPreview.text,
                 Role.STATUS, value = "RGBA " + picker.draft.toList().joinToString()))
             val hexLeft = if (inner >= 225) 96.0 else 34.0
             val hexLabel = if (inner >= 225) "#AARRGGBB" else "HEX"
@@ -95,8 +95,8 @@ private fun Scene.paintPicker(
                     ink, dark, host, onEdit)
             }
             val warning = when {
-                picker.invalid(ColorInput.HEX) -> "请输入 6 或 8 位十六进制"
-                !picker.valid -> "通道值应为 0 到 255"
+                picker.invalid(ColorInput.HEX) -> DesignStrings.invalidHex.text
+                !picker.valid -> DesignStrings.invalidChannel.text
                 else -> null
             }
             if (warning != null) {
@@ -106,10 +106,10 @@ private fun Scene.paintPicker(
             }
             val buttons = (inner - 8) / 2
             val row = Rect(inset, height - 10 - line, buttons, line)
-            pickerButton("$id/cancel", "取消", row, ink, primary = false, enabled = true) {
+            pickerButton("$id/cancel", MarkIStrings.cancel.text, row, ink, primary = false, enabled = true) {
                 if (picker.session == session) picker.cancel()
             }
-            pickerButton("$id/confirm", "确认", row.translate(buttons + 8, 0.0), ink, true, picker.valid) {
+            pickerButton("$id/confirm", DesignStrings.confirm.text, row.translate(buttons + 8, 0.0), ink, true, picker.valid) {
                 if (picker.session == session) picker.confirm()
             }
         }

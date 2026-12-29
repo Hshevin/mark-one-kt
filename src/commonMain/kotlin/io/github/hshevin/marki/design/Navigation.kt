@@ -5,7 +5,7 @@ import io.github.hshevin.marki.ListRow
 /** 用稳定键连接导航列表与详情，宽窗分栏，窄窗依次排列。选中项和数据由调用方持有。 */
 fun <T : Any> Ui.navigation(
     id: String, name: String, items: List<T>, key: StableKey<T>, selected: T?,
-    label: (T) -> String, onSelect: (T) -> Unit, emptyText: String = "请选择一项",
+    label: (T) -> String, onSelect: (T) -> Unit, emptyText: String = DesignStrings.selectItem.text,
     sideWidth: Double = 224.0, stackBelow: Double = 620.0, size: Size = Size.Natural,
     detail: Ui.(T) -> Unit,
 ) {

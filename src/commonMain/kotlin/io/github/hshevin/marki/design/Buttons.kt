@@ -4,7 +4,7 @@ import io.github.hshevin.marki.*
 import io.github.hshevin.marki.spi.*
 
 internal class Popup(
-    val id: String, val name: String, val subject: String?, val menu: MenuState,
+    val id: String, var name: String, val subject: String?, val menu: MenuState,
     private val dismiss: () -> Unit, private val invalidate: () -> Unit,
 ) : InputLayer {
     var anchor: Rect? = null

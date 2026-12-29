@@ -122,12 +122,15 @@ int marki_composing(void *window);
 int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password);
 void marki_place(void *window, double x, double y, double w, double h, int background, int foreground);
+void marki_editor_label(void *window, const char *label);
+void marki_title(void *window, const char *title);
+char *marki_languages(void);
 void marki_show_editor(void *window, int visible);
 void marki_select_all(void *window);
 char *marki_end_edit(void *window);
 int marki_copy(void *window, const char *value);
 char *marki_paste(void *window);
-char *marki_choose(void *window, const char *title, int directory);
+char *marki_choose(void *window, const char *title, int directory, const char *cancel, const char *open);
 int marki_confirm(void *window, const char *message, const char *accept, const char *cancel);
 void marki_dispose(char *value);
 

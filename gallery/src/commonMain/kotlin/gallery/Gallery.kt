@@ -33,7 +33,7 @@ internal val examples = listOf(
     Example("AnimatedLayout", "布局过渡", "切换宽度和强调色，观察内容与命中区域的位置。", Ui::exampleAnimatedLayout),
     Example("Dialog", "编辑别名", "按 Esc 或关闭按钮收起，重新打开后可继续编辑。", Ui::exampleDialog),
     Example("NativeView", "原生子视图", "用系统输入框编辑备注。打开弹窗再返回，保留原来的内容。", Ui::exampleNativeView),
-    Example("Form", "表单", "两组独立草稿拥有相同的局部名。清空名称查看提示，回车提交。", Ui::exampleForm),
+    Example("Form", "表单", "切换内置按钮语言，保留两组草稿。清空名称查看提示，回车提交。", Ui::exampleForm),
     Example("Navigation", "导航与详情", "选择一组资料，或按方向键切换。缩窄窗口可切换为单列。", Ui::exampleNavigation),
     Example("Title", "标题", "默认保留完整的读屏名称，长标题可在尾部省略。", Ui::exampleTitle),
     Example("Text", "正文", "换行遵循实际文字测量，颜色和行高取自局部主题。", Ui::exampleText),

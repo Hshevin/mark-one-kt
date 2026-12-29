@@ -179,6 +179,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         override val desktop get() = this@MacWindow.desktop
         override val layoutCanvas: Canvas get() = MacLayout
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
+        override fun updateTitle(title: String) { native.title = title }
         override fun chooseFile(title: String) = choose(title, false)
         override fun chooseDirectory(title: String) = choose(title, true)
         private fun choose(title: String, directory: Boolean): String? {
@@ -282,18 +283,22 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         val app = NSApplication.sharedApplication
         app.delegate = this
         app.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyRegular)
-        val menu = NSMenu("")
-        fun group(title: String, vararg items: Triple<String, String, String>) {
-            val child = NSMenu(title)
-            for ((name, action, key) in items) child.addItem(NSMenuItem(name, NSSelectorFromString(action), key))
-            menu.addItem(NSMenuItem(title, null, "").apply { submenu = child })
+        fun installMenu() {
+            val menu = NSMenu("")
+            fun group(title: String, vararg items: Triple<String, String, String>) {
+                val child = NSMenu(title)
+                for ((name, action, key) in items) child.addItem(NSMenuItem(name, NSSelectorFromString(action), key))
+                menu.addItem(NSMenuItem(title, null, "").apply { submenu = child })
+            }
+            group(options.title, Triple(MarkIStrings.close.text, "performClose:", "w"), Triple(MarkIStrings.quit.text, "terminate:", "q"))
+            group(MarkIStrings.edit.text, Triple(MarkIStrings.undo.text, "undo:", "z"), Triple(MarkIStrings.redo.text, "redo:", "Z"),
+                Triple(MarkIStrings.cut.text, "cut:", "x"), Triple(MarkIStrings.copy.text, "copy:", "c"), Triple(MarkIStrings.paste.text, "paste:", "v"),
+                Triple(MarkIStrings.selectAll.text, "selectAll:", "a"))
+            app.mainMenu = menu
         }
-        group(options.title, Triple("Close", "performClose:", "w"), Triple("Quit", "terminate:", "q"))
-        group("Edit", Triple("Undo", "undo:", "z"), Triple("Redo", "redo:", "Z"),
-            Triple("Cut", "cut:", "x"), Triple("Copy", "copy:", "c"), Triple("Paste", "paste:", "v"),
-            Triple("Select All", "selectAll:", "a"))
-        app.mainMenu = menu
-        try { app.run() } finally { app.delegate = null; app.mainMenu = null; running = false }
+        installMenu()
+        MarkILocale.menuChanged = ::installMenu
+        try { app.run() } finally { MarkILocale.menuChanged = null; app.delegate = null; app.mainMenu = null; running = false }
     }
 }
 

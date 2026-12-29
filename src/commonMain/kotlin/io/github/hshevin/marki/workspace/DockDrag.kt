@@ -20,8 +20,10 @@ internal class DockStrip(tabs: DockTabs, box: Rect, style: WorkspaceStyle) {
 }
 
 internal data class DockPreview(
-    val window: Int, val layout: DockLayout, val bounds: Rect, val label: String, val marker: Rect? = null,
-)
+    val window: Int, val layout: DockLayout, val bounds: Rect, private val message: LocalizedString, val marker: Rect? = null,
+) {
+    val label get() = message.text
+}
 
 internal class DockResize(val base: DockLayout, val start: Pt) {
     var preview: DockLayout? = null
@@ -105,13 +107,13 @@ internal class DockDrag(
         } else null
         val label = when (drop) {
             is DockDrop.Edge -> when (drop.side) {
-                DockSide.LEFT -> "停靠到左侧"
-                DockSide.RIGHT -> "停靠到右侧"
-                DockSide.TOP -> "停靠到顶部"
-                DockSide.BOTTOM -> "停靠到底部"
+                DockSide.LEFT -> DockStrings.left
+                DockSide.RIGHT -> DockStrings.right
+                DockSide.TOP -> DockStrings.top
+                DockSide.BOTTOM -> DockStrings.bottom
             }
-            is DockDrop.Tab -> if (group.active in tabs?.ids.orEmpty()) "调整标签顺序" else "合并标签"
-            is DockDrop.Free -> "窗口内浮动"
+            is DockDrop.Tab -> if (group.active in tabs?.ids.orEmpty()) DockStrings.reorder else DockStrings.merge
+            is DockDrop.Free -> DockStrings.free
         }
         return DockPreview(view.key, next, placed.bounds, label, marker)
     }

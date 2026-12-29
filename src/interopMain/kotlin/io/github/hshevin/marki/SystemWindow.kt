@@ -11,6 +11,8 @@ private fun CPointer<ByteVar>?.takeString(): String? {
     try { return data.toKString() } finally { marki_dispose(data) }
 }
 
+internal actual fun preferredLanguages() = marki_languages().takeString()?.split('\n').orEmpty()
+
 private open class SystemLayout(
     private val window: COpaquePointer? = null, private val drawing: COpaquePointer? = null,
 ) : Canvas by LayoutCanvas, TextMeasurementCanvas {
@@ -104,6 +106,7 @@ internal abstract class SystemSurface : SurfacePeer {
         place(box, style)
         return true
     }
+    override fun editorLabelChanged(label: String) = marki_editor_label(handle, label)
     override fun place(box: Rect, style: FieldStyle) = marki_place(handle, box.x, box.y, box.w, box.h,
         style.background.toArgb(), style.foreground.toArgb())
     override fun endEdit() = marki_end_edit(handle).takeString()
@@ -143,9 +146,12 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
     override fun redrawArea(area: Rect) {
         if (::handle.isInitialized && !disposed) marki_invalidate_area(handle, area.x, area.y, area.w, area.h)
     }
+    override fun updateTitle(title: String) { if (::handle.isInitialized && !disposed) marki_title(handle, title) }
     override fun paste() = marki_paste(handle).takeString()
-    override fun chooseFile(title: String) = marki_choose(handle, title, 0).takeString()
-    override fun chooseDirectory(title: String) = marki_choose(handle, title, 1).takeString()
+    override fun chooseFile(title: String) =
+        marki_choose(handle, title, 0, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
+    override fun chooseDirectory(title: String) =
+        marki_choose(handle, title, 1, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
     override fun confirm(message: String, accept: String, cancel: String) = marki_confirm(handle, message, accept, cancel) != 0
     override fun requestClose() = marki_close(handle)
 }

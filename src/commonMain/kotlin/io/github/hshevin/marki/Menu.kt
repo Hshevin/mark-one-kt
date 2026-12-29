@@ -1,9 +1,20 @@
 package io.github.hshevin.marki
 
 class MenuEntry(
-    val id: String, val label: String, val checked: Boolean = false, val enabled: Boolean = true,
-    val detail: String = "", val danger: Boolean = false, val swatch: Rgba? = null, val choose: () -> Unit,
+    val id: String, label: String, val checked: Boolean = false, val enabled: Boolean = true,
+    detail: String = "", val danger: Boolean = false, val swatch: Rgba? = null, val choose: () -> Unit,
 ) {
+    private val originalLabel = label
+    private val originalDetail = detail
+    private var liveLabel: (() -> String)? = null
+    private var liveDetail: (() -> String)? = null
+    val label get() = liveLabel?.invoke() ?: originalLabel
+    val detail get() = liveDetail?.invoke() ?: originalDetail
+
+    /** Resolve localized names even while this entry belongs to an open menu. */
+    fun withLabel(name: () -> String) = apply { liveLabel = name }
+    fun withDetail(name: () -> String) = apply { liveDetail = name }
+
     /** Keep the original seven positional arguments, including an action inside the parentheses. */
     constructor(id: String, label: String, checked: Boolean, enabled: Boolean, detail: String,
                 danger: Boolean, choose: () -> Unit) : this(id, label, checked, enabled, detail, danger, null, choose)
@@ -119,7 +130,7 @@ class MenuState(val entries: List<MenuEntry>) {
                 val closeAt = Rect(width - 39, 4.0, 30.0, 29.0)
                 if (scene.active("$id-close") || closeFocused) scene.rounded(closeAt, scene.colors.hover)
                 scene.label("×", closeAt, center = true)
-                scene.item("$id-close", closeAt, "关闭菜单", parent = id, role = Role.BUTTON, focused = closeFocused,
+                scene.item("$id-close", closeAt, MarkIStrings.closeMenu.text, parent = id, role = Role.BUTTON, focused = closeFocused,
                     onFocus = { focus(entries.size, invalidate) }) { close(dismiss, invalidate) }
                 scene.line(9.0, 37.0, width - 18)
                 scene.inside(Rect(5.0, 40.0, width - 10, viewport)) {
@@ -152,7 +163,7 @@ class MenuState(val entries: List<MenuEntry>) {
                     hint = hint), ROW, invalidate)
             }
         }
-        if (bar > 0) scroll.bar(scene, "$id-scroll", "${title}滚动条",
+        if (bar > 0) scroll.bar(scene, "$id-scroll", MarkIStrings.scrollBar(title),
             Rect(width - bar, 0.0, bar, scroll.viewport), id, invalidate)
     }
 

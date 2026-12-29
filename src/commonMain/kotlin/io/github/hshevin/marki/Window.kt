@@ -4,13 +4,21 @@ import io.github.hshevin.marki.spi.*
 
 class WindowOptions(
     val id: String,
-    val title: String,
+    title: String,
     val width: Int = 840,
     val height: Int = 600,
     val minWidth: Int = 380,
     val minHeight: Int = 300,
     val colors: (dark: Boolean) -> Colors,
 ) {
+    private val originalTitle = title
+    internal var liveTitle: (() -> String)? = null
+        private set
+    val title: String get() = liveTitle?.invoke() ?: originalTitle
+
+    /** Set a pure title provider before opening the window. */
+    fun withTitle(name: () -> String) = apply { liveTitle = name }
+
     init {
         require(id.isNotBlank() && title.isNotBlank())
         require(minWidth in 1..width && minHeight in 1..height)
@@ -56,6 +64,7 @@ internal interface WindowPeer : SurfacePeer {
     val desktop: DesktopWindow? get() = null
     // A pre-paint input pass has no drawing context but must lay out the same hit targets.
     val layoutCanvas: Canvas get() = LayoutCanvas
+    fun updateTitle(title: String) {}
     fun paste(): String?
     fun chooseFile(title: String): String?
     fun chooseDirectory(title: String): String? = null
@@ -71,7 +80,7 @@ internal interface WindowPeer : SurfacePeer {
 /** Retain one instance per field across frames. [onChange] receives confirmed text with LF line endings. */
 class TextField(
     val id: String,
-    val label: String,
+    label: String,
     initial: String = "",
     val multiline: Boolean = false,
     val onEnd: () -> Unit = {},
@@ -81,6 +90,13 @@ class TextField(
     val onChange: (String) -> Unit = {},
 ) {
     init { require(!password || !multiline) { "Password fields must use a single line" } }
+
+    private val originalLabel = label
+    private var liveLabel: (() -> String)? = null
+    val label: String get() = liveLabel?.invoke() ?: originalLabel
+
+    /** Supply a pure, localized name for this persistent field. */
+    fun withLabel(name: () -> String) = apply { liveLabel = name }
 
     var text: String = normalizeFieldText(initial, multiline)
         private set
@@ -131,6 +147,7 @@ class Window internal constructor(
             throw failure
         }
         surface.attach(content)
+        if (options.liveTitle != null) surface.languageChanged = { peer.updateTitle(options.title) }
         surface.nativeCallbacks = peer.nativeCallbacks
         surface.relayout = { lastBounds?.let { render(peer.layoutCanvas, it, layoutOnly = true) } }
         state = State.OPEN

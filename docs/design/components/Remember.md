@@ -35,4 +35,4 @@ LocalKey 在组件声明外创建一次。相同的键在不同记录和不同 U
 ./marki inspect Remember --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/LocalState.kt#L13) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L294) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/LocalState.kt#L13) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L299) · [组件索引](README.md) · [接入指南](../README.md)

@@ -393,6 +393,26 @@ static void detached(GtkWidget *editor, gpointer data) {
     w->composing = w->placed = w->deferred = w->ending = 0;
 }
 
+void marki_title(void *window, const char *title) {
+    Kit *w = window;
+    if (w->window) gtk_window_set_title(GTK_WINDOW(w->window), title);
+}
+
+char *marki_languages(void) {
+    return g_strjoinv("\n", (char **)g_get_language_names());
+}
+
+void marki_editor_label(void *window, const char *label) {
+    Kit *w = window;
+    GtkWidget *editor = w->editor;
+    if (!editor) return;
+    g_object_ref(editor);
+    if (w->hosted && GTK_IS_ENTRY(editor))
+        gtk_entry_set_placeholder_text(GTK_ENTRY(editor), label);
+    atk_object_set_name(gtk_widget_get_accessible(editor), label);
+    g_object_unref(editor);
+}
+
 int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password) {
     Kit *w = window;
@@ -538,11 +558,11 @@ char *marki_paste(void *window) {
     return gtk_clipboard_wait_for_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
 }
 
-char *marki_choose(void *window, const char *title, int directory) {
+char *marki_choose(void *window, const char *title, int directory, const char *cancel, const char *open) {
     Kit *w = window;
     GtkWidget *panel = gtk_file_chooser_dialog_new(title, GTK_WINDOW(w->window),
         directory ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
-        "_Cancel", GTK_RESPONSE_CANCEL, "_Open", GTK_RESPONSE_ACCEPT, NULL);
+        cancel, GTK_RESPONSE_CANCEL, open, GTK_RESPONSE_ACCEPT, NULL);
     marki_gtk_prepare_chooser(panel);
     char *path = NULL;
     if (gtk_dialog_run(GTK_DIALOG(panel)) == GTK_RESPONSE_ACCEPT)

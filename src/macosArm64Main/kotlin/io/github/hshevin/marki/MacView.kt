@@ -83,6 +83,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
             access?.editor = input.element
             return true
         }
+        override fun editorLabelChanged(label: String) { active?.element?.setAccessibilityLabel(label) }
         override fun place(box: Rect, style: FieldStyle) { active?.place(box, style) }
         override fun selectAllText() { active?.focus(true) }
         override fun showEditor(visible: Boolean) {

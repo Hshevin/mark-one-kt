@@ -96,11 +96,11 @@ internal class DataViewport(columns: List<DataColumn<*>>) {
 
     fun bars(scene: Scene, id: String, name: String, at: Pt, invalidate: () -> Unit) {
         if (vertical.maximum > 0) {
-            vertical.bar(scene, "$id.vertical", "$name 垂直滚动条",
+            vertical.bar(scene, "$id.vertical", DesignStrings.vertical(name),
                 Rect(at.x + body.right, at.y + body.y, bounds.w - body.right, body.h), id, invalidate)
         }
         if (horizontal.maximum > 0) {
-            horizontal.bar(scene, "$id.horizontal", "$name 水平滚动条",
+            horizontal.bar(scene, "$id.horizontal", DesignStrings.horizontal(name),
                 Rect(at.x, at.y + body.bottom, body.w, bounds.h - body.bottom), Axis.HORIZONTAL, invalidate)
         }
     }

@@ -110,6 +110,7 @@ class UiState(
         val local = locals.Pass(current, subject)
         val previousPopup = popup
         val previousAnchor = previousPopup?.anchor
+        val previousName = previousPopup?.name
         val previousViewport = scroll.viewport
         val previousContent = scroll.maximum + previousViewport
         val previousOffset = scroll.offset
@@ -159,6 +160,7 @@ class UiState(
                 for (i in rollback.indices.reversed()) rollback[i]()
                 popup = previousPopup
                 previousPopup?.anchor = previousAnchor
+                if (previousName != null) previousPopup.name = previousName
                 scroll.layout(previousContent, previousViewport)
                 scroll.scrollTo(previousOffset)
             }
@@ -197,7 +199,7 @@ class UiState(
             val frame = Frame(scene, this, bounds, observer)
             if (popupBounds == null) scene.fill(frame.viewport, theme.palette.background)
             frame.paint(root, null, theme.palette.background)
-            if (bar > 0) scroll.bar(scene, barId, "页面滚动条", Rect(width, 0.0, bar, bounds.h), ::invalidate)
+            if (bar > 0) scroll.bar(scene, barId, DesignStrings.pageScroll.text, Rect(width, 0.0, bar, bounds.h), ::invalidate)
             if (registry.dialog != null) {
                 input.modal(dialogs)
                 popup?.anchor = null

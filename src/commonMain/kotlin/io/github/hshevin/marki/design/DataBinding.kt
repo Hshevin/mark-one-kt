@@ -51,14 +51,14 @@ internal class DataBinding<T : Any>(
 
     fun rowName(row: DataModel.Entry<T>, index: Int, visibleText: String): String {
         val label = model.rowName?.invoke(row.value) ?: visibleText
-        val title = label.ifBlank { "第 ${index + 1} 行" }
+        val title = label.ifBlank { DesignStrings.row(index + 1) }
         if (!tree) return title
         val branch = when (row.expanded) {
-            true -> "，已展开"
-            false -> "，已收起"
+            true -> DesignStrings.expanded.text
+            false -> DesignStrings.collapsed.text
             null -> ""
         }
-        return "$title，第 ${row.depth + 1} 级$branch"
+        return DesignStrings.level(title, row.depth + 1, branch)
     }
 
     fun layout(area: Rect, height: Double, heading: Double, onActivate: ((T) -> Unit)?) {
@@ -189,7 +189,7 @@ internal class DataBinding<T : Any>(
             val initial = normalizeFieldText(spec.text(row), multiline = false)
             // An external sort can move the editor. Its native label must not retain a row number.
             val record = model.rowName?.invoke(row) ?: initial
-            val name = if (record.isBlank()) spec.title else "${spec.title}，$record"
+            val name = if (record.isBlank()) spec.title else DesignStrings.description(spec.title, record)
             lateinit var field: TextField
             field = TextField("${cellId(key, column)}.editor", name, initial, onEnd = {
                 if (draft?.field === field) draft = null

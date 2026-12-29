@@ -10,13 +10,13 @@ import kotlin.native.ref.WeakReference
 
 /** Comparable within one UiState. A missing key rules out reuse, including reuse of a laid-out subtree. */
 internal data class TextMeasurementEnvironment(
-    private val thread: Any, private val fonts: Any, private val density: Double,
+    private val thread: Any, private val fonts: Any, private val density: Double, private val locale: Long,
 )
 
 internal fun Scene.textMeasurementEnvironment(host: Surface?): TextMeasurementEnvironment? {
     if (contentSurface !== host || host?.closed == true || !density.isFinite() || density <= 0.0) return null
     val fonts = textMetricsKey ?: return null
-    return TextMeasurementEnvironment(Measuring.thread, fonts, density)
+    return TextMeasurementEnvironment(Measuring.thread, fonts, density, MarkILocale.revision)
 }
 
 // Nodes get only a borrowed Scene. A nested region has its own cache and restores the outer pass on exit.

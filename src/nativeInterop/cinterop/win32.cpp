@@ -516,6 +516,54 @@ static Edit *observeEditor(HWND window, const char *label) {
     return edit;
 }
 
+void marki_title(void *window, const char *title) {
+    auto w = (Kit *)window;
+    if (w->window) SetWindowTextW(w->window, Wide(title).text);
+}
+
+char *marki_languages(void) {
+    ULONG count = 0, size = 0;
+    GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &size);
+    if (size >= 2) {
+        auto names = (wchar_t *)calloc(size, sizeof(wchar_t));
+        if (!names) return nullptr;
+        if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, names, &size) && size >= 2) {
+            for (ULONG i = 0; i < size - 2; i++) if (!names[i]) names[i] = L'\n';
+            char *result = utf8(names);
+            free(names);
+            return result;
+        }
+        free(names);
+    }
+    wchar_t name[LOCALE_NAME_MAX_LENGTH];
+    return GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) ? utf8(name) : nullptr;
+}
+
+void marki_win_label(void *handle, const char *label) {
+    auto window = (HWND)handle;
+    Edit *edit = window ? editor(window) : nullptr;
+    if (!edit) return;
+    Wide cue(label);
+    if (!(GetWindowLongW(window, GWL_STYLE) & ES_MULTILINE))
+        SendMessageW(window, EM_SETCUEBANNER, TRUE, (LPARAM)cue.text);
+    if (editor(window) != edit) return;
+    if (auto props = edit->properties) {
+        props->AddRef();
+        for (const auto &name : editorNames)
+            if (editor(window) == edit) props->SetHwndPropStr(window, OBJID_CLIENT, CHILDID_SELF, name, cue.text);
+        props->Release();
+    } else {
+        free(edit->label);
+        edit->label = cue.text;
+        cue.text = nullptr;
+    }
+    if (editor(window) == edit) NotifyWinEvent(EVENT_OBJECT_NAMECHANGE, window, OBJID_CLIENT, CHILDID_SELF);
+}
+
+void marki_editor_label(void *window, const char *label) {
+    marki_win_label(((Kit *)window)->editor, label);
+}
+
 int marki_win_observe_editor(void *handle, const char *label) {
     return observeEditor((HWND)handle, label) != nullptr;
 }
@@ -1030,7 +1078,7 @@ char *marki_paste(void *window) {
     CloseClipboard();
     return result;
 }
-char *marki_choose(void *window, const char *title, int directory) {
+char *marki_choose(void *window, const char *title, int directory, const char *, const char *) {
     Kit *k = (Kit *)window;
     Wide caption(title);
     if (directory) {

@@ -13,7 +13,7 @@ internal class SurfaceEditing(
 ) {
     private data class Placement(
         val box: Rect, val style: FieldStyle, val density: Double, val id: String,
-        val owner: InputOwner? = null, val subject: String? = null,
+        val owner: InputOwner? = null, val subject: String? = null, val label: String,
     )
 
     private val fields = linkedMapOf<TextField, Placement>()
@@ -100,7 +100,7 @@ internal class SurfaceEditing(
         }
         val visible = scene.fieldBounds(field, box, focused === field, focused === field && cover == null, id) ?: return null
         if (scene.acceptsInput) {
-            fields[field] = Placement(visible, style, density, id, scene.inputOwner, scene.scoped(null))
+            fields[field] = Placement(visible, style, density, id, scene.inputOwner, scene.scoped(null), field.label)
             if (field === focused) scene.paintTrace?.placement(visible)
         }
         return visible
@@ -114,7 +114,7 @@ internal class SurfaceEditing(
 
     /** Attach immediately using known view-local bounds, before the next frame registers this field. */
     fun focus(field: TextField, box: Rect, style: FieldStyle) {
-        val initial = if (box.w > 0 && box.h > 0) Placement(box, style, density, field.id) else null
+        val initial = if (box.w > 0 && box.h > 0) Placement(box, style, density, field.id, label = field.label) else null
         focus(field, initial)
     }
 
@@ -195,7 +195,10 @@ internal class SurfaceEditing(
                 }
                 return
             }
-        } else peer.place(next.box, next.style)
+        } else {
+            if (old.label != next.label) peer.editorLabelChanged(next.label)
+            if (placed === next) peer.place(next.box, next.style)
+        }
         updateVisibility()
     }
 
