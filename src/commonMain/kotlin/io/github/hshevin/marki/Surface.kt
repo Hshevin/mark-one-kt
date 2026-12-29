@@ -467,9 +467,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         // An embedded field already owns commands while waiting for its first placement.
         // A callback can finish and request the very same field again before either is painted.
         serial++
-        request = EditRequest(field, previous == null && (initial != null || relayout == null))
+        val session = EditRequest(field, previous == null && (initial != null || relayout == null))
+        request = session
         selectOnAttach = selectAll
         if (initial != null || field in fields) arrange(initial)
+        if (initial != null && request === session) updates.editorAttached(session)
         updates.focusChanged()
     }
 

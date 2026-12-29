@@ -73,6 +73,29 @@ class CommitEditingTest {
         assertEquals(1, h.ends)
     }
 
+    @Test fun firstClickAfterAnImmediateEditorUsesTheFinalCommandLayout() = Host().use { h ->
+        val log = mutableListOf<String>()
+        val field = TextField("transient", "Edit", onEnd = { h.surface.invalidate() })
+        h.draw = {
+            if (h.surface.focused === field) {
+                h.surface.field(this, field, h.slot, h.style)
+                button("other", "Different", h.button) { fail("transferred old position") }
+            } else button("start", "Start", h.slot) {
+                h.surface.focus(field, h.slot, h.style)
+                h.surface.invalidate()
+            }
+            val at = if (h.surface.focused == null) h.button else h.button.translate(0.0, 48.0)
+            button("add", "Add", at) { log += "added" }
+        }
+        h.frame()
+        h.click("start", false)
+        assertSame(field, h.surface.editing)
+        assertEquals(h.button.translate(0.0, 48.0), h.surface.targets.single { it.id == "add" }.at)
+        h.click("add", false)
+        assertEquals(listOf("added"), log)
+        assertEquals(1, h.ends)
+    }
+
     @Test fun committedEditMayMoveTheValidatedButtonButNeverTransfersToTheOneUnderThePointer() {
         for (reader in listOf(true, false)) Host().use { h ->
             val log = mutableListOf<String>()

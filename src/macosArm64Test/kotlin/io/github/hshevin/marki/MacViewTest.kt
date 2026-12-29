@@ -371,7 +371,11 @@ class MacViewTest {
                 val scene = Scene(MacCanvas(context), palette, scale, hits, hover, down)
                 host.describe(scene, area) {
                     host.focused?.let { host.field(scene, it, box, style) }
-                    val moved = if (host.focused == null) box else box.translate(0.0, 86.0)
+                    val moved = when (host.focused) {
+                        title -> box.translate(0.0, 42.0)
+                        body -> box.translate(0.0, 86.0)
+                        else -> box
+                    }
                     scene.button("add", "Add", moved, subject = "record") { events += "add" }
                 }
             }
@@ -394,7 +398,8 @@ class MacViewTest {
                 0uL, NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, "\r", "\r", false, 36u)))
             assertSame(body, host.editing)
             assertEquals(listOf("新标题", "submit"), events)
-            showFrame()
+            // Only the native editor has been seen. No displayIfNeeded between Return and this click.
+            assertEquals(box.translate(0.0, 86.0), host.targets.single { it.id == "add" }.at)
             assertNotNull(view.editor).string = "正文"
             val point = host.targets.single { it.id == "add" }.at.center
             host.press(point)

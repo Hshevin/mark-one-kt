@@ -98,6 +98,7 @@ internal class SurfaceUpdates(private val surface: Surface, private val peer: Su
 
     private class Action {
         var observed = false
+        var editor: Surface.EditRequest? = null
         var automatic = false
         var sent = false
         var feedback: Rect? = null
@@ -118,13 +119,24 @@ internal class SurfaceUpdates(private val surface: Surface, private val peer: Su
         val event = Action()
         event.include(area)
         action = event
-        try { return block() } finally {
+        var complete = false
+        try { return block().also { complete = true } } finally {
             action = null
             if (active && event.automatic && !event.sent) {
                 if (event.observed && paint.canRetain) event.feedback?.let(::feedback)
                 else redraw()
             }
+            // A live native field can appear synchronously. Publish the resulting hit
+            // layout after the command (including its final invalidation), never partway
+            // through an end-edit callback or by replaying a click at another point.
+            val attached = event.editor
+            if (complete && attached != null && active && !surface.pressed &&
+                surface.requestFor(attached.field) === attached && surface.editing === attached.field) refresh()
         }
+    }
+
+    fun editorAttached(request: Surface.EditRequest) {
+        if (measure == null && display != null) action?.editor = request
     }
 
     fun focusChanged() {
