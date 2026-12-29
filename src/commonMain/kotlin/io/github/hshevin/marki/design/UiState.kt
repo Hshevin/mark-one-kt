@@ -29,9 +29,11 @@ private class UiBindings(state: UiState) {
     val forms = Forms(state)
     val lists = mutableMapOf<String, ListBinding>()
     val data = mutableMapOf<String, DataBinding<*>>()
-    val retained get() = forms.present || lists.isNotEmpty() || data.isNotEmpty()
+    var pickers: MutableMap<TextField, ColorPickerState>? = null
+    val retained get() = !pickers.isNullOrEmpty() || forms.present || lists.isNotEmpty() || data.isNotEmpty()
 
     fun clear() {
+        pickers?.clear()
         forms.clear()
         lists.clear()
         data.clear()
@@ -193,6 +195,11 @@ class UiState(
         }
     }
 
+    internal fun bindPicker(picker: ColorPickerState) {
+        val fields = pending.pickers ?: mutableMapOf<TextField, ColorPickerState>().also { pending.pickers = it }
+        for (input in ColorInput.entries) fields[picker.field(input)] = picker
+    }
+
     internal fun bindList(
         id: String, at: Rect, count: Int, height: Double, selected: Int, row: (Int) -> ListRow,
         layer: SceneLayer? = null,
@@ -239,6 +246,7 @@ class UiState(
 
     override fun fieldKey(field: TextField, event: Key): Boolean {
         if (popup != null) return false
+        if (host != null && bindings.pickers?.get(field)?.fieldKey(host, field, event) == true) return true
         if (host?.staleModel == true && host.editing === field) {
             if (event.name == "enter" && forms.contains(field)) return true
             if (event.name == "escape" && dialogs.present) return true

@@ -11,6 +11,7 @@ internal data class Options(
 )
 
 internal class GalleryModel(private val options: Options) {
+    val picker by lazy { ColorPickerState(Scheme.light.accent.withAlpha(192)) }
     val counters = listOf(stateOf(0), stateOf(0))
     val reports = stateOf(1)
     val invoices = stateOf(1)

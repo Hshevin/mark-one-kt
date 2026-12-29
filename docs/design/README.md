@@ -16,6 +16,8 @@
 
 需要复用带输入框的组件时，先看[局部标识与稳定键](identity.md)。用局部名称描述子控件，用业务键标识重复出现的对象。
 
+需要输入 HEX、精确设置 RGBA 或在宿主自己的画布上编辑颜色时，参见[颜色选择器](color-picker.md)。
+
 ## 先跑一个页面
 
 使用 [MarkI 平台工具链](../../README.md#运行示例) 和 JDK 21。开发命令另需 Python 3.9 或更新版本，无第三方 Python 依赖。以下命令在仓库根目录执行。macOS 和 Linux 用 `./marki`，Windows PowerShell 用 `.\marki.cmd`。首次预览会通过 Gradle Wrapper 编译本机目标。

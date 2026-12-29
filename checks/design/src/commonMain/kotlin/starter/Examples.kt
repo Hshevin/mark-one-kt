@@ -235,3 +235,8 @@ fun Ui.exampleNativeView(host: NativeViewHost) {
     }
     button("focus", "编辑备注") { host.requestFocus() }
 }
+
+// 在声明块外创建 ColorPickerState。预览只修改草稿，确认后再应用 value。
+fun Ui.exampleColorPicker(picker: ColorPickerState) {
+    colorPicker("color", picker)
+}

@@ -35,6 +35,7 @@
 | [Panel · 内容分组](Panel.md) | 带主题表面色与边框的列。嵌套时优先用普通 column 减少视觉层次。 |
 | [Spacer · 弹性空白](Spacer.md) | 沿父容器主轴按权重分掉剩余空间。固定留白用 gap 或 padding。 |
 | [Themed · 局部主题](Themed.md) | 局部替换主题。只影响此块内的声明，跨深浅色时用 panel 同时提供背景。 |
+| [ColorPicker · 颜色选择器](ColorPicker.md) | 可嵌入的 RGBA 选择器。状态保存在声明块外，确认后读取 value，取消还原草稿。 |
 | [Custom · 自绘区域](Custom.md) | 在裁剪后的局部坐标绘制画布。内部的语义和命中由绘制者通过 Scene 注册。 |
 
 [WebView · 网页视图（可选）](WebView.md) 使用独立构建和消费程序。
