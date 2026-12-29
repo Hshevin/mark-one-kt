@@ -193,6 +193,8 @@ class Window internal constructor(
     fun requestClose() { if (open) peer.requestClose() }
     fun post(work: () -> Unit) = surface.post(work)
     fun after(milliseconds: Int, work: () -> Unit) = surface.after(milliseconds, work)
+    /** One UI-thread callback followed by a redraw. Register the same callback again to continue. */
+    fun nextFrame(ready: () -> Unit): Cancellation = surface.nextFrame(ready)
 
     internal fun paint(canvas: Canvas, bounds: Rect, density: Double, systemDark: Boolean) {
         // Native modal loops can expose the parent while close approval is still pending.

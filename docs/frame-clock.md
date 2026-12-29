@@ -2,6 +2,18 @@
 
 自动动效由窗口所属的 [Surface](../src/commonMain/kotlin/io/github/hshevin/marki/Surface.kt) 请求。每个 Surface 只等待一个信号，同一回调重复登记只执行一次。一次派发结束后请求一次重绘。派发中新增的请求留到下一帧，取消和关闭可阻止尚未调用的回调。最后一个请求取消后，同步撤掉超时保护。
 
+`Window.nextFrame(ready)` 和 `Surface.nextFrame(ready)` 都返回 `Cancellation`。每次只申请一帧，持续动画可以在回调中登记下一帧。直接在绘制函数中反复调用 `invalidate()` 会把正在建立的输入布局标为过期，调试版首次遇到时会写出提示。模型、命中或语义发生变化，仍须在事件中更新所观察的状态或显式通知布局失效。
+
+```kotlin
+var pending: Cancellation? = null
+fun advance() {
+    updateVisuals()
+    pending = if (running) surface.nextFrame(::advance) else null
+}
+pending = surface.nextFrame(::advance)
+// 卸载时可提前调用 pending?.cancel()
+```
+
 [帧队列](../src/commonMain/kotlin/io/github/hshevin/marki/FrameClock.kt) 在 UI 线程工作。动画进度仍以单调时间计算，漏帧不会延长动画。开启减少动效时，设计层立即显示目标状态并撤销对应请求。手动播放仍使用 [MotionClock](design/motion.md#时间组合和中断) 和显式绘制。
 
 | 探针记录 | 信号及时间戳 |

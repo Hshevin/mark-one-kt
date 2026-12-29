@@ -254,10 +254,19 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
     }
 
-    fun invalidate() = updates.invalidate()
+    /** A change to the model may make every input target stale. Use [nextFrame] for animation. */
+    fun invalidate() {
+        if (drawing) updates.warnWhileDrawing()
+        updates.invalidate()
+    }
 
     /** Include both the old and new logical bounds. Requests in one turn are merged. */
     fun invalidateArea(area: Rect) = updates.changed(area, checkLayout = false)
+
+    internal fun observedValueChanged(area: Rect?, compareInk: Boolean) {
+        if (frameRecovery.modelChanged()) updates.changed(null, checkLayout = false)
+        else invalidateObserved(area, compareInk)
+    }
 
     internal fun invalidateObserved() = invalidateObserved(null)
     internal fun invalidateObserved(area: Rect?, compareInk: Boolean = false) =
@@ -278,7 +287,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     }
 
     /** Share one native tick across regions. Removing the final requester stops it immediately. */
-    internal fun nextFrame(ready: () -> Unit) = frames.next(ready)
+    fun nextFrame(ready: () -> Unit): Cancellation = frames.next(ready)
 
     internal fun installFrameClock(clock: FrameClock) = frames.install(clock)
 
@@ -311,6 +320,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             success = open
         } finally {
             updates.endFrame(version, success)
+            if (success && updates.paint.complete) frameRecovery.frameCompleted()
         }
     }
 

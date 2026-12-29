@@ -11,6 +11,9 @@ class FrameRecovery internal constructor(private val owner: Surface) {
     var failed = false
         private set
     private var reporting = false
+    private var guarding = false
+    private var displayed = false
+    private var usedAutomaticAttempt = false
     internal var generation = 0L
         private set
 
@@ -19,13 +22,33 @@ class FrameRecovery internal constructor(private val owner: Surface) {
      * contain partial pixels. Always release borrowed resources in finally. */
     fun guard(draw: () -> Unit): Boolean {
         if (failed || owner.closed) return false
+        val outer = guarding
+        guarding = true
         return try {
             draw()
+            if (!outer && displayed && !failed) usedAutomaticAttempt = false
             !failed
         } catch (failure: Exception) {
             report(failure)
             false
+        } finally {
+            guarding = outer
+            if (!outer) displayed = false
         }
+    }
+
+    /** A layout-only callback or a successful request to schedule work is not a recovery. */
+    internal fun frameCompleted() {
+        if (guarding) displayed = true else usedAutomaticAttempt = false
+    }
+
+    /** The default reporter allows one new attempt after an actual observed value changes.
+     * Exposure, animation ticks and invalidations alone cannot rearm a broken painter. */
+    internal fun modelChanged(): Boolean {
+        if (!failed || reporting || usedAutomaticAttempt || owner.closed || onFailure != null) return false
+        usedAutomaticAttempt = true
+        failed = false
+        return true
     }
 
     private fun report(failure: Exception) {
@@ -37,6 +60,7 @@ class FrameRecovery internal constructor(private val owner: Surface) {
         reporting = true
         generation++
         val handler = onFailure
+        if (handler != null) usedAutomaticAttempt = true
         try {
             if (!owner.closed) owner.rejectFrame(failure)
             if (handler == null) failure.printStackTrace()

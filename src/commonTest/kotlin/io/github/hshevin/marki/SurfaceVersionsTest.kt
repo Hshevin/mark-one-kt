@@ -101,6 +101,35 @@ class SurfaceVersionsTest {
         } finally { view.close() }
     }
 
+    @Test fun publicFrameRequestKeepsTheCurrentButtonUsableAndCoalescesAtTheSignal() {
+        val peer = Peer()
+        val surface = Surface(peer, object : SurfaceContent {})
+        val clock = FakeFrameClock()
+        surface.installFrameClock(clock)
+        var samples = 0
+        var clicks = 0
+        val next: () -> Unit = { samples++ }
+        val at = Rect(7.0, 8.0, 134.0, 32.0)
+        try {
+            surface.frame(1.0) { hits, hover, held ->
+                val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, held)
+                surface.describe(scene, at) {
+                    scene.hit("current", at) { clicks++ }
+                    repeat(4) { surface.nextFrame(next) }
+                }
+            }
+            surface.press(at.center)
+            clock.pulse(12_000_000)
+            surface.release(at.center)
+            assertEquals(1, clicks)
+            assertEquals(1, samples)
+            assertEquals(1, clock.requests)
+            val ticket = surface.nextFrame(next)
+            ticket.cancel()
+            assertNull(clock.pending)
+        } finally { surface.close() }
+    }
+
     @Test fun queuedRequestIsConsumedByARealFrameAndNeverWakesAfterClose() {
         val peer = Peer()
         val view = Surface(peer, object : SurfaceContent {})

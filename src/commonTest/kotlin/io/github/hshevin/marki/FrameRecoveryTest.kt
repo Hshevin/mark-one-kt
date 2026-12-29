@@ -110,6 +110,60 @@ class FrameRecoveryTest {
         assertNull(recovery.onFailure)
     }
 
+    @Test fun defaultReportingWaitsForAnObservedEditAndAllowsOnlyOneAutomaticAttempt() {
+        val peer = Peer()
+        val surface = Surface(peer, object : SurfaceContent {})
+        val ui = UiState(surface, animate = false)
+        val rows = stateOf("ok")
+        val area = Rect(0.0, 0.0, 300.0, 220.0)
+        val recovery = surface.frameRecovery
+        var attempts = 0
+        fun paint() = recovery.guard {
+            surface.frame(1.0) { hits, over, down ->
+                val scene = Scene(MeasuredCanvas(), palette, 1.0, hits, over, down)
+                surface.describe(scene, area) {
+                    ui.paint(scene, area, Theme(false)) {
+                        attempts++
+                        button("record", rows.value) {}
+                        if (rows.value.startsWith("bad")) button("record", "Duplicate") {}
+                    }
+                }
+            }
+        }
+        try {
+            assertTrue(paint())
+            rows.value = "bad"
+            assertFalse(paint())
+            val before = peer.redraws
+            repeat(4) {
+                rows.value = "bad"
+                surface.invalidate()
+                surface.invalidateArea(area)
+                surface.flushRedraw()
+                assertFalse(paint())
+            }
+            assertEquals(2, attempts)
+            assertEquals(before, peer.redraws)
+            rows.value = "fixed"
+            surface.flushRedraw()
+            assertEquals(before + 1, peer.redraws)
+            assertTrue(paint())
+            assertEquals("fixed", surface.targets.single().name)
+            rows.value = "bad"
+            assertFalse(paint())
+            rows.value = "bad again"
+            surface.flushRedraw()
+            assertFalse(paint())
+            rows.value = "fixed again"
+            assertTrue(recovery.failed)
+            assertFalse(paint())
+            assertEquals(5, attempts)
+            assertTrue(recovery.retry())
+            assertTrue(paint())
+            assertFalse(recovery.failed)
+        } finally { surface.close() }
+    }
+
     @Test fun repeatedFailureOnlyReportsOncePerExplicitAttemptEvenWhenCancelThrows() {
         val surface = Surface(Peer(), object : SurfaceContent {
             override fun cancel() = error("cancel")

@@ -144,6 +144,13 @@ internal class SurfaceUpdates(private val surface: Surface, private val peer: Su
         event.automatic = true
     }
 
+    private var warned = false
+    fun warnWhileDrawing() {
+        if (warned) return
+        warned = true
+        warnPaintInvalidation()
+    }
+
     fun invalidate() {
         if (!active) return
         versions.modelChange(surface.previewConflict)
@@ -210,3 +217,5 @@ internal class SurfaceUpdates(private val surface: Surface, private val peer: Su
         if (area == null) peer.redraw() else peer.redrawArea(area)
     }
 }
+
+internal expect fun warnPaintInvalidation()

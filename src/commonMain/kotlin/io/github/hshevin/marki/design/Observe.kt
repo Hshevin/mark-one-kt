@@ -152,7 +152,7 @@ class UiObservation(private val host: Surface) {
     // Standalone UiState can compare the complete input layout before asking the host to paint.
     // A free-standing observation has no such contract.
     internal var compareInk = false
-    internal fun changed(state: ObservableState<*>) = host.invalidateObserved(areaFor(state), compareInk)
+    internal fun changed(state: ObservableState<*>) = host.observedValueChanged(areaFor(state), compareInk)
 
     fun <T> observe(draw: () -> T): T {
         check(Reading.thread === thread) { "Observe on the UI thread that owns this region" }
