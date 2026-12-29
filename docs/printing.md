@@ -44,3 +44,16 @@ MARKI_PRINT_TEST_DIR="$(mktemp -d "$PWD/tmp/print.XXXXXX")" \
 ```
 
 Linux 使用 `linkDebugTestLinuxX64` 和 `linuxX64/debugTest/test.kexe`，在私有 Xvfb 下运行。Windows 使用 `linkDebugTestMingwX64` 和 `mingwX64/debugTest/test.exe`，以 `MARKI_PRINT_TEST_DIR` 指向新建的空目录。上述文件验证不覆盖原生打印机选择、驱动、队列或物理输出。
+
+### GTK 的方向与边距
+
+GTK 3 的整页宽高已经跟随方向。[页面设置](https://github.com/GNOME/gtk/blob/3.24.38/gtk/gtkprintcontext.c#L301-L344)和 [CUPS 的硬件边距](https://github.com/GNOME/gtk/blob/3.24.38/modules/printbackends/cups/gtkprintbackendcups.c#L6535-L6570)按物理纸边提供，MarkI 将其换算到当前页的坐标。横向的左、上边分别取原纸的下、左边。反向的设备旋转由 GTK 负责。应用直接使用回调给出的矩形。
+
+[四向回归](../src/linuxX64Test/print-margins.c) 在 GTK 3 的导出模式比较系统自动留边、MarkI 整页回退和模拟硬件边距三种画法。用 37、11、53、23 磅的左、上、右、下边距逐项核对可打印矩形及 Cairo 设备落点。横向 Letter 应得到 `Rect(23.0, 37.0, 758.0, 522.0)`。在 Linux 上运行以下命令，输出保留在新目录中。
+
+```sh
+mkdir -p tmp
+out=$(mktemp -d "$PWD/tmp/gtk-print.XXXXXX")
+cc -Isrc/nativeInterop/cinterop src/linuxX64Test/print-margins.c $(pkg-config --cflags --libs gtk+-3.0) -lm -o "$out/check"
+(cd "$out" && xvfb-run -a ./check)
+```

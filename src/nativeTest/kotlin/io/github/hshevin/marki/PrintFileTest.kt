@@ -8,6 +8,7 @@ import kotlin.test.*
 
 /** Explicit opt-in to an empty scratch directory. There is no printer or dialog fallback. */
 internal expect fun PrintSession.exportTestPages(path: String): PrintResult
+internal expect val landscapeTestBounds: Rect
 internal expect val printTestExtension: String
 
 class PrintFileTest {
@@ -29,7 +30,12 @@ class PrintFileTest {
         val job = PrintSession(PrintDocument("MarkI print", PrintPaper.LETTER, true, pages = 2..3,
             paginate = { layout ->
                 check(kotlin.math.abs(layout.paper.w - 792) < 1 && kotlin.math.abs(layout.paper.h - 612) < 1)
-                check(layout.printable.w > 500 && layout.printable.h > 300)
+                val bounds = landscapeTestBounds
+                val actual = layout.printable
+                check(kotlin.math.abs(actual.x - bounds.x) < .001 && kotlin.math.abs(actual.y - bounds.y) < .001 &&
+                    kotlin.math.abs(actual.w - bounds.w) < .001 && kotlin.math.abs(actual.h - bounds.h) < .001) {
+                    "Expected $bounds, got $actual"
+                }
                 4
             }) { page, canvas ->
             seen += page.number

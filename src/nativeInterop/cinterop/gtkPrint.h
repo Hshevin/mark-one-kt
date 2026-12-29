@@ -19,7 +19,19 @@ static void begin_print(GtkPrintOperation *op, GtkPrintContext *context, gpointe
         left = gtk_page_setup_get_left_margin(setup, GTK_UNIT_POINTS);
         right = gtk_page_setup_get_right_margin(setup, GTK_UNIT_POINTS);
     }
-    job->pages = job->paginate(job->owner, width, height, left, top, width - left - right, height - top - bottom);
+    // GTK 3 supplies physical edges for both the paper setup and the printer (PPD).
+    // Width and height already follow the page orientation. Rotate the edges once,
+    // leaving the device rotation to GTK's Cairo transform.
+    double x = left, y = top, w = width - left - right, h = height - top - bottom;
+    switch (gtk_page_setup_get_orientation(setup)) {
+        case GTK_PAGE_ORIENTATION_PORTRAIT: break;
+        case GTK_PAGE_ORIENTATION_REVERSE_PORTRAIT: x = right; y = bottom; break;
+        case GTK_PAGE_ORIENTATION_LANDSCAPE:
+            x = bottom; y = left; w = width - top - bottom; h = height - left - right; break;
+        case GTK_PAGE_ORIENTATION_REVERSE_LANDSCAPE:
+            x = top; y = right; w = width - top - bottom; h = height - left - right; break;
+    }
+    job->pages = job->paginate(job->owner, width, height, x, y, w, h);
     if (job->pages > 0) gtk_print_operation_set_n_pages(op, job->pages);
     else {
         job->stopped = TRUE;
