@@ -41,3 +41,26 @@ fun chooseCopy(dialogs: NativeDialogs, receive: (String?) -> Unit): Boolean {
 ```
 
 同一父窗口内，各绑定的保存和[打印](printing.md)共用一个排队位置。回调开始前释放该位置，允许从结果继续打开下一个面板。绑定在创建时确定父窗口。移动标签到另一个窗口时，应先关闭旧绑定，再用新父窗口绑定。关闭绑定不会关窗，也不会销毁仍在使用的系统面板，迟到结果会被丢弃。父窗口关闭时自动撤销绑定。宿主提前移除功能时主动调用 `dialogs.close()`。业务目标在同一窗口内替换后，应用仍须自己核对目标。
+
+## 同后缀的多种导出方式
+
+类型身份来自原生面板选中的条目。路径由系统面板决定，不能用扩展名推断是否展平。以下代码适用于 `Window` 与 `NativeDialogs` 的回调入口。
+
+```kotlin
+fun exportCopy(dialogs: NativeDialogs, title: String, folder: String?, export: (String, Boolean) -> Unit) {
+    val editable = SaveFileType("保留可编辑批注", "pdf")
+    val flat = SaveFileType("展平批注", "pdf")
+    val request = SaveFileOptions("导出副本", suggestedFileName(title) + "-批注.pdf",
+        types = listOf(editable, flat), initialDirectory = folder)
+    dialogs.chooseSaveDestination(request) { choice ->
+        if (choice != null) when (choice.type) {
+            editable -> export(choice.path, false)
+            flat -> export(choice.path, true)
+        }
+    }
+}
+```
+
+`SaveFileSelection.type` 是传入的原始对象，`typeIndex` 是从零开始的序号。没有过滤条件或未取得有效选择时两者均为 `null`。面板取消时整个结果为 `null`。初始目录是绝对路径提示，系统无法使用时可能回到默认目录。原有 `chooseSaveFile` 继续只返回路径。独立窗口还提供同步的 `chooseSaveDestination(options)`。
+
+`suggestedFileName` 只处理显示标题。它将控制字符和跨平台非法符号替换为下划线，去掉尾部空格和句点，避开 Windows 保留设备名，空白回退到 `Untitled`。标题最多取 220 个 UTF-8 字节，为后缀留出空间。不要用它清理路径、目录或选择结果。文件系统最终长度、权限和重名仍由宿主检查。样例参数 `--save-type-probe 绝对目录` 可查看实际选中的条目，不写文件。

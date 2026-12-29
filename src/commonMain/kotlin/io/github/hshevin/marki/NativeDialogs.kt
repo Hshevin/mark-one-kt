@@ -4,8 +4,8 @@ import kotlin.native.concurrent.ThreadLocal
 
 internal interface DialogPeer {
     val dialogOwner: Any get() = this
-    fun chooseSaveFile(options: SaveFileOptions): String? = null
-    fun showSave(options: SaveFileOptions, done: (String?) -> Unit) = done(chooseSaveFile(options))
+    fun chooseSaveDestination(options: SaveFileOptions): SaveFileSelection? = null
+    fun showSave(options: SaveFileOptions, done: (SaveFileSelection?) -> Unit) = done(chooseSaveDestination(options))
     fun print(session: PrintSession): PrintResult = PrintResult.Failed("Printing unavailable on this host")
     fun showPrint(session: PrintSession, done: (PrintResult) -> Unit) = done(session.run { print(session) })
 }
@@ -80,6 +80,9 @@ class NativeDialogs internal constructor(
     }
 
     fun chooseSaveFile(options: SaveFileOptions, result: (String?) -> Unit) =
+        chooseSaveDestination(options) { result(it?.path) }
+
+    fun chooseSaveDestination(options: SaveFileOptions, result: (SaveFileSelection?) -> Unit) =
         queue(result) { owner, done -> owner.showSave(options, done) }
 
     fun print(document: PrintDocument, result: (PrintResult) -> Unit) =

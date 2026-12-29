@@ -38,3 +38,32 @@ static int defunct(void *child) {
     g_object_unref(set);
     return retired;
 }
+
+// Private-display tests drive only this consumer's chooser, by native filter object.
+static gboolean choose_pdf(gpointer parent) {
+    GList *windows = gtk_window_list_toplevels();
+    gboolean found = FALSE;
+    for (GList *p = windows; p; p = p->next) {
+        if (!GTK_IS_FILE_CHOOSER_DIALOG(p->data) ||
+            gtk_window_get_transient_for(GTK_WINDOW(p->data)) != GTK_WINDOW(parent)) continue;
+        if (g_str_equal(gtk_window_get_title(GTK_WINDOW(p->data)), "Cancel PDF")) {
+            gtk_dialog_response(GTK_DIALOG(p->data), GTK_RESPONSE_CANCEL);
+            found = TRUE;
+            break;
+        }
+        GtkFileChooser *chooser = GTK_FILE_CHOOSER(p->data);
+        GSList *filters = gtk_file_chooser_list_filters(chooser);
+        g_assert_cmpint(g_slist_length(filters), ==, 2);
+        gtk_file_chooser_set_filter(chooser, filters->next->data);
+        g_slist_free(filters);
+        gtk_dialog_response(GTK_DIALOG(chooser), GTK_RESPONSE_ACCEPT);
+        found = TRUE;
+        break;
+    }
+    g_list_free(windows);
+    return !found;
+}
+static unsigned schedule_pdf(void *parent) { return g_timeout_add(500, choose_pdf, parent); }
+static void cancel_pdf(unsigned timer) {
+    if (g_main_context_find_source_by_id(NULL, timer)) g_source_remove(timer);
+}

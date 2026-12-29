@@ -351,13 +351,25 @@ private fun noteDestination() = SaveFileOptions("MarkI Save", "Note 1",
     listOf(SaveFileType("Text", "txt"), SaveFileType("Markdown", "md")))
 
 fun main(args: Array<String>) {
-    if (args.singleOrNull() != "--save-probe") return runWindow(sample, ::Notes)
+    val directory = args.takeIf { it.size == 2 && it[0] == "--save-type-probe" }?.get(1)
+    if (directory == null && args.singleOrNull() != "--save-probe") return runWindow(sample, ::Notes)
     runWindow(sample) { window ->
         window.after(200) {
-            check(window.chooseSaveFile(noteDestination()) { path ->
-                println("MARKI_SAVE=${path ?: "<cancel>"}")
-                window.requestClose()
-            })
+            if (directory == null) {
+                check(window.chooseSaveFile(noteDestination()) { path ->
+                    println("MARKI_SAVE=${path ?: "<cancel>"}")
+                    window.requestClose()
+                })
+            } else {
+                val editable = SaveFileType("Editable", "pdf")
+                val flat = SaveFileType("Flattened", "pdf")
+                val request = SaveFileOptions("MarkI Save", suggestedFileName("Sample:2026"),
+                    listOf(editable, flat), initialDirectory = directory)
+                check(window.chooseSaveDestination(request) { choice ->
+                    println("MARKI_SAVE=${choice?.path} index=${choice?.typeIndex} flat=${choice?.type === flat}")
+                    window.requestClose()
+                })
+            }
         }
         object : WindowContent {
             override fun paint(scene: Scene, bounds: Rect) = scene.fill(bounds, scene.colors.paper)

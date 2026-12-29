@@ -630,7 +630,8 @@ static void save_filter_changed(GtkFileChooser *chooser, GParamSpec *property, g
 }
 
 char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
-                        int initial, const char *cancel, const char *save, const char *overwrite, const char *replace) {
+                        int initial, const char *directory, int *selected_type,
+                        const char *cancel, const char *save, const char *overwrite, const char *replace) {
     GtkWindow *parent = GTK_WINDOW(window);
     GtkWidget *panel = gtk_file_chooser_dialog_new(title, parent, GTK_FILE_CHOOSER_ACTION_SAVE,
         cancel, GTK_RESPONSE_CANCEL, save, GTK_RESPONSE_ACCEPT, NULL);
@@ -643,6 +644,7 @@ char *marki_choose_save(void *window, const char *title, const char *name, const
     for (int i = 0; i < count; ++i) {
         GtkFileFilter *filter = gtk_file_filter_new();
         gtk_file_filter_set_name(filter, types[i].name);
+        g_object_set_data(G_OBJECT(filter), "marki-save-index", GINT_TO_POINTER(i + 1));
         char **patterns = g_strsplit(types[i].pattern, ";", -1);
         for (int p = 0; patterns[p]; ++p) gtk_file_filter_add_pattern(filter, patterns[p]);
         g_object_set_data_full(G_OBJECT(filter), "marki-save-patterns", patterns, (GDestroyNotify)g_strfreev);
@@ -650,6 +652,7 @@ char *marki_choose_save(void *window, const char *title, const char *name, const
         gtk_file_chooser_add_filter(chooser, filter);
         if (i == initial) gtk_file_chooser_set_filter(chooser, filter);
     }
+    if (directory) gtk_file_chooser_set_current_folder(chooser, directory);
     gtk_file_chooser_set_current_name(chooser, name);
     gulong changed = g_signal_connect(chooser, "notify::filter", G_CALLBACK(save_filter_changed), NULL);
     char *path = NULL;
@@ -657,8 +660,11 @@ char *marki_choose_save(void *window, const char *title, const char *name, const
         char *selected = gtk_file_chooser_get_filename(chooser);
         if (!selected) break;
         char *dir = g_path_get_dirname(selected), *base = g_path_get_basename(selected);
-        char *final = save_name(chooser, base);
-        path = g_build_filename(dir, final, NULL);
+        // Only complete a missing extension. An explicitly entered suffix and the selected
+        // directory are never normalized according to the application's suggested title.
+        const char *dot = strrchr(base, '.');
+        char *final = dot && dot[1] ? g_strdup(base) : save_name(chooser, base);
+        path = !strcmp(final, base) ? g_strdup(selected) : g_build_filename(dir, final, NULL);
         g_free(selected); g_free(dir); g_free(base); g_free(final);
         if (g_file_test(path, G_FILE_TEST_IS_DIR)) { g_free(path); path = NULL; continue; }
         if (!g_file_test(path, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK)) break;
@@ -674,6 +680,10 @@ char *marki_choose_save(void *window, const char *title, const char *name, const
         if (accepted) break;
         g_free(path);
         path = NULL;
+    }
+    if (path) {
+        GtkFileFilter *filter = gtk_file_chooser_get_filter(chooser);
+        if (filter) *selected_type = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(filter), "marki-save-index")) - 1;
     }
     if (g_signal_handler_is_connected(chooser, changed)) g_signal_handler_disconnect(chooser, changed);
     gtk_widget_destroy(panel);

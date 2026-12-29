@@ -45,7 +45,8 @@ class WindowTest {
         override fun copy(text: String) = error("unexpected copy")
         override fun paste() = error("unexpected paste")
         override fun print(session: PrintSession) = printing(session)
-        override fun chooseSaveFile(options: SaveFileOptions) = select(options.suggestedName, false)
+        override fun chooseSaveDestination(options: SaveFileOptions) =
+            select(options.suggestedName, false)?.let { options.selection(it, options.initialType) }
         override fun chooseFile(title: String) = select(title, false)
         override fun chooseDirectory(title: String) = select(title, true)
         override fun confirm(message: String, accept: String, cancel: String) = error("unexpected dialog")
@@ -110,10 +111,10 @@ class WindowTest {
     internal fun parentDialogs(pump: (() -> Boolean) -> Unit) {
         val options = SaveFileOptions("Save", "draft")
         val document = PrintDocument("Proof", paginate = { 1 }) { _, _ -> fail() }
-        var response: ((String?) -> Unit)? = null
+        var response: ((SaveFileSelection?) -> Unit)? = null
         val borrowed = NativeDialogs(object : DialogPeer {
             override val dialogOwner: Any = peer
-            override fun showSave(options: SaveFileOptions, done: (String?) -> Unit) { response = done }
+            override fun showSave(options: SaveFileOptions, done: (SaveFileSelection?) -> Unit) { response = done }
         })
         val other = NativeDialogs(peer)
         assertTrue(borrowed.chooseSaveFile(options) { fail("Retired owner") })
@@ -123,13 +124,13 @@ class WindowTest {
         pump { response != null }
         borrowed.close()
         assertFalse(other.print(document) { fail() })
-        response!!("late")
+        response!!(options.selection("late", -1))
         assertTrue(other.chooseSaveFile(options) { fail() })
         other.close()
         printing = { PrintResult.Cancelled }
         var completed = false
         assertTrue(win.print(document) { completed = it == PrintResult.Cancelled })
-        response!!("duplicate")
+        response!!(options.selection("duplicate", -1))
         assertFalse(win.chooseDirectory("nested") { fail() })
         pump { completed }
         win.closed()
@@ -218,6 +219,32 @@ class WindowTest {
         assertEquals("/tmp/选择.JPEG", win.chooseSaveFile(file))
         select = { _, _ -> win.closed(); "expired" }
         assertNull(win.chooseSaveFile(file))
+    }
+
+    @Test fun saveSelectionCarriesTheNativeFormatWithoutInferringItFromThePath() {
+        val original = SaveFileType("Editable", "pdf")
+        val flat = SaveFileType("Flattened", "pdf")
+        val options = SaveFileOptions("Export", "Notes.pdf", listOf(original, flat), initialDirectory = "/tmp/export one")
+        val path = "/tmp/export one/chosen:name.PDF"
+        assertEquals("/tmp/export one", options.initialDirectory)
+        assertSame(flat, options.selection(path, 1).type)
+        assertEquals(1, options.selection(path, 1).typeIndex)
+        assertNull(options.selection(path, -1).type)
+        assertNull(options.selection(path, 2).typeIndex)
+        select = { _, _ -> path }
+        assertSame(original, win.chooseSaveDestination(options)?.type)
+        assertEquals(path, win.chooseSaveFile(options))
+        assertFailsWith<IllegalArgumentException> { SaveFileOptions("Save", "a", initialDirectory = "relative") }
+    }
+
+    @Test fun saveSuggestionSanitizesBusinessTitlesOnlyAndBoundsUnicodeLength() {
+        assertEquals("A_B_C___", suggestedFileName(" A/B:C?*|. "))
+        assertEquals("_CON.pdf", suggestedFileName("CON.pdf"))
+        assertEquals("_lpt1", suggestedFileName("lpt1"))
+        assertEquals("Untitled", suggestedFileName("...  "))
+        val clipped = suggestedFileName("z" + "📘".repeat(120))
+        assertEquals("z" + "📘".repeat(54), clipped)
+        assertEquals("a_b", suggestedFileName("a\u0000b"))
     }
 
     @Test fun saveTypesSelectAnAliasAndRejectNonBasenamesAndPatterns() {

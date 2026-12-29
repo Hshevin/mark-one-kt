@@ -21,6 +21,7 @@ internal class MacSaveFile(private val options: SaveFileOptions) : NSObject() {
     }
 
     private fun configure() {
+        options.initialDirectory?.let { panel.directoryURL = NSURL.fileURLWithPath(it, isDirectory = true) }
         panel.title = options.title
         panel.prompt = MarkIStrings.save.text
         panel.nameFieldStringValue = options.suggestedName
@@ -38,18 +39,19 @@ internal class MacSaveFile(private val options: SaveFileOptions) : NSObject() {
         }
     }
 
-    private fun finish(response: Long): String? {
+    private fun finish(response: Long): SaveFileSelection? {
+        val index = if (options.types.size == 1) 0 else formats.indexOfSelectedItem.toInt()
         formats.target = null
         panel.accessoryView = null
-        return if (response == NSModalResponseOK) panel.URL?.path else null
+        return if (response == NSModalResponseOK) panel.URL?.path?.let { options.selection(it, index) } else null
     }
 
-    fun show(): String? {
+    fun show(): SaveFileSelection? {
         configure()
         return finish(panel.runModal())
     }
 
-    fun sheet(parent: NSWindow, done: (String?) -> Unit) {
+    fun sheet(parent: NSWindow, done: (SaveFileSelection?) -> Unit) {
         configure()
         panel.beginSheetModalForWindow(parent) { response -> done(finish(response)) }
     }

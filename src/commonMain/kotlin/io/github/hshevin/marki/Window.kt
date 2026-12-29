@@ -182,7 +182,9 @@ class Window internal constructor(
 
     /** Synchronous entry points for callers outside system action callbacks. */
     fun chooseFile(title: String): String? = dialogs.pick { peer.chooseFile(title) }
-    fun chooseSaveFile(options: SaveFileOptions): String? = dialogs.pick { peer.chooseSaveFile(options) }
+    fun chooseSaveFile(options: SaveFileOptions): String? = chooseSaveDestination(options)?.path
+    fun chooseSaveDestination(options: SaveFileOptions): SaveFileSelection? =
+        dialogs.pick { peer.chooseSaveDestination(options) }
     fun chooseDirectory(title: String): String? = dialogs.pick { peer.chooseDirectory(title) }
 
     /** Open after returning from the current input or screen-reader request.
@@ -196,6 +198,10 @@ class Window internal constructor(
     /** Offer native format selection and overwrite confirmation. Never creates or writes a file. */
     fun chooseSaveFile(options: SaveFileOptions, result: (String?) -> Unit) =
         dialogs.chooseSaveFile(options, result)
+
+    /** Return the native format selection, including distinct formats with identical suffixes. */
+    fun chooseSaveDestination(options: SaveFileOptions, result: (SaveFileSelection?) -> Unit) =
+        dialogs.chooseSaveDestination(options, result)
 
     /** Present the system print dialog after the current event. Like file selection,
      * this returns false when busy or closed and drops results after the window closes. */

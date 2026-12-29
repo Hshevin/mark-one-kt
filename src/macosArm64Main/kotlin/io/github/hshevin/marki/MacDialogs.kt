@@ -7,8 +7,8 @@ import platform.Foundation.*
 
 internal interface MacDialogPeer : DialogPeer {
     override val dialogOwner: NSWindow
-    override fun chooseSaveFile(options: SaveFileOptions) = MacSaveFile(options).show()
-    override fun showSave(options: SaveFileOptions, done: (String?) -> Unit) = MacSaveFile(options).sheet(dialogOwner, done)
+    override fun chooseSaveDestination(options: SaveFileOptions) = MacSaveFile(options).show()
+    override fun showSave(options: SaveFileOptions, done: (SaveFileSelection?) -> Unit) = MacSaveFile(options).sheet(dialogOwner, done)
     override fun showPrint(session: PrintSession, done: (PrintResult) -> Unit) = macPrintSheet(dialogOwner, session, done)
 }
 

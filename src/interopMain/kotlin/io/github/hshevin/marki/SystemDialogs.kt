@@ -8,7 +8,7 @@ import kotlinx.cinterop.*
 internal interface SystemDialogPeer : DialogPeer {
     override val dialogOwner: COpaquePointer
     override fun print(session: PrintSession) = systemPrint(session, dialogOwner)
-    override fun chooseSaveFile(options: SaveFileOptions): String? = memScoped {
+    override fun chooseSaveDestination(options: SaveFileOptions): SaveFileSelection? = memScoped {
         val types = options.types
         val filters = if (types.isEmpty()) null else allocArray<KitSaveType>(types.size) { index ->
             val type = types[index]
@@ -16,9 +16,11 @@ internal interface SystemDialogPeer : DialogPeer {
             pattern = type.extensions.joinToString(";") { "*.$it" }.cstr.ptr
             extension = type.extensions.first().cstr.ptr
         }
+        val selected = alloc<IntVar>()
+        selected.value = -1
         marki_choose_save(dialogOwner, options.title, options.suggestedName, filters, types.size, options.initialType,
-            MarkIStrings.cancel.text, MarkIStrings.save.text, MarkIStrings.overwrite.text, MarkIStrings.replace.text)
-            .takeString()
+            options.initialDirectory, selected.ptr, MarkIStrings.cancel.text, MarkIStrings.save.text, MarkIStrings.overwrite.text, MarkIStrings.replace.text)
+            .takeString()?.let { options.selection(it, selected.value) }
     }
 }
 

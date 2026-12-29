@@ -1116,7 +1116,8 @@ char *marki_paste(void *window) {
 }
 // The shell checks the final name, including any extension it supplied. Do not rewrite it after Show.
 char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
-                        int initial, const char *, const char *, const char *, const char *) {
+                        int initial, const char *directory, int *selected_type,
+                        const char *, const char *, const char *, const char *) {
     HWND parent = (HWND)window;
     HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     IFileSaveDialog *dialog = nullptr;
@@ -1128,6 +1129,13 @@ char *marki_choose_save(void *window, const char *title, const char *name, const
         if (SUCCEEDED(hr)) hr = dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR |
             FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | (count ? FOS_STRICTFILETYPES : 0));
         if (SUCCEEDED(hr)) hr = dialog->SetTitle(Wide(title).text);
+        if (directory && SUCCEEDED(hr)) {
+            IShellItem *folder = nullptr;
+            if (SUCCEEDED(SHCreateItemFromParsingName(Wide(directory).text, nullptr, IID_PPV_ARGS(&folder)))) {
+                dialog->SetFolder(folder); // a hint only, never change the process working directory
+                folder->Release();
+            }
+        }
         if (SUCCEEDED(hr)) hr = dialog->SetFileName(Wide(name).text);
         auto filters = (COMDLG_FILTERSPEC *)calloc(count, sizeof(COMDLG_FILTERSPEC));
         if (count && !filters) hr = E_OUTOFMEMORY;
@@ -1143,6 +1151,9 @@ char *marki_choose_save(void *window, const char *title, const char *name, const
         }
         IShellItem *item = nullptr;
         if (SUCCEEDED(hr) && SUCCEEDED(dialog->Show(parent)) && SUCCEEDED(dialog->GetResult(&item))) {
+            UINT index = 0;
+            if (count && SUCCEEDED(dialog->GetFileTypeIndex(&index)) && index >= 1 && index <= (UINT)count)
+                *selected_type = (int)index - 1;
             PWSTR path = nullptr;
             if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
                 result = utf8(path);
