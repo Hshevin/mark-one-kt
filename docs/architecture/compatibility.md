@@ -27,3 +27,17 @@ python3 -B tools/validation/contracts.py "build/classes/kotlin/$T/main/klib/mark
 ```
 
 检查器接受组成分发包的全部 Kotlin 库，以公开限定名汇总。候选命令将每个库的路径依次列入位置参数，并传 `--baseline "$D/$T.json" --out "$D/$T.diff.json"`。它同时检查 ABI、具名参数、默认值、枚举、密封子类和 GTK 头文件。已公开条目消失、变更或给旧契约引入新的抽象要求时返回失败。此检查不能替代对冻结消费端的实际链接、行为测试或源码审查。
+
+## 嵌入式窗口在下一帧前收到按下事件
+
+按[宿主接入说明](../../README.md)先验证画面失效后立即按下、移动、取消和再次按下。使用默认的 MacView 或 GtkView 时应连接真实的绘制回调。WinView 只向可见窗口请求已有的绘制。窗口隐藏或无法安全重入时，保留对旧目标的拦截。
+
+如果隔离的 Win32 测试宿主本来就通过同步 WM_PAINT 交付新帧，可在装配视图时显式提供相同能力。例如当前标签由宿主管理时，可以这样做。
+
+```kotlin
+surface.refreshForInput = {
+    if (host.current === tab) SendMessageW(host.window, WM_PAINT.toUInt(), 0uL, 0L)
+}
+```
+
+这要求宿主能在同一 UI 线程内重新取得绘制目标、交付整个有效帧并释放上下文。切换目标或卸载后应撤销回调。不向其他窗口发消息，不复用旧画布，也不填补无法确认的命中。保留一份完全未改的隐藏窗口对照，以区分默认保护与显式同步路径。
