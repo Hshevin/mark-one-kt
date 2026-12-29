@@ -11,3 +11,5 @@
 需要多面板时，先读[工作区说明](docs/workspace.md)。默认保留固定布局和内容操作。仅在应用明确允许用户调整布局时传入 `DockOptions()`。主题适配和画布吸附均可独立使用。
 
 [框架入口和平台工具链](README.md) · [接入与验证约定](CONTRIBUTING.md) · [布局与交互配方](docs/design/recipes.md)
+
+修改框架分层、布局、输入或状态生命周期时，先看[架构决策](docs/architecture/decisions-2026-12-29.md)和[复核记录](docs/architecture/review-2026-12-29.md)。

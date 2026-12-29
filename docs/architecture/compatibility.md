@@ -1,0 +1,29 @@
+# 架构兼容性验证
+
+起点为 `bfb22eea851f46af36fb4b34d5a818e0074b68ca`。比较时冻结同一份旧业务源码、原来公开的 Kotlin 签名与 [GTK C 入口](../../include/marki/gtk-host.h)。使用同一 JDK、Kotlin/Native、系统字体和原生 SDK。所有命令都在本地运行。
+
+## 构建与行为
+
+1. 按[协作与升级](../../CONTRIBUTING.md#验证)运行 `./gradlew checkMarkIBoundary`，然后构建三个目标的测试程序和 `checks/consumer`。按原平台启动独立程序，核实打开、测量、绘制、关闭各一次。Linux 另编译 `checks/consumer/check-gtk.sh` 和运行 `GtkRegionsTest`，Windows 运行 `BorrowedCanvasTest`。组合构建和仅使用本地发布产物的消费端都要验证。
+2. 验证输入及撤销时，保留 `EmbeddedGestureTest`、`EmbeddedRefreshTest`、`SurfaceTest`、`LayoutInputTest`、`WorkspaceModalTest`、`CompositionTest`、`NativeViewHostTest` 和 `Region` 系列测试。运行 `MacBackingTest`、`WinEmbeddedPressTest` 和专用 Xvfb 中的 `GtkEmbeddedPressTest`。后者需要 `MARKI_TEST_DAMAGE_GTK=1`，分别设置 `GDK_SCALE=1` 与 `2`。原生 GTK 窗口测试独立于普通套件运行，以保留无显示启动场景。
+3. 按[普通界面对照](../../checks/ui-performance/README.md)运行以下命令，冻结基线和候选的同一份探针。逐项比较 39 帧的 RGBA、命中、读屏描述、布局和绘制计数。命令里的 `HEAD` 只包含已提交源码。
+
+```sh
+python3 -B checks/ui-performance/run.py "$(git rev-parse HEAD)" \
+    --baseline bfb22eea851f46af36fb4b34d5a818e0074b68ca --offline
+```
+
+完整的旧消费端冻结、测试宿主构建与跨系统证据要求见[三端验证](../validation.md)。交叉链接成功只证明构建，不算运行通过。GTK、Wine、物理桌面和没有可见窗口时的测试结果分别记录。
+
+## 公开契约
+
+[契约检查器](../../tools/validation/contracts.py) 使用与编译器配套的 `klib`。先在基线中生成快照，然后在候选中对同一目标运行比较。三个目标分别使用 `macosArm64`、`linuxX64` 和 `mingwX64`。以下以一个未拆分的基线为例。结果存到两次运行均可读的独立目录 `D`。
+
+```sh
+T=macosArm64
+./gradlew compileKotlinMacosArm64
+python3 -B tools/validation/contracts.py "build/classes/kotlin/$T/main/klib/mark-one-kt" \
+    --out "$D/$T.json"
+```
+
+检查器接受组成分发包的全部 Kotlin 库，以公开限定名汇总。候选命令将每个库的路径依次列入位置参数，并传 `--baseline "$D/$T.json" --out "$D/$T.diff.json"`。它同时检查 ABI、具名参数、默认值、枚举、密封子类和 GTK 头文件。已公开条目消失、变更或给旧契约引入新的抽象要求时返回失败。此检查不能替代对冻结消费端的实际链接、行为测试或源码审查。

@@ -14,6 +14,8 @@
 
 ### 框架内的接口分工
 
+参见[架构决策](docs/architecture/decisions-2026-12-29.md)与[复核记录](docs/architecture/review-2026-12-29.md)。分层改动应同时检查旧消费端、公开签名和可运行的反例，见[架构兼容性验证](docs/architecture/compatibility.md)。
+
 | 维护方 | 职责 |
 | --- | --- |
 | Core 主线 | 维护 `Canvas`、`Colors`、`Scene`、`Hit`、`Controls`、`Surface`、`Window`、`SplitPane`、语义、输入和原生宿主。保证旧调用方式、`Scene` 子类、配色传递和默认行为兼容。 |

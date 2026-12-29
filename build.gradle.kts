@@ -74,8 +74,11 @@ for (consumer in listOfNotNull(project, findProject(":sample"))) {
     }
 }
 
+apply(from = "gradle/layers.gradle.kts")
+
 val commonSources = kotlin.sourceSets["commonMain"].kotlin
 val checkMarkIBoundary by tasks.registering {
+    dependsOn("checkMarkILayers")
     group = "verification"
     description = "Check MarkI and standalone sample for dependencies on application code."
     val sources = files(commonSources, fileTree("src") { include("*Main/kotlin/**/*.kt") },
