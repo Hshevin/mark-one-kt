@@ -111,6 +111,7 @@ internal abstract class SystemSurface : SurfacePeer {
 }
 
 internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowContent) : SystemSurface(), WindowPeer {
+    override val nativeCallbacks get() = true
     override lateinit var handle: COpaquePointer
     override val layoutCanvas: Canvas by lazy { SystemLayout(window = handle) }
     private val host = SystemDesktop(this)
@@ -168,10 +169,13 @@ internal fun createSystemWindow(options: WindowOptions, create: (Window) -> Wind
             events.owner = peer.ref.asCPointer()
             events.paint = staticCFunction { target, ctx, width, height, density, dark ->
                 val window = target.window()
-                val drawing = checkNotNull(ctx)
-                window.surface.exposingNative(drawing) {
-                    window.paint(SystemCanvas(drawing), Rect(0.0, 0.0, width, height), density, dark != 0)
+                window.frameRecovery.guard {
+                    val drawing = checkNotNull(ctx)
+                    window.surface.exposingNative(drawing) {
+                        window.paint(SystemCanvas(drawing), Rect(0.0, 0.0, width, height), density, dark != 0)
+                    }
                 }
+                Unit
             }
             events.pointer = staticCFunction { target, kind, x, y, dx, dy, flags ->
                 target.window().surface.nativePointer(kind, Pt(x, y), dx, dy, flags)

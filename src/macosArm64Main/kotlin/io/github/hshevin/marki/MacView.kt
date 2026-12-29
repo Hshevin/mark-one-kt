@@ -190,9 +190,12 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     override fun wantsUpdateLayer() = direct
     override fun updateLayer() {
         val draw = paint ?: return
-        if (backing?.render(layer ?: return, box, density, draw) == false) {
-            direct = false
-            needsDisplay = true
+        val target = layer ?: return
+        host?.frameRecovery?.guard {
+            if (backing?.render(target, box, density, draw) == false) {
+                direct = false
+                needsDisplay = true
+            }
         }
     }
 
@@ -201,9 +204,11 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
         val surface = host ?: return
         val context = NSGraphicsContext.currentContext?.CGContext ?: return
         val area = dirtyRect.useContents { Rect(origin.x, origin.y, size.width, size.height) }
-        CGContextSaveGState(context)
-        try { surface.exposing(area, marki_mac_rectangular(this, dirtyRect) != 0) { draw(context, box, density) } }
-        finally { CGContextRestoreGState(context) }
+        surface.frameRecovery.guard {
+            CGContextSaveGState(context)
+            try { surface.exposing(area, marki_mac_rectangular(this, dirtyRect) != 0) { draw(context, box, density) } }
+            finally { CGContextRestoreGState(context) }
+        }
     }
 
     private fun point(event: NSEvent) = convertPoint(event.locationInWindow, fromView = null).useContents { Pt(x, y) }

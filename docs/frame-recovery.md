@@ -1,0 +1,36 @@
+# 原生绘制失败与恢复
+
+重复 ID、布局参数不合法或用户绘制函数抛出异常时，处理方式取决于谁拥有调用栈。
+
+| 入口 | 行为 |
+| --- | --- |
+| Kotlin 直接调用 `UiState.paint`、`Surface.frame`、`frameRetained`、`WinView.paint` 或离屏绘制 | 异常直接交给调用者。可在单元测试中检查异常类型和错误详情 |
+| 独立窗口的 AppKit、GTK 和 Win32 绘制回调，原生窗口的输入预布局，排队执行的重绘预布局 | 由当前窗口的 `frameRecovery` 接住本次绘制的 `Exception` |
+| `MacView` 的 `drawRect`、`updateLayer` 和 `GtkView` 的系统绘制回调 | 由当前 `Surface` 的同一个入口处理 |
+| 宿主自己注册的原生绘制回调，包括接收 WM_PAINT 的窗口过程 | 在回调内用 `surface.frameRecovery.guard { … }` 包住一次同步绘制。与平台成对的释放操作仍须放在 `finally` |
+
+这条边界只处理绘制和输入布局。窗口工厂、普通操作和后台任务的错误应在各自的调用处处理。`Error`、断言失败、原生故障和进程级错误会照常传播。
+
+## 报告一次，修正后再试
+
+`Window.frameRecovery` 和同一窗口的 `Surface.frameRecovery` 是同一个对象。在创建窗口内容时可以安装错误报告。未安装时框架打印异常和堆栈。报告本身若抛出另一个 `Exception`，框架会打印原始错误及报告错误。
+
+```kotlin
+window.frameRecovery.onFailure = { failure ->
+    reportLayoutError(failure)
+}
+
+// 用户确认已修正模型后，在 UI 线程上执行。
+if (window.frameRecovery.failed) {
+    replaceRows(validRows)
+    window.frameRecovery.retry()
+}
+```
+
+一次失败会撤销当前表面的命中、未执行的读屏请求和动作，取消手势，暂时隐藏编辑器及原生子视图。其他窗口继续工作。报告回调中、正常状态或关闭后，`retry()` 返回 `false`。失败时反复曝光、`invalidate()`、定时器和状态写入不会自动重跑错误声明。可在报告返回后，由菜单、另一个视图或 `window.post` 中的一次明确操作调用 `retry()`。重试请求整帧，数据仍错误时会再报告一次。不要在每次报告时无条件安排重试。
+
+目标画布可能已经写入部分像素。保留前一帧画面取决于宿主和缓冲方式。需要原子呈现的宿主应先画到自己的临时缓冲，只在 `guard` 成功后提交。恢复时正常声明同一字段可继续使用其编辑器，移除字段仍走正常卸载流程。业务回调已经产生的外部副作用不会回滚。
+
+## 回归
+
+`FrameRecoveryTest` 覆盖直接调用、撤销和显式重试。`MacFrameRecoveryTest` 使用不接收鼠标事件的后台窗口和缓存绘制。`FrameLoopTest` 会启动独立应用，须在隔离的图形会话中单独运行。将 `MARKI_TEST_FRAME_LOOP=1` 传给原生测试程序并指定 `--ktest_filter=*FrameLoopTest*`。它在启动后 300 毫秒插入重复 ID，900 毫秒处检查事件循环仍在运行，修正后重试并核对新命中及读屏节点，再关闭窗口。

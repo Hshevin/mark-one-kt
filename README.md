@@ -93,6 +93,8 @@ GDK_SCALE=2 sample/check-access-linux.sh
 
 ## 写一个窗口
 
+运行时的声明异常、原生回调与显式重试见[绘制失败与恢复](docs/frame-recovery.md)。
+
 在主线程调用 `runWindow(options) { window -> ... }`，返回一个 `WindowContent`。它会运行到窗口关闭。主题由应用提供，示例中的 [palette](sample/src/commonMain/kotlin/sample/Notes.kt) 给出了完整颜色表。下例可以直接替换示例的 `main`，复用它的窗口配置。
 
 ```kotlin

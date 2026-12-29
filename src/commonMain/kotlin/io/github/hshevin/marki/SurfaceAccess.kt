@@ -75,6 +75,15 @@ internal class SurfaceAccess(
         send()
     }
 
+    fun rejectFrame() {
+        cancelPending()
+        navigating = false
+        modalOwner = null
+        modal = false
+        dialog = null
+        send()
+    }
+
     fun retireInputs() {
         if (modalOwner?.live == false) {
             modalOwner = null

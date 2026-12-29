@@ -27,6 +27,10 @@ internal class NativeViews(val surface: Surface, val create: () -> NativeContain
     private var external = false
 
     fun begin() = requests.clear()
+    fun rejectFrame() {
+        begin()
+        updateCover()
+    }
     fun retireInputs() {
         requests.entries.removeAll { it.value.owner?.live == false }
         detachAll(active.values.filter { it.owner?.live == false })

@@ -47,6 +47,9 @@ class UiState(
     private var timeline = host?.let { Timeline(it::invalidateObserved) }
     private var lifetime: Cancellation? = null
     private var inputOwner: InputOwner? = null
+    private var generation: Long? = null
+    internal val liveInputs get() = inputOwner?.live == true && host?.closed != true &&
+        host?.frameRecovery?.failed != true && generation == host?.frameRecovery?.generation
     internal var popup: Popup? = null
         private set
 
@@ -56,7 +59,14 @@ class UiState(
     fun paint(
         scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver? = null, body: Ui.() -> Unit,
     ) {
-        if (host?.closed == true) return
+        if (host?.closed == true || host?.frameRecovery?.failed == true) return
+        if (generation != null && generation != host?.frameRecovery?.generation) {
+            // A failed native presentation withdraws actions, not the mount. A still
+            // declared field can resume its own editor and IME session on retry.
+            input.clear()
+            dialogs.clear()
+            dismiss()
+        }
         textMeasurements.within(scene, host) {
             if (observation != null) {
                 observation.observe { render(scene, bounds, theme, observer, body) }
@@ -103,6 +113,7 @@ class UiState(
             published = true
             val previous = inputOwner
             inputOwner = current
+            generation = host?.frameRecovery?.generation
             if (previous !== current) previous?.retire()
         } catch (failure: Throwable) {
             pass.abort()
@@ -186,6 +197,7 @@ class UiState(
     fun clear() {
         val owner = inputOwner
         inputOwner = null
+        generation = null
         textMeasurements.clear()
         dialogs.clear()
         input.clear()

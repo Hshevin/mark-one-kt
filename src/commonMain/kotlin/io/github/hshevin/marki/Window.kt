@@ -50,6 +50,7 @@ interface FileWindowContent : WindowContent {
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
 internal interface WindowPeer : SurfacePeer {
+    val nativeCallbacks: Boolean get() = false
     val desktop: DesktopWindow? get() = null
     // A pre-paint input pass has no drawing context but must lay out the same hit targets.
     val layoutCanvas: Canvas get() = LayoutCanvas
@@ -100,6 +101,8 @@ class Window internal constructor(
     private var lastBounds: Rect? = null
     private var scale = 1.0
     val isEditing get() = surface.editing != null
+    /** Recover from a rejected native display or input-layout callback on this window. */
+    val frameRecovery get() = surface.frameRecovery
     var dark = false
         private set
     var appearance = Appearance.SYSTEM
@@ -122,7 +125,12 @@ class Window internal constructor(
             throw failure
         }
         surface.attach(content)
-        surface.relayout = { lastBounds?.let { render(peer.layoutCanvas, it, layoutOnly = true) } }
+        surface.relayout = {
+            lastBounds?.let { bounds ->
+                if (peer.nativeCallbacks) frameRecovery.guard { render(peer.layoutCanvas, bounds, layoutOnly = true) }
+                else render(peer.layoutCanvas, bounds, layoutOnly = true)
+            }
+        }
         state = State.OPEN
     }
 

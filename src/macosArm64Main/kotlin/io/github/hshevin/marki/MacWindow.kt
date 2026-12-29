@@ -175,6 +175,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     private var launched = false
     internal val desktop = MacDesktop(this)
     private val peer = object : WindowPeer, SurfacePeer by surface.peer {
+        override val nativeCallbacks get() = true
         override val desktop get() = this@MacWindow.desktop
         override val layoutCanvas: Canvas get() = MacLayout
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)

@@ -58,6 +58,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     init { MainLoop.start() }
 
+    val frameRecovery = FrameRecovery(this)
     private val paintState = SurfacePaintState()
     private val controls = Controls(::controlRedraw, ::feedback)
     private val access = SurfaceAccess(this, controls, peer)
@@ -116,7 +117,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private var previewInvalidated = false
     internal val staleBindings get() = relayout == null && staleLayout
     internal val staleModel get() = relayout == null && modelChanged
-    private val open get() = !closed && acceptingInput
+    private val open get() = !closed && acceptingInput && !frameRecovery.failed
     internal val canAct get() = open && !drawing
     internal val needsFrame get() = dirty
     internal var nativeViews: NativeViews? = null
@@ -325,7 +326,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private fun scheduleRedraw() {
         if (observedRedraw || action?.sent == true) return
         observedRedraw = true
-        post(::flushRedraw)
+        post { frameRecovery.guard(::flushRedraw) }
     }
 
     internal fun flushRedraw() {
@@ -369,7 +370,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** Replace the hit list while retaining any current gesture. Never retains the drawing callback. */
     fun frame(density: Double, draw: (MutableList<Hit>, String?, String?) -> Unit) {
-        if (closed) return
+        if (closed || frameRecovery.failed) return
         paintState.begin(observedRedraw)
         observedRedraw = false
         action?.sent = false
@@ -438,7 +439,23 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         access.endFrame()
     }
 
-    private fun refresh() { if (dirty) relayout?.invoke() }
+    /** Quarantine the affected surface only. Do not send partial registrations, finish
+     * an IME draft or run a button action while unwinding a native paint. */
+    internal fun rejectFrame(failure: Exception) {
+        dirty = true
+        staleLayout = true
+        modelChanged = true
+        observedRedraw = false
+        paintState.clear()
+        clearFields()
+        failure.cleanUp { cancelPointer() }
+        failure.cleanUp { controls.clear() }
+        failure.cleanUp { access.rejectFrame() }
+        failure.cleanUp { nativeViews?.rejectFrame() }
+        failure.cleanUp { updateVisibility() }
+    }
+
+    private fun refresh() { if (dirty && !frameRecovery.failed) relayout?.invoke() }
 
     /** Register a field for this frame, in Tab order. Returns the visible part of its box. */
     fun field(scene: Scene, field: TextField, box: Rect, style: FieldStyle): Rect? =
@@ -561,7 +578,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     private fun updateVisibility() {
         val box = placed?.box ?: return
-        val hidden = coveredField === focused || cover?.intersects(box) == true
+        val hidden = frameRecovery.failed || coveredField === focused || cover?.intersects(box) == true
         if (hidden == obscured) return
         obscured = hidden
         peer.showEditor(!hidden)
@@ -819,6 +836,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             cancelPointer()
             finishText()
         } finally {
+            frameRecovery.onFailure = null
             relayout = null
             refreshForInput = null
             paintState.clear()

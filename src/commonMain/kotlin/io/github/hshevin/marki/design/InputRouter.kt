@@ -130,7 +130,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     }
 
     fun fieldKey(field: TextField, event: Key): Boolean {
-        if (collecting || priority() != null) return false
+        if (collecting || !state.liveInputs || priority() != null) return false
         val layer = current.layer
         val target = current.fields[field]
         if (host?.staleModel == true && host?.editing === field) {
@@ -154,8 +154,9 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     }
 
     fun key(event: Key): Boolean {
-        if (collecting || host?.closed == true) return false
+        if (collecting || !state.liveInputs) return false
         if (host?.relayout != null) host?.refreshActions()
+        if (!state.liveInputs) return false
         priority()?.let {
             if (host?.staleModel != true) return it.key(event)
             if (event.name == "escape") it.escape()
@@ -208,9 +209,9 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     }
 
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
-        if (collecting || zoom || host?.closed == true || region?.contains(at) != true) return
+        if (collecting || zoom || !state.liveInputs || region?.contains(at) != true) return
         if (host?.relayout != null && host?.needsFrame == true) host?.refreshActions()
-        if (region?.contains(at) != true || host?.staleModel == true) return
+        if (!state.liveInputs || region?.contains(at) != true || host?.staleModel == true) return
         priority()?.let { it.wheel(dy); return }
         val layer = current.layer
         if (layer?.exiting == true) return

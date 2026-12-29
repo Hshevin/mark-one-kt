@@ -31,10 +31,13 @@ class GtkView(
     private var handle: COpaquePointer? = marki_gtk_create(ref.asCPointer(),
         staticCFunction { owner, cr, width, height, density, dark ->
             val view = owner.view()
-            val drawing = checkNotNull(cr)
-            view.surface.exposingNative(drawing) {
-                view.draw(drawing, width, height, density, dark != 0)
+            view.surface.frameRecovery.guard {
+                val drawing = checkNotNull(cr)
+                view.surface.exposingNative(drawing) {
+                    view.draw(drawing, width, height, density, dark != 0)
+                }
             }
+            Unit
         },
         staticCFunction { owner, kind, x, y, dx, dy, flags ->
             owner.view().pointer(kind, Pt(x, y), dx, dy, flags)
