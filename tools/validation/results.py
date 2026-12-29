@@ -122,6 +122,11 @@ def summarize(report):
     errors = list(report["errors"])
     commands = report["commands"]
     required = {"consumer", "starter", "tests", "window-0", "narrow"}
+    if report["build"].get("assembly"):
+        required.add("assembly")
+        assembly = report.get("assembly", {})
+        if not assembly.get("ran") or assembly.get("passed") != assembly["ran"] or assembly.get("failed"):
+            errors.append("distribution tests")
     for index in range(1, report["samples"] + 1):
         required.add(f"window-{index}")
         required.update(f"{path}.{fmt}-{index}" for path, fmt in tile_cases(report["build"]["tiles"]))
@@ -134,6 +139,8 @@ def summarize(report):
         errors.append("framework tests")
     errors = list(dict.fromkeys(errors))
     result = {"ref": report["build"]["ref"], "samples": report["samples"], "tests": tests, "errors": errors}
+    if report["build"].get("assembly"):
+        result["assembly"] = assembly
     try:
         narrow = window_sample(report["narrow"])
         require(narrow["width"] <= 400, "narrow viewport missing")

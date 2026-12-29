@@ -13,7 +13,8 @@ tasks.register("checkMarkILayers") {
             return when {
                 path.startsWith("design/") -> "Design"
                 path.startsWith("integration/") -> "Integration"
-                path.startsWith("Workspace") || path.startsWith("Dock") || path.startsWith("Snap") -> "Workspace"
+                path.startsWith("workspace/") -> "Workspace"
+                path.startsWith("documents/") -> "Documents"
                 else -> "Core"
             }
         }

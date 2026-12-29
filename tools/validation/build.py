@@ -11,7 +11,8 @@ import sys
 import tempfile
 import zipfile
 
-from api import snapshot
+from contracts import combine_snapshots
+from layers import libraries, manifest, verify_graph
 from support import BASE, TARGETS, capture, digest, directory, machine, native_target, now, write
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,8 +74,9 @@ def build(args):
     with tempfile.TemporaryDirectory(prefix="marki-", dir=temp) as work:
         work = Path(work)
         src = work / "mark-one-kt"
+        split = bool(git("ls-tree", "-d", "--name-only", revision, "--", "modules").strip())
         export(revision, src, "src", "include", "sample", "gradle", "gradlew", "gradlew.bat", "build.gradle.kts",
-               "settings.gradle.kts", "gradle.properties")
+               "settings.gradle.kts", "gradle.properties", *(["modules"] if split else []))
         export(legacy, src, "checks/consumer", "checks/design")
         summary["probe_sha256"] = copy_probe(src / "checks/validation")
 
@@ -121,10 +123,12 @@ def build(args):
         builds = {}
         capabilities = set()
         for target in targets:
-            lib = src / "build/classes/kotlin" / target / "main/klib/mark-one-kt"
-            if not (lib / "default/manifest").exists():
+            artifacts = libraries(src, target)
+            if not all((path / "default/manifest").exists() for path in artifacts.values()):
                 continue
-            props = dict(s.split("=", 1) for s in (lib / "default/manifest").read_text().splitlines() if "=" in s)
+            if split:
+                verify_graph(artifacts, target)
+            props = manifest(artifacts["distribution"])
             if props["native_targets"] != TARGETS[target]:
                 raise ValueError(f"unexpected KLIB target for {target}")
             distribution = "kotlin-native-*-" + props["compiler_version"] + "/bin/" + compiler
@@ -132,12 +136,19 @@ def build(args):
             if len(tools) != 1:
                 raise ValueError(f"expected one matching KLIB tool under {cache / 'konan'}, found {tools}")
             dest = directory(out / target)
-            if not (run(target + "-abi", tools[0], "dump-abi", lib, "-signature-version", "2")
-                    and run(target + "-metadata", tools[0], "dump-metadata", lib)):
+            names = {path: name for name, path in artifacts.items()}
+
+            def dump(command, library, *options):
+                layer = names[library]
+                suffix = "" if layer == "distribution" else "-" + layer
+                label = target + suffix + "-" + command.removeprefix("dump-")
+                if not run(label, tools[0], command, library, *options):
+                    return None
+                return (logs / (label + ".log")).read_text(encoding="utf-8")
+
+            api = combine_snapshots(artifacts.values(), src / "include", dump)
+            if api is None:
                 continue
-            abi, metadata = [(logs / f"{target}-{k}.log").read_text(encoding="utf-8") for k in ("abi", "metadata")]
-            api = snapshot(abi[abi.index("// Rendering settings:"):], metadata[metadata.index("library {"):],
-                           src / "include")
             tiles = args.tiles or any("/RasterImage.Companion.fromNative(" in s for s in api["kotlin"])
             retained = args.tiles or (tiles and any(
                 "class io/github/hshevin/marki/OffscreenBuffer " in s for s in api["kotlin"]))
@@ -147,7 +158,7 @@ def build(args):
                                                        "probe_sha256", "host", "java", "gradle")}
             builds[target].update(target=target, link="native" if target == native_target() else "cross",
                                   compiler=props["compiler_version"], tiles=tiles, retained=retained, api_only=args.api_only,
-                                  api_sha256=digest(dest / "api.json"), binaries={}, ok=False)
+                                  api_sha256=digest(dest / "api.json"), assembly=split, binaries={}, ok=False)
             write(dest / "artifact.json", builds[target])
         gtk = True
         if not args.api_only:
@@ -165,17 +176,24 @@ def build(args):
         for target, info in builds.items():
             dest = out / target
             ext = ".exe" if target == "mingwX64" else ".kexe"
-            for project, mode, name in ([] if args.api_only else [
-                ("", "debugTest", "test"), ("checks/consumer", "debugExecutable", "Consumer"),
-                ("checks/design", "debugExecutable", "MarkIStarter"), ("checks/validation", "releaseExecutable", "Validation")
-            ]):
-                binary = src / project / "build/bin" / target / mode / (name + ext)
-                if binary.is_file():
-                    shutil.copy2(binary, dest / binary.name)
-                    info["binaries"][binary.name] = digest(dest / binary.name)
+            executables = {
+                "test": ("", "debugTest", "test"),
+                "Consumer": ("checks/consumer", "debugExecutable", "Consumer"),
+                "MarkIStarter": ("checks/design", "debugExecutable", "MarkIStarter"),
+                "Validation": ("checks/validation", "releaseExecutable", "Validation"),
+            }
+            if split:
+                executables["Assembly"] = ("", "assemblyTest", "test")
+            if not args.api_only:
+                for export_name, (project, mode, name) in executables.items():
+                    binary = src / project / "build/bin" / target / mode / (name + ext)
+                    if binary.is_file():
+                        output = dest / (export_name + ext)
+                        shutil.copy2(binary, output)
+                        info["binaries"][output.name] = digest(output)
             # --continue can finish another target when one toolchain fails. Only a
             # complete set of fresh outputs can be run, regardless of the aggregate exit.
-            info["ok"] = args.api_only or (len(info["binaries"]) == 4 and (target != "linuxX64" or gtk))
+            info["ok"] = args.api_only or (len(info["binaries"]) == len(executables) and (target != "linuxX64" or gtk))
             summary["ok"] &= info["ok"]
             write(dest / "artifact.json", info)
     write(out / "build.json", summary)

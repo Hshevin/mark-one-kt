@@ -15,6 +15,17 @@ python3 -B checks/ui-performance/run.py "$(git rev-parse HEAD)" \
 
 完整的旧消费端冻结、测试宿主构建与跨系统证据要求见[三端验证](../validation.md)。交叉链接成功只证明构建，不算运行通过。GTK、Wine、物理桌面和没有可见窗口时的测试结果分别记录。
 
+## 分层编译
+
+按[模块检查](modules.md)验证实际依赖和反向引用。保留原白盒套件，另执行 `:<目标>AssemblyTest` 和独立消费端。手动比较时，分层候选需把六个库一起交给检查器。下例使用 Bash 或 Zsh。
+
+```sh
+T=macosArm64
+python3 -B tools/validation/contracts.py "build/classes/kotlin/$T/main/klib/mark-one-kt" \
+    modules/{core,design,workspace,documents,integration}/build/classes/kotlin/"$T"/main/klib/marki-* \
+    --baseline "$D/$T.json" --out "$D/$T.diff.json"
+```
+
 ## 公开契约
 
 [契约检查器](../../tools/validation/contracts.py) 使用与编译器配套的 `klib`。先在基线中生成快照，然后在候选中对同一目标运行比较。三个目标分别使用 `macosArm64`、`linuxX64` 和 `mingwX64`。以下以一个未拆分的基线为例。结果存到两次运行均可读的独立目录 `D`。

@@ -15,6 +15,10 @@ def compiled_snapshot(libraries, include, klib="klib"):
                                 text=True, encoding="utf-8", stdout=subprocess.PIPE)
         return result.stdout
 
+    return combine_snapshots(libraries, include, dump)
+
+
+def combine_snapshots(libraries, include, dump):
     # A bridge may export only extensions. Resolve public owners across the entire
     # distribution, then compare qualified names, not the artifact holding each type.
     abi = []
@@ -23,8 +27,12 @@ def compiled_snapshot(libraries, include, klib="klib"):
         if not library.exists():
             raise ValueError(f"Missing compiled library: {library}")
         data = dump("dump-abi", library, "-signature-version", "2")
+        if data is None:
+            return None
         abi.append(data[data.index("// Rendering settings:"):])
         data = dump("dump-metadata", library)
+        if data is None:
+            return None
         metadata.append(data[data.index("library {"):])
     return snapshot("\n".join(abi), "\n".join(metadata), include)
 

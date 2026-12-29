@@ -26,7 +26,8 @@ def artifact(folder, binaries=True):
         if not data["ok"] or data["api_only"]:
             raise ValueError(f"incomplete build: {folder}")
         ext = ".exe" if data["target"] == "mingwX64" else ".kexe"
-        actual = {name + ext: digest(folder / (name + ext)) for name in BINS}
+        programs = BINS + ("Assembly",) if data.get("assembly") else BINS
+        actual = {name + ext: digest(folder / (name + ext)) for name in programs}
         if data["binaries"] != actual:
             raise ValueError(f"binary manifest mismatch in {folder}")
     return data
@@ -151,6 +152,11 @@ class Run:
         self.data["tests"] = tests
         if not tests["ran"] or tests["passed"] != tests["ran"] or tests["failed"]:
             self.data["errors"].append("framework tests")
+        if self.data["build"].get("assembly"):
+            assembly = parse_tests(self.command("assembly", "Assembly"))
+            self.data["assembly"] = assembly
+            if not assembly["ran"] or assembly["passed"] != assembly["ran"] or assembly["failed"]:
+                self.data["errors"].append("distribution tests")
         if "MarkI consumer opened, measured, painted and closed once" not in self.command("consumer", "Consumer"):
             self.data["errors"].append("legacy consumer")
         if "MarkI starter passed" not in self.command("starter", "MarkIStarter", "--smoke"):

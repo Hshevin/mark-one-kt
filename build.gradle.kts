@@ -1,68 +1,53 @@
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
+
 plugins {
     kotlin("multiplatform")
     `maven-publish`
 }
 
-group = "io.github.hshevin"
-version = "0.1.0-SNAPSHOT"
-
-val bindings = file("src/nativeInterop/cinterop")
-val publicHeaders = file("include")
-val linuxRoot = providers.gradleProperty("linuxSysroot").map { file(it).absolutePath }.orElse("").get()
-
-fun gtkIncludes(): List<String> {
-    if (linuxRoot.isNotEmpty()) {
-        val headers = listOf("gtk-3.0", "glib-2.0", "cairo", "pango-1.0", "harfbuzz", "gdk-pixbuf-2.0", "atk-1.0")
-        return headers.map { "-I$linuxRoot/usr/include/$it" } +
-            listOf("--sysroot=$linuxRoot", "-I$linuxRoot/usr/lib/x86_64-linux-gnu/glib-2.0/include")
-    }
-    if (!System.getProperty("os.name").startsWith("Linux")) return emptyList()
-    val flags = providers.exec { commandLine("pkg-config", "--cflags", "gtk+-3.0") }.standardOutput.asText.get()
-    return listOf("--sysroot=/") + flags.trim().split(Regex("\\s+"))
+allprojects {
+    group = "io.github.hshevin"
+    version = "0.1.0-SNAPSHOT"
 }
 
+val linuxRoot = providers.gradleProperty("linuxSysroot").map { file(it).absolutePath }.orElse("").get()
+val framework = listOf("core", "design", "workspace", "documents", "integration")
+
+// Keep the original project and Maven coordinate as the distribution. Its own
+// tests use only the same published Kotlin contracts as an application.
 kotlin {
-    val macView = macosArm64().compilations["main"].cinterops.create("macView") {
-        definitionFile.set(bindings.resolve("macView.def"))
-        includeDirs(bindings)
-    }
-    tasks.named(macView.interopProcessingTaskName) { inputs.file(bindings.resolve("macView.h")) }
-    for ((target, source) in listOf(mingwX64() to "win32.cpp", linuxX64() to "gtk.c")) {
-        val flags = if (source == "gtk.c") {
-            listOf("-xc", "-std=gnu11", "-fPIC", "-Werror=implicit-function-declaration", "-I$publicHeaders") + gtkIncludes()
-        } else listOf("-fno-exceptions", "-fno-rtti")
-        val main = target.compilations["main"]
-        main.defaultSourceSet.kotlin.srcDir("src/interopMain/kotlin")
-        // Let Kotlin/Native provision the target toolchain and carry the implementation in the klib.
-        val bridge = main.cinterops.create("kitWindow") {
-            definitionFile.set(bindings.resolve(source.substringBefore('.') + ".def"))
-            includeDirs(bindings)
-            extraOpts("-Xcompile-source", bindings.resolve(source).absolutePath)
-            for (flag in flags + listOf("-O2", "-Wall", "-Wextra", "-ffunction-sections", "-fvisibility=hidden"))
-                extraOpts("-Xsource-compiler-option", flag)
+    for (target in listOf(macosArm64(), mingwX64(), linuxX64())) {
+        target.binaries.withType<TestExecutable>().configureEach {
+            outputDirectoryProperty.set(layout.buildDirectory.dir("bin/${target.name}/assemblyTest"))
         }
-        tasks.named(bridge.interopProcessingTaskName) {
-            inputs.files(bindings.resolve("window.h"), bindings.resolve("drawing.h"), bindings.resolve(source))
-            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkDrawing.h" else "winDrawing.h"))
-            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkView.h" else "winView.h"))
-            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkChild.h" else "winChild.h"))
-            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkAccess.h" else "winAccess.h"))
-            inputs.file(bindings.resolve(if (source == "gtk.c") "gtkDesktop.h" else "winDesktop.h"))
-            if (source == "gtk.c") inputs.files(bindings.resolve("gtkTextMeasurement.h"), bindings.resolve("gtkClipboard.h"))
-            inputs.files(bindings.resolve("frame.h"), bindings.resolve(if (source == "gtk.c") "gtkFrame.h" else "winFrame.h"))
-            if (source == "gtk.c") inputs.file(publicHeaders.resolve("marki/gtk-host.h"))
-            else inputs.files(bindings.resolve("winCanvas.h"), bindings.resolve("winTarget.h"), bindings.resolve("winDamage.h"),
-                bindings.resolve("winClipboard.h"))
+        val suffix = target.name.replaceFirstChar(Char::uppercaseChar)
+        tasks.named("linkDebugTest$suffix") { dependsOn(":marki-core:linkDebugTest$suffix") }
+        // Keep :<target>Test --tests filters and the original test binary for
+        // white-box regressions. The distribution suite is also runnable on its own.
+        val suite = layout.buildDirectory.file("bin/${target.name}/debugTest/test." +
+            if (target.name == "mingwX64") "exe" else "kexe")
+        target.testRuns.create("assembly") { setExecutionSourceFrom(target.binaries.getTest(NativeBuildType.DEBUG)) }
+        tasks.withType<KotlinNativeTest>().matching { it.name == "${target.name}Test" }.configureEach {
+            dependsOn("linkDebugTest$suffix")
+            executable(suite.map { it.asFile })
         }
     }
     sourceSets {
-        all { languageSettings.optIn("io.github.hshevin.marki.spi.FrameworkApi") }
+        configureEach { kotlin.setSrcDirs(listOf("modules/distribution/src/$name/kotlin")) }
+        commonMain.dependencies { for (layer in framework) api(project(":marki-$layer")) }
         commonTest.dependencies { implementation(kotlin("test")) }
     }
 }
 
+// A caller publishing only the root coordinate must still get the entire local graph.
+tasks.named("publishToMavenLocal") {
+    dependsOn(framework.map { ":marki-$it:publishToMavenLocal" })
+}
+
 // The linker searches the consumer's sysroot. No absolute library paths are stored in the klib.
-for (consumer in listOfNotNull(project, findProject(":sample"))) {
+for (consumer in listOf(project, project(":marki-core"), project(":sample"))) {
     consumer.plugins.withId("org.jetbrains.kotlin.multiplatform") {
         consumer.extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension> {
             targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
@@ -77,19 +62,36 @@ for (consumer in listOfNotNull(project, findProject(":sample"))) {
 
 apply(from = "gradle/layers.gradle.kts")
 
-val commonSources = kotlin.sourceSets["commonMain"].kotlin
+// Check the production inputs actually assigned to each compiler. A new file must
+// neither fall between source roots nor silently be compiled in multiple modules.
+val layerSources = framework.associateWith { layer ->
+    val selected = objects.fileCollection()
+    val module = project(":marki-$layer")
+    module.plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        module.extensions.getByType<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension>()
+            .sourceSets.configureEach { if (name.endsWith("Main")) selected.from(kotlin) }
+    }
+    selected
+}
 val checkMarkIBoundary by tasks.registering {
     dependsOn("checkMarkILayers")
     group = "verification"
     description = "Check MarkI and standalone sample for dependencies on application code."
-    val sources = files(commonSources, fileTree("src") { include("*Main/kotlin/**/*.kt") },
-        fileTree("sample/src") { include("*Main/kotlin/**/*.kt") })
+    val production = fileTree("src") { include("*Main/kotlin/**/*.kt") }
+    val sources = files(production, fileTree("sample/src") { include("*Main/kotlin/**/*.kt") },
+        fileTree("modules/distribution/src") { include("*Main/kotlin/**/*.kt") })
     inputs.files(sources)
+    for ((name, files) in layerSources) inputs.files(files).withPropertyName(name)
+    val base = file("src").canonicalFile.toPath()
     doLast {
-        val root = file("src/commonMain").canonicalFile.toPath()
-        check(commonSources.files.all { it.canonicalFile.toPath().startsWith(root) }) {
-            "MarkI must own its common sources"
+        val remaining = production.files.mapTo(mutableSetOf()) { it.canonicalFile }
+        for ((layer, owned) in layerSources) for (file in owned.files) {
+            val source = file.canonicalFile
+            check(source.toPath().startsWith(base) && remaining.remove(source)) {
+                "Duplicate or external production source in $layer: $source"
+            }
         }
+        check(remaining.isEmpty()) { "Unassigned production sources: $remaining" }
         val prefixes = listOf("kotlin.", "kotlinx.cinterop.", "platform.", "io.github.hshevin.marki.")
         for (source in sources.files) {
             val imports = source.readLines().map { it.trim() }.filter { it.startsWith("import ") }
@@ -103,4 +105,6 @@ val checkMarkIBoundary by tasks.registering {
     }
 }
 tasks.named("check") { dependsOn(checkMarkIBoundary) }
-tasks.matching { it.name.startsWith("compileKotlin") }.configureEach { dependsOn(checkMarkIBoundary) }
+allprojects {
+    tasks.matching { it.name.startsWith("compileKotlin") }.configureEach { dependsOn(checkMarkIBoundary) }
+}

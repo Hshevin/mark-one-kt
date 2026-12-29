@@ -7,8 +7,10 @@ import unittest
 from unittest.mock import patch
 
 from api import abi_lines, compare_api, public_types, source_lines
+from contracts import combine_snapshots
+from layers import DEPENDENCIES, libraries, artifact as coordinate, verify_graph
 from measure import artifact, message, parse_tests, runtime, tile_sample, window_sample
-from results import compare_metrics, difference, matrix, metrics, p95, review, strip_vs_full
+from results import compare_metrics, difference, matrix, metrics, p95, review, strip_vs_full, summarize
 from support import BASE, TARGETS, digest, read, write
 
 ABI = """// - Signature version: 2
@@ -137,6 +139,61 @@ def fixture():
         keys.extend((f"window-{i}", f"inputs.BGRX-{i}", f"inputs.BGRA_PREMULTIPLIED-{i}"))
     data["commands"] = {key: {"exit": 0} for key in keys}
     return data
+
+
+class LayerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def test_old_and_split_builds_check_targets_and_reject_unexpected_dependencies(self):
+        self.assertEqual(["distribution"], list(libraries(self.root, "macosArm64")))
+        (self.root / "modules").mkdir()
+        libs = libraries(self.root, "macosArm64")
+        self.assertEqual(6, len(libs))
+        for layer, path in libs.items():
+            base = path / "default"
+            base.mkdir(parents=True)
+            names = ["marki-core-cinterop-macView", *(coordinate(dep) for dep in DEPENDENCIES[layer])]
+            deps = " ".join("io.github.hshevin:" + n for n in names)
+            (base / "manifest").write_text(
+                f"unique_name=io.github.hshevin:{coordinate(layer)}\nnative_targets=macos_arm64\n"
+                f"compiler_version=2.2.21\ndepends=stdlib {deps}\n")
+        with patch("builtins.print"):
+            self.assertEqual("2.2.21", verify_graph(libs, "macosArm64")[0])
+            with self.assertRaises(ValueError):
+                verify_graph(libs, "linuxX64")
+            source = libs["design"] / "default/manifest"
+            source.write_text(source.read_text().rstrip() + " io.github.hshevin:marki-workspace")
+            with self.assertRaisesRegex(ValueError, "design: expected"):
+                verify_graph(libs, "macosArm64")
+
+    def test_api_is_combined_even_when_only_a_feature_owns_public_types(self):
+        root, core = self.root / "umbrella", self.root / "core"
+        root.mkdir()
+        core.mkdir()
+
+        def dump(command, path, *flags):
+            if command == "dump-abi":
+                return "// Rendering settings:\n" + ("// - Signature version: 2\n" if path == root else ABI)
+            return "library {\n}" if path == root else METADATA
+
+        self.assertEqual(combine_snapshots([core], self.root, dump),
+                         combine_snapshots([root, core], self.root, dump))
+        self.assertIsNone(combine_snapshots([root, core], self.root, lambda *args: None))
+        with self.assertRaises(ValueError):
+            combine_snapshots([root, self.root / "missing"], self.root, dump)
+
+    def test_a_split_report_requires_a_complete_distribution_run(self):
+        report = fixture()
+        report["build"].update(ref="2" * 40, assembly=True)
+        self.assertIn("distribution tests", summarize(report)["errors"])
+        report["commands"]["assembly"] = {"exit": 0}
+        report["assembly"] = dict(ran=2, passed=2, failed=[])
+        self.assertTrue(summarize(report)["ok"])
+        report["assembly"]["passed"] = 1
+        self.assertFalse(summarize(report)["ok"])
 
 
 class RegressionTest(unittest.TestCase):

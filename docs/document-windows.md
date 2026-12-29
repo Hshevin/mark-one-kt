@@ -1,6 +1,6 @@
 # 原生文档窗口和标签
 
-应用已有原生事件循环时，在其 UI 线程创建一个 [DocumentWindows](../src/commonMain/kotlin/io/github/hshevin/marki/DocumentWindows.kt)。它保存各窗口的顺序、标签归属、当前标签和活动窗口。应用持有文档内容、保存策略与原生视图。窗口键按 `==` 比较，可以使用稳定的整数。标签按 `===` 比较，传文档控制器等长期对象。两个同名或内容相等的标签仍可独立关闭。
+应用已有原生事件循环时，在其 UI 线程创建一个 [DocumentWindows](../src/commonMain/kotlin/io/github/hshevin/marki/documents/DocumentWindows.kt)。它保存各窗口的顺序、标签归属、当前标签和活动窗口。应用持有文档内容、保存策略与原生视图。窗口键按 `==` 比较，可以使用稳定的整数。标签按 `===` 比较，传文档控制器等长期对象。两个同名或内容相等的标签仍可独立关闭。
 
 ```kotlin
 val documents = DocumentWindows<Shell, Page>(
@@ -23,7 +23,7 @@ documents.move(notes, second)
 
 ## AppKit
 
-[MacDocumentWindows](../src/macosArm64Main/kotlin/io/github/hshevin/marki/MacDocumentWindows.kt) 持有原生窗口与标签的对应关系。用 `create(tab, title, frame)` 创建，`frame` 为屏幕左下原点的 AppKit 内容矩形，单位为点。已有窗口调用 `register`。启动页等独立窗口传 `allowsTabs = false`。不要直接改写适配器的 `documents`。
+[MacDocumentWindows](../src/macosArm64Main/kotlin/io/github/hshevin/marki/documents/MacDocumentWindows.kt) 持有原生窗口与标签的对应关系。用 `create(tab, title, frame)` 创建，`frame` 为屏幕左下原点的 AppKit 内容矩形，单位为点。已有窗口调用 `register`。启动页等独立窗口传 `allowsTabs = false`。不要直接改写适配器的 `documents`。
 
 用 `show(tab, beside, after)` 放在相邻窗口前后。保留原有 delegate、拖放和内容视图。原生切换、拆并、拖动和标签组变化时调用 `sync`，按系统的 `tabbedWindows` 和 `selectedWindow` 对账。每组首个窗口是当前组键。通过 `documents.owner(tab)` 重新取键，首项可能移动或关闭。
 
@@ -37,7 +37,7 @@ documents.move(notes, second)
 
 ## Win32
 
-[WinDocumentWindow.create](../src/mingwX64Main/kotlin/io/github/hshevin/marki/WinDocumentWindow.kt) 使用应用已注册的窗口类、样式和像素尺寸。`handle` 供原有 WNDPROC、D2D 绘制会话和 `WinView` 使用。`show()` 显示或还原窗口，前台焦点由操作系统决定。后台窗口可以 `show(false)`。应用继续处理消息泵和 `WM_CLOSE`。同窗重排不必更换绘制会话。跨窗时取消手势、结束编辑并调用 `WinView.attach(newHandle)`。销毁前先解绑视图和绘制资源，再在所有者线程调用 `destroy()`。框架不会发出 `WM_QUIT`。
+[WinDocumentWindow.create](../src/mingwX64Main/kotlin/io/github/hshevin/marki/documents/WinDocumentWindow.kt) 使用应用已注册的窗口类、样式和像素尺寸。`handle` 供原有 WNDPROC、D2D 绘制会话和 `WinView` 使用。`show()` 显示或还原窗口，前台焦点由操作系统决定。后台窗口可以 `show(false)`。应用继续处理消息泵和 `WM_CLOSE`。同窗重排不必更换绘制会话。跨窗时取消手势、结束编辑并调用 `WinView.attach(newHandle)`。销毁前先解绑视图和绘制资源，再在所有者线程调用 `destroy()`。框架不会发出 `WM_QUIT`。
 
 ## 验证
 

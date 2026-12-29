@@ -317,7 +317,7 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 
 ## 依赖边界与许可
 
-[构建脚本](build.gradle.kts) 的 `checkMarkIBoundary` 检查公共源码归属和生产代码的导入。框架在仓库内维护坐标、矩形、颜色及其余源码。文件格式、Git、PDF、保存、账户和云同步由应用实现。
+[编译模块](docs/architecture/modules.md)说明了核心库、设计层、工作区、文档窗口和主题适配的依赖关系。原有应用仍用同一坐标。[构建脚本](build.gradle.kts) 的 `checkMarkIBoundary` 检查公共源码归属和生产代码的导入。框架在仓库内维护坐标、矩形、颜色及其余源码。文件格式、Git、PDF、保存、账户和云同步由应用实现。
 
 [AppKit 宿主](src/macosArm64Main/kotlin/io/github/hshevin/marki/MacWindow.kt) 直接使用系统绑定。[Win32](src/nativeInterop/cinterop/win32.cpp) 和 [GTK](src/nativeInterop/cinterop/gtk.c) 通过同一份 [C 接口](src/nativeInterop/cinterop/window.h) 连接 [Kotlin 回调](src/interopMain/kotlin/io/github/hshevin/marki/SystemWindow.kt)。cinterop 将相应实现编进 klib。
 
