@@ -1,6 +1,9 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.native.concurrent.ThreadLocal
 import kotlin.reflect.KProperty
 
@@ -8,6 +11,25 @@ import kotlin.reflect.KProperty
 class ObservableState<T>(initial: T) {
     private var stored = initial
     private val subscribers = mutableSetOf<UiObservation>()
+
+    // The first read reserves the value until its pass ends, including the time before
+    // subscriptions commit. A thread token never retains a window, worker or read stack.
+    private val owner = AtomicReference<Any?>(null)
+    private var claims = 0
+
+    internal fun acquire() {
+        val here = Reading.thread
+        val current = owner.load()
+        check(current === here || current == null && owner.compareAndSet(null, here)) {
+            "Change an observed state on its UI thread. Use Surface.post or Window.post"
+        }
+        claims++
+    }
+
+    internal fun release() {
+        if (--claims == 0) owner.store(null)
+    }
+
     internal var revision = 0L
         private set
 
@@ -18,17 +40,25 @@ class ObservableState<T>(initial: T) {
         }
         set(next) {
             requireEventWrite()
-            if (stored == next) return
-            stored = next
-            revision++
-            for (observer in subscribers) observer.changed(this)
+            acquire()
+            try {
+                if (stored == next) return
+                stored = next
+                revision++
+                for (observer in subscribers) observer.changed(this)
+            } finally { release() }
         }
 
     operator fun getValue(owner: Any?, property: KProperty<*>) = value
     operator fun setValue(owner: Any?, property: KProperty<*>, next: T) { value = next }
 
-    internal fun subscribe(observer: UiObservation) { subscribers += observer }
-    internal fun unsubscribe(observer: UiObservation) { subscribers -= observer }
+    // The subscribing pass already owns a claim, and hands one over to each observer.
+    internal fun subscribe(observer: UiObservation) {
+        if (subscribers.add(observer)) claims++
+    }
+    internal fun unsubscribe(observer: UiObservation) {
+        if (subscribers.remove(observer)) release()
+    }
     internal val observerCount get() = subscribers.size
 }
 
@@ -37,6 +67,7 @@ fun <T> stateOf(initial: T) = ObservableState(initial)
 
 @ThreadLocal
 private object Reading {
+    val thread = Any()
     var current: ReadPass? = null
 }
 
@@ -47,13 +78,29 @@ internal fun requireEventWrite() {
 private class ReadPass(private val observe: Boolean) {
     var region: StateReads? = null
     var values: MutableMap<ObservableState<*>, Rect?>? = null
+    private var held: MutableSet<ObservableState<*>>? = null
+
+    private fun hold(value: ObservableState<*>) {
+        if (!observe) return
+        val claimed = held ?: mutableSetOf<ObservableState<*>>().also { held = it }
+        if (value in claimed) return
+        value.acquire()
+        claimed += value
+    }
+
+    fun finish() { held?.forEach { it.release() } }
+
     fun read(value: ObservableState<*>) {
         val reads = region
-        if (reads != null) reads.record(value) else subscribe(value, null)
+        if (reads == null) subscribe(value, null) else {
+            hold(value)
+            reads.record(value)
+        }
     }
 
     fun subscribe(value: ObservableState<*>, area: Rect?) {
         if (!observe) return
+        hold(value)
         val dependencies = values ?: mutableMapOf<ObservableState<*>, Rect?>().also { values = it }
         // One read outside a bounded declaration makes the entire subscription unbounded.
         dependencies[value] = if (area == null || value !in dependencies) area else dependencies[value]?.union(area)
@@ -95,6 +142,7 @@ internal class StateReads {
 class UiObservation(private val host: Surface) {
     constructor(window: Window) : this(window.surface)
 
+    private val thread = Reading.thread
     private var subscriptions: Map<ObservableState<*>, Rect?> = emptyMap()
     private var lifetime: Cancellation? = null
     private var revision = 0
@@ -107,6 +155,7 @@ class UiObservation(private val host: Surface) {
     internal fun changed(state: ObservableState<*>) = host.invalidateObserved(areaFor(state), compareInk)
 
     fun <T> observe(draw: () -> T): T {
+        check(Reading.thread === thread) { "Observe on the UI thread that owns this region" }
         check(!reading && !host.closed) { "An observation requires a live, non-reentrant region" }
         val token = revision
         val previous = Reading.current
@@ -118,6 +167,7 @@ class UiObservation(private val host: Surface) {
             if (revision == token && !host.closed) replace(pass.values ?: emptyMap())
             return result
         } finally {
+            pass.finish()
             reading = false
             Reading.current = previous
         }
@@ -134,6 +184,7 @@ class UiObservation(private val host: Surface) {
     }
 
     fun clear() {
+        check(Reading.thread === thread) { "Clear observations on the UI thread that owns this region" }
         revision++
         replace(emptyMap())
     }
