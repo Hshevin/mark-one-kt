@@ -38,3 +38,37 @@ static int defunct(void *child) {
     g_object_unref(set);
     return retired;
 }
+
+// A plain GTK toplevel. The optional Wayland probe accepts a real pointer press.
+static int paint_probe(GtkWidget *widget, cairo_t *cr, void *data) {
+    (void)widget; (void)data;
+    cairo_set_source_rgb(cr, 0.125, 0.875, 0.375);
+    cairo_paint(cr);
+    return TRUE;
+}
+static void *tool_panel(void) {
+    GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
+    gtk_window_set_accept_focus(GTK_WINDOW(window), FALSE);
+    gtk_window_set_default_size(GTK_WINDOW(window), 240, 120);
+    gtk_window_move(GTK_WINDOW(window), 180, 160);
+    gtk_widget_add_events(window, GDK_BUTTON_PRESS_MASK);
+    g_signal_connect(window, "draw", G_CALLBACK(paint_probe), NULL);
+    return window;
+}
+static void show_panel(void *window) { gtk_widget_show(GTK_WIDGET(window)); }
+static void *tool_surface(void *window) { return gtk_widget_get_window(GTK_WIDGET(window)); }
+static void panel_step(void) { run_queued_actions(); g_usleep(5000); }
+typedef int (*ToolPress)(void *, double, double, int, unsigned);
+typedef struct { ToolPress press; void *context; } ToolHandler;
+static gboolean tool_event(GtkWidget *widget, GdkEventButton *event, gpointer data) {
+    (void)widget;
+    ToolHandler *handler = data;
+    return handler->press(handler->context, event->x, event->y, event->button, event->time);
+}
+static void panel_listen(void *window, void *context, ToolPress press) {
+    ToolHandler *handler = g_new(ToolHandler, 1);
+    *handler = (ToolHandler){press, context};
+    g_object_set_data_full(G_OBJECT(window), "probe", handler, g_free);
+    g_signal_connect(window, "button-press-event", G_CALLBACK(tool_event), handler);
+}

@@ -22,6 +22,15 @@ void marki_gtk_area_bind(void *drawing, void *owner, KitAccessAction callback);
 void marki_gtk_area_update(void *drawing, const KitAccessNode *nodes, int count, long long focus);
 void marki_gtk_area_release(void *drawing);
 
+// Borrow a realized top-level independently of the MarkI event loop.
+void *marki_gtk_tool_bind(void *source);
+int marki_gtk_tool_live(void *handle);
+void marki_gtk_tool_release(void *handle);
+int marki_gtk_tool_mode(void *handle);
+int marki_gtk_tool_frame(void *handle, KitDesktopFrame *out, int origin);
+int marki_gtk_tool_place(void *handle, int x, int y, int width, int height);
+int marki_gtk_tool_request(void *handle, int dx, int dy, int button, unsigned timestamp);
+
 #include "drawing.h"
 void *marki_gtk_clip_offer(const char *selection, int *flags);
 const void *marki_gtk_clip_read(void *request, int kind, int *length);
