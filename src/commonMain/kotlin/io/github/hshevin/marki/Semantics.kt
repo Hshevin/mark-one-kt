@@ -114,7 +114,7 @@ internal class SemanticTree {
             val info = entry.info
             if (info.id in duplicate) continue
             val parent = if (info.parent == null) 0L else parents[info.parent] ?: continue
-            val key = Identity(info.id, info.role, parent, info.subject, entry.identity, entry.owner)
+            val key = Identity(info.id, info.role, parent, info.subject, entry.hit?.submission ?: entry.identity, entry.owner)
             val serial = identities[key]?.takeUnless { bindings[it]?.owner?.live == false } ?: ++next
             ids[key] = serial
             parents[info.id] = serial

@@ -53,7 +53,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     }
 
     private data class Placement(
-        val box: Rect, val style: FieldStyle, val density: Double, val id: String, val owner: InputOwner? = null,
+        val box: Rect, val style: FieldStyle, val density: Double, val id: String,
+        val owner: InputOwner? = null, val subject: String? = null,
     )
 
     init { MainLoop.start() }
@@ -92,8 +93,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     val pressedId get() = controls.pressedId
     val targets: List<Hit> get() = controls.targets
     /** The requested field may still be waiting for its first frame. */
-    var focused: TextField? = null
-        private set
+    val focused: TextField? get() = request?.field
+    internal class EditRequest(val field: TextField, val transient: Boolean)
+    private var request: EditRequest? = null
+    internal fun requestFor(field: TextField) = request?.takeIf { it.field === field }
     val editing get() = if (placed != null) focused else null
     /** Last placement in this surface's logical coordinates, including any Scene offsets and clip. */
     internal val editingBounds: Rect? get() = placed?.box
@@ -209,11 +212,18 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     }
     /** Committing an editor can synchronously replace the button, page, or modal. */
     internal fun afterEditing(hit: Hit, current: () -> Hit?): Hit? {
-        val editing = focused != null
+        val command = hit.submission
+        if (command != null) return hit.takeIf { request === command && !peer.composing && canAct && hit.owner?.live != false }
+        if (request == null) return hit.takeIf { canAct && hit.owner?.live != false }
+        val token = serial
+        val modal = access.modal
+        val modalOwner = access.modalOwner
         finishText()
-        if (!canAct || hit.owner?.live == false) return null
-        if (!editing || !staleModel) return hit
-        if (focused != null || !refreshActions()) return null
+        fun valid() = canAct && token == serial && request == null && hit.owner?.live != false &&
+            modal == access.modal && modalOwner === access.modalOwner && !access.coveredByHost
+        if (!valid()) return null
+        if (!staleModel && hit in targets) return hit
+        if (!refreshActions() || !valid()) return null
         return current()?.takeIf(hit::matchesButton)
     }
 
@@ -393,7 +403,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
         val visible = scene.fieldBounds(field, box, focused === field, focused === field && cover == null, id) ?: return null
         if (scene.acceptsInput) {
-            fields[field] = Placement(visible, style, density, id, scene.inputOwner)
+            fields[field] = Placement(visible, style, density, id, scene.inputOwner, scene.scoped(null))
             if (field === focused) scene.paintTrace?.placement(visible)
         }
         return visible
@@ -428,7 +438,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (!open) return
         // Keep an already published target distinct from a new, pre-layout focus request.
         // Ending another edit can synchronously unmount the page selected by Tab or a reader.
-        val previous = fields[field]
+        // An explicit, host-positioned editor may have been present only because its
+        // previous session was focused. A new programmatic request owns its own rectangle.
+        val previous = fields[field]?.takeUnless {
+            initial != null && focused == null && it.owner == null && relayout == null &&
+                !access.modal && !access.coveredByHost
+        }
         val requested = previous?.owner
         if (previous != null && staleBindings && staleModel && !refreshActions()) return
         if (previous != null && fields[field] == null) return
@@ -452,7 +467,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         // An embedded field already owns commands while waiting for its first placement.
         // A callback can finish and request the very same field again before either is painted.
         serial++
-        focused = field
+        request = EditRequest(field, previous == null && (initial != null || relayout == null))
         selectOnAttach = selectAll
         if (initial != null || field in fields) arrange(initial)
         updates.focusChanged()
@@ -465,7 +480,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val next = when {
             initial == null -> registered ?: return finishText()
             registered == null -> initial
-            else -> initial.copy(id = registered.id, owner = registered.owner)
+            else -> initial.copy(id = registered.id, owner = registered.owner, subject = registered.subject)
         }
         val old = placed
         if (next == old) return updateVisibility()
@@ -526,7 +541,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val field = focused ?: return
         val attached = placed
         // Detaching the native editor may synchronously send text, focus and close notifications.
-        focused = null
+        request = null
         selectOnAttach = false
         coveredField = null
         coveredOwner = null
@@ -572,7 +587,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         // must still match the exact field that received that down.
         if (before.editor != null && now.editor != null && before.at == now.at) return true
         return before.id == now.id && before.role == now.role && before.editor === now.editor &&
-            before.passive == now.passive && (before.track == null) == (now.track == null)
+            before.submission === now.submission && before.passive == now.passive && (before.track == null) == (now.track == null)
     }
 
     fun press(at: Pt, clicks: Int = 1, shift: Boolean = false, middle: Boolean = false) {
@@ -623,7 +638,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (!updates.allowCapture(controls.previewTrack)) return controls.cancel()
         updates.changing(targets.hitAt(at)?.at) {
             controls.release(at) { hit ->
-                val next = afterEditing(hit) { targets.hitAt(at) }
+                // The press and release already hit the same button. Ending an editor may
+                // collapse a row above it. Rebind by unique identity, never by the old point.
+                val next = afterEditing(hit) { targets.singleOrNull(hit::matchesButton) }
                 if (next != null) {
                     regions.select(next.owner)
                     content.activate(next)
@@ -751,19 +768,40 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
                 // The callback may have closed the view or installed a new editor, even for the same field.
                 if (!open || focused !== field || token != serial) return true
             }
-            val submit = event.name == "enter" && (event.command || !field.multiline)
-            if (event.name == "escape" || submit) {
-                val mounted = field in fields
-                if (submit && mounted && staleModel) return true
-                finishText()
-                // onEnd can synchronously remove the page without changing the field model.
-                if (submit && open && focused == null && owner?.live != false && !(mounted && staleModel))
-                    field.onSubmit()
+            val accepted = event.name == "enter" && (event.command || !field.multiline)
+            if (event.name == "escape" || accepted) {
+                if (accepted) request?.let(::submit) else finishText()
                 return true
             }
             if (event.name != "f1" && (!event.command || event.name in editingKeys)) return false
         }
         return regions.key(event, content)
+    }
+
+    /** A submit belongs to the editing session that accepted it. The final text and
+     * onEnd may invalidate the layout, synchronously retire this owner or open another edit. */
+    internal fun submit(action: EditRequest) {
+        if (!canAct || request !== action || peer.composing || access.coveredByHost) return
+        val field = action.field
+        val original = fields[field]
+        if (original != null && staleModel) return
+        val owner = original?.owner ?: placed?.owner
+        val token = serial
+        val modal = access.modal
+        val modalOwner = access.modalOwner
+        fun valid() = canAct && serial == token && request == null && owner?.live != false &&
+            !access.coveredByHost && access.modal == modal && access.modalOwner === modalOwner
+        finishText()
+        if (!valid()) return
+        if (original != null) {
+            if (staleModel && !refreshActions() || !valid()) return
+            val next = fields[field]
+            if (next == null) {
+                // A host may declare a temporary editor only while it owns focus.
+                if (!action.transient || owner != null || fields.values.any { it.id == original.id }) return
+            } else if (next.owner !== owner || next.id != original.id || next.subject != original.subject) return
+        }
+        field.onSubmit()
     }
 
     fun keyUp(event: Key) { if (canAct) content.keyUp(event) }

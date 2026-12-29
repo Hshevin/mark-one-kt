@@ -27,6 +27,7 @@ open class Hit(
     // A layout handle can move a live native field without ending its editing session.
     internal var keepsEditor = false
     internal var editor: TextField? = null
+    internal var submission: Surface.EditRequest? = null
     internal var previewTrack = false
     internal var owner: InputOwner? = null
     internal var precise: ((Pt) -> Boolean)? = null
@@ -526,6 +527,21 @@ open class Scene(
         }
         label(title, at, if (title == "＋" || title == "−") 17.0 else 13.0, ink, center = true)
         item(id, at, name, selected, enabled, subject = subject, role = role, hint = hint, action = action)
+    }
+
+    /** A Done action scoped to the current native editing session, including multiline fields.
+     * It can disappear when the editor ends. Commit the final native text before calling onSubmit. */
+    fun submitButton(
+        id: String, title: String, at: Rect, field: TextField, on: Boolean = false, enabled: Boolean = true,
+        name: String = title, hint: String? = null, subject: String? = null,
+    ) {
+        val host = nativeSurface
+        val request = host?.requestFor(field)
+        val start = targets.size
+        button(id, title, at, on, enabled && request != null, name = name, hint = hint, subject = subject) {
+            if (request != null) host.submit(request)
+        }
+        if (targets.size > start) targets.last().submission = request
     }
 
     internal fun focusRing(box: Rect) {

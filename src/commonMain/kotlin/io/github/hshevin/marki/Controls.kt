@@ -2,7 +2,7 @@ package io.github.hshevin.marki
 
 internal fun Hit.matchesButton(next: Hit) = id == next.id && role == next.role &&
     subject == next.subject && owner === next.owner && owner?.live != false &&
-    editor === next.editor && next.track == null && !next.passive
+    editor === next.editor && submission === next.submission && next.track == null && !next.passive
 
 /** One independent pointer capture and hit list per surface. Host callbacks run on the UI thread. */
 class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect) -> Unit)?) : AccessibilitySource {
