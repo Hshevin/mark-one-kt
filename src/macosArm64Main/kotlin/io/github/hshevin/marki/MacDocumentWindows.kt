@@ -19,6 +19,7 @@ class MacDocumentWindows<T : Any>(
         var closing = false
     }
     private val entries = mutableListOf<Entry<T>>()
+    private val closed = mutableListOf<T>()
     private fun entry(tab: T) = entries.firstOrNull { it.tab === tab }
     private fun find(window: NSWindow) = entries.firstOrNull { it.window == window }
     val documents = DocumentWindows<NSWindow, T>(mayClose, changed)
@@ -29,7 +30,7 @@ class MacDocumentWindows<T : Any>(
     fun create(tab: T, title: String, frame: Rect, allowsTabs: Boolean = true): NSWindow {
         require(frame.x.isFinite() && frame.y.isFinite() && frame.w.isFinite() && frame.h.isFinite() &&
             frame.w > 0.0 && frame.h > 0.0)
-        check(entry(tab) == null && !documents.notifying)
+        check(entry(tab) == null && !documents.busy)
         val native = NSWindow(NSMakeRect(frame.x, frame.y, frame.w, frame.h),
             NSWindowStyleMaskTitled or NSWindowStyleMaskClosable or NSWindowStyleMaskResizable or
                 NSWindowStyleMaskMiniaturizable, NSBackingStoreBuffered, false)
@@ -44,7 +45,7 @@ class MacDocumentWindows<T : Any>(
 
     /** Register an existing window. Windows such as a launcher can opt out of tabbing. */
     fun register(tab: T, window: NSWindow, allowsTabs: Boolean = true): Boolean {
-        if (documents.notifying || entry(tab) != null || find(window) != null) return false
+        if (documents.busy || entry(tab) != null || find(window) != null) return false
         val item = Entry(tab, window, allowsTabs)
         val previous = window.tabbingMode
         window.tabbingMode = if (allowsTabs) NSWindowTabbingMode.NSWindowTabbingModePreferred
@@ -62,7 +63,7 @@ class MacDocumentWindows<T : Any>(
 
     fun show(tab: T, beside: T? = null, after: Boolean = true, activate: Boolean = true): Boolean {
         val item = entry(tab) ?: return false
-        if (item.closing || documents.notifying) return false
+        if (item.closing || documents.busy) return false
         val window = item.window
         if (beside != null) {
             val neighbor = entry(beside) ?: return false
@@ -76,7 +77,7 @@ class MacDocumentWindows<T : Any>(
     /** Call on key-window, tab selection and group changes, also after a native tear-off or merge. */
     fun sync(active: NSWindow? = NSApplication.sharedApplication.keyWindow): Boolean = snapshot(active)
 
-    private fun snapshot(active: NSWindow?, added: T? = null, removed: T? = null): Boolean {
+    private fun snapshot(active: NSWindow?, added: T? = null, removed: List<T> = emptyList()): Boolean {
         val groups = mutableListOf<DocumentGroup<NSWindow, T>>()
         val pending = entries.toMutableList()
         var key: NSWindow? = null
@@ -119,7 +120,15 @@ class MacDocumentWindows<T : Any>(
         val approved = item.approved
         item.approved = false
         entries.remove(item)
-        check(snapshot(NSApplication.sharedApplication.keyWindow, removed = tab))
+        closed += tab
+        documents.reconcileWhenIdle {
+            val removed = closed.filter { documents.owner(it) != null }
+            closed.clear()
+            if (!snapshot(NSApplication.sharedApplication.keyWindow, removed = removed)) {
+                // A native group can still be changing. Retire only confirmed closes.
+                removed.forEach { documents.remove(it) }
+            }
+        }
         return approved
     }
 
@@ -128,7 +137,7 @@ class MacDocumentWindows<T : Any>(
     /** The caller has already obtained consent. Never call performClose recursively here. */
     fun closeApproved(tab: T): Boolean {
         val item = entry(tab) ?: return false
-        if (item.closing || documents.notifying) return false
+        if (item.closing || documents.busy) return false
         item.approved = true
         item.closing = true
         item.window.close()

@@ -41,6 +41,21 @@ class DocumentWindows<W : Any, T : Any>(
     private var groups = emptyList<DocumentGroup<W, T>>()
     private var revision = 0L
     private var checking = false
+    internal val busy get() = checking || notifying
+    private var pendingSnapshot: (() -> Unit)? = null
+
+    // Native destruction cannot be vetoed. The adapter withdraws those handles
+    // immediately and coalesces all removals in one complete, non-nested snapshot.
+    internal fun reconcileWhenIdle(sync: () -> Unit) {
+        if (busy) pendingSnapshot = sync else sync()
+    }
+
+    private fun reconcilePending() {
+        val sync = pendingSnapshot ?: return
+        pendingSnapshot = null
+        sync()
+    }
+
     var notifying = false
         private set
     var active: W? = null
@@ -121,7 +136,7 @@ class DocumentWindows<W : Any, T : Any>(
     // A native adapter can replace the representative window of a tab group while
     // unregistering its original owner. Publish both changes in one notification.
     internal fun nativeChange(
-        groups: List<DocumentGroup<W, T>>, active: W?, added: T? = null, removed: T? = null,
+        groups: List<DocumentGroup<W, T>>, active: W?, added: T? = null, removed: List<T> = emptyList(),
     ): Boolean {
         val next = groups.snapshot()
         if (next.map { it.window }.distinct().size != next.size ||
@@ -131,8 +146,8 @@ class DocumentWindows<W : Any, T : Any>(
             if (unplaced.position(added) >= 0) return false
             unplaced.add(added)
         }
-        if (removed != null) {
-            val old = unplaced.position(removed)
+        for (tab in removed) {
+            val old = unplaced.position(tab)
             if (old < 0) return false
             unplaced.removeAt(old)
         }
@@ -147,7 +162,7 @@ class DocumentWindows<W : Any, T : Any>(
             }
         }
         if (unplaced.isNotEmpty()) return false
-        return publish(next, active, listOfNotNull(added), listOfNotNull(removed), native = true)
+        return publish(next, active, listOfNotNull(added), removed.toList(), native = true)
     }
 
     fun approve(tab: T): DocumentClose? =
@@ -176,10 +191,15 @@ class DocumentWindows<W : Any, T : Any>(
     fun removeAll(): Boolean = publish(emptyList(), null, removed = tabs)
 
     private fun approve(items: List<T>, apply: () -> Boolean): DocumentClose? {
-        if (checking || notifying) return null
-        checking = true
-        try { for (tab in items) if (!mayClose(tab)) return null } finally { checking = false }
+        if (busy) return null
         val token = revision
+        checking = true
+        try {
+            for (tab in items) if (!mayClose(tab) || pendingSnapshot != null) return null
+        } finally {
+            checking = false
+            reconcilePending()
+        }
         return DocumentClose { revision == token && apply() }
     }
 
@@ -211,13 +231,16 @@ class DocumentWindows<W : Any, T : Any>(
         removed: List<T> = emptyList(), native: Boolean = false,
     ): Boolean {
         if (focus == active && same(next)) return true
-        if (checking || notifying) return false
+        if (busy) return false
         val event = DocumentChange(groups.snapshot(), next.snapshot(), active, focus, added, removed, native)
         groups = next
         active = focus
         revision++
         notifying = true
-        try { changed(event) } finally { notifying = false }
+        try { changed(event) } finally {
+            notifying = false
+            reconcilePending()
+        }
         return true
     }
 }

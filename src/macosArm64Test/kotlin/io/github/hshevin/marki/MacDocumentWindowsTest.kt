@@ -54,6 +54,64 @@ class MacDocumentWindowsTest {
         }
     }
 
+    @Test fun directClosesDuringAnObserverOrPreflightAreReconciledAfterTheCallback() {
+        NSApplication.sharedApplication
+        for (preflight in listOf(false, true)) {
+            val a = Page("A")
+            val b = Page("B")
+            val c = Page("C")
+            lateinit var windows: MacDocumentWindows<Page>
+            var pending = false
+            var nested = false
+            lateinit var handler: Delegate
+            val removed = mutableListOf<Page>()
+            fun disappear() {
+                if (!pending) return
+                pending = false
+                nested = true
+                assertNotNull(windows.window(b)).close()
+                assertEquals(false, handler.accepted)
+                assertFalse(windows.willClose(c))
+                assertNull(windows.window(b))
+                assertNull(windows.window(c))
+                assertFalse(windows.willClose(c))
+                nested = false
+            }
+            windows = MacDocumentWindows(mayClose = {
+                if (preflight) disappear()
+                true
+            }, changed = {
+                assertFalse(nested)
+                removed += it.removed
+                if (!preflight) disappear()
+            })
+            fun make(page: Page) = windows.create(page, page.title, Rect(50.0, 80.0, 320.0, 220.0))
+            val first = make(a)
+            val second = make(b)
+            handler = Delegate(windows, b)
+            second.delegate = handler
+            val third = make(c)
+            try {
+                pending = true
+                if (preflight) assertFalse(windows.shouldClose(a))
+                else assertTrue(windows.sync(first))
+                assertFalse(pending)
+                assertEquals(listOf(b, c), removed)
+                assertEquals(listOf(a), windows.documents.tabs)
+                assertSame(first, windows.documents.owner(a))
+                assertTrue(windows.shouldClose(a))
+                assertTrue(windows.willClose(a))
+                assertEquals(listOf(b, c, a), removed)
+                assertTrue(windows.documents.windows.isEmpty())
+            } finally {
+                second.delegate = null
+                first.close()
+                if (handler.accepted == null) second.close()
+                third.close()
+            }
+        }
+    }
+
     @Test fun appKitTabOrderSelectionTearOffAndCloseInAnInactiveProcess() {
         if (getenv("MARKI_TEST_DOCUMENT_TABS")?.toKString() != "1") return
         val app = NSApplication.sharedApplication

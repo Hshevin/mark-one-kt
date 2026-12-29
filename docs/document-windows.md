@@ -27,7 +27,7 @@ documents.move(notes, second)
 
 用 `show(tab, beside, after)` 放在相邻窗口前后。保留原有 delegate、拖放和内容视图。原生切换、拆并、拖动和标签组变化时调用 `sync`，按系统的 `tabbedWindows` 和 `selectedWindow` 对账。每组首个窗口是当前组键。通过 `documents.owner(tab)` 重新取键，首项可能移动或关闭。
 
-将 `windowShouldClose` 转交 `shouldClose(tab)`，`windowWillClose` 转交 `willClose(tab)`。后一方法注销窗口并仅在已获许可时返回真。原生直接关闭绕过询问时，应用可依据返回值执行兜底保存。已批准的关闭如被撤销，调用 `cancelClose(tab)`。主动调用 `close(tab)` 会先询问，已经确认时用 `closeApproved(tab)`。
+将 `windowShouldClose` 转交 `shouldClose(tab)`，`windowWillClose` 转交 `willClose(tab)`。后一方法注销窗口并仅在已获许可时返回真。原生直接关闭绕过询问时，应用可依据返回值执行兜底保存。已批准的关闭如被撤销，调用 `cancelClose(tab)`。主动调用 `close(tab)` 会先询问，已经确认时用 `closeApproved(tab)`。若系统在 `mayClose` 或 `changed` 回调内已直接关闭窗口，`willClose` 立即撤销原生映射。回调结束后统一对账，原预检失效，仍存活的标签保留。
 
 ## GTK 3
 
