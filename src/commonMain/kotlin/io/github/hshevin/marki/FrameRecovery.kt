@@ -57,25 +57,39 @@ class FrameRecovery internal constructor(private val owner: Surface) {
         cancelPending()
     }
 
-    /** Only an observed write arms a retry. A timer cannot rearm itself. Repeated failures
-     * coalesce later writes and back off, so an unrelated change cannot spend the last chance. */
+    private val automatic get() = failed && !guarding && !reporting && !owner.closed && onFailure == null
+
+    /** A confirmed write can recover immediately, even if an earlier, less specific
+     * invalidate() is pending. After another failure both sources share the backoff. */
     internal fun modelChanged(): Boolean {
-        if (!failed || reporting || owner.closed || onFailure != null || pending != null) return false
-        val delay = nextDelay
-        nextDelay = if (delay == 0) 250 else minOf(4000, delay * 2)
-        if (delay == 0) {
+        if (!automatic) return false
+        if (nextDelay == 0) {
+            cancelPending()
+            nextDelay = INITIAL_DELAY
             failed = false
             return true
         }
-        pending = owner.after(delay) {
-            pending = null
-            if (onFailure == null && failed && !reporting && !owner.closed) {
-                failed = false
-                owner.invalidate()
-            }
-        }
+        requestAfterChange()
         return false
     }
+
+    /** A plain model has no observable revision. Treat an application invalidation
+     * as one request, never as proof that the invalid declaration was repaired. */
+    internal fun requestAfterChange() {
+        if (!automatic || pending != null) return
+        val delay = maxOf(INITIAL_DELAY, nextDelay)
+        pending = owner.after(delay) {
+            pending = null
+            if (automatic) {
+                nextDelay = minOf(4000, delay * 2)
+                failed = false
+                // An embedded peer may redraw synchronously, including throwing again.
+                guard { owner.requestLayout() }
+            }
+        }
+    }
+
+    private companion object { const val INITIAL_DELAY = 250 }
 
     private fun report(failure: Exception) {
         if (failed) {

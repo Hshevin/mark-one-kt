@@ -65,6 +65,62 @@ class MacFrameRecoveryTest {
         } finally { host.native.close() }
     }
 
+    @Test fun plainModelCorrectionCanRecoverAnEmbeddedDrawRect() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val size = NSMakeRect(0.0, 0.0, 400.0, 260.0)
+        val window = NSWindow(size, NSWindowStyleMaskBorderless, NSBackingStoreBuffered, false)
+        window.releasedWhenClosed = false
+        val view = MacView(size)
+        window.contentView = view
+        var keys = listOf("a", "b")
+        val theme = Theme(false)
+        var attempts = 0
+        lateinit var host: Surface
+        lateinit var ui: UiState
+        host = view.attach(object : SurfaceContent {}) { context, box, scale ->
+            host.frame(scale) { hits, hover, pressed ->
+                val scene = Scene(macCanvas(context), theme.palette.colors(), scale, hits, hover, pressed)
+                host.describe(scene, box) {
+                    ui.paint(scene, box, theme) {
+                        attempts++
+                        for (key in keys) button(key, key) {}
+                    }
+                }
+            }
+        }
+        ui = UiState(host, animate = false)
+        fun cache() = view.cacheDisplayInRect(view.bounds, checkNotNull(view.bitmapImageRepForCachingDisplayInRect(view.bounds)))
+        try {
+            background(window)
+            host.enableSemantics()
+            cache()
+            keys = listOf("a", "a")
+            cache()
+            assertTrue(host.frameRecovery.failed)
+            assertTrue(host.targets.isEmpty())
+            assertTrue(host.semantics.nodes.isEmpty())
+            val before = attempts
+            keys = listOf("ready")
+            repeat(5) {
+                host.invalidate()
+                cache()
+            }
+            assertEquals(before, attempts)
+            var deadline = false
+            host.after(1200) { deadline = true }
+            pump { deadline || !host.frameRecovery.failed }
+            cache()
+            assertFalse(host.frameRecovery.failed, "A corrected plain model and invalidate() must unpause this view")
+            assertEquals(listOf("ready"), host.targets.map { it.id })
+            assertEquals(listOf("ready"), host.semantics.nodes.map { it.info.id })
+        } finally {
+            view.detach()
+            ui.clear()
+            host.close()
+            window.close()
+        }
+    }
+
     @Test fun embeddedDrawRectCanReportAndRecoverWithoutUnwindingThroughAppKit() {
         NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
         val size = NSMakeRect(0.0, 0.0, 400.0, 260.0)

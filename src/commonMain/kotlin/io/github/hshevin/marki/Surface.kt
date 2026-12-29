@@ -252,12 +252,20 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** A change to the model may make every input target stale. Use [nextFrame] for animation. */
     fun invalidate() {
+        if (frameRecovery.failed) frameRecovery.requestAfterChange() else requestLayout()
+    }
+
+    // Internal navigation and accessibility requests do not indicate a model correction.
+    internal fun requestLayout() {
         if (drawing) updates.warnWhileDrawing()
         updates.invalidate()
     }
 
-    /** Include both the old and new logical bounds. Requests in one turn are merged. */
-    fun invalidateArea(area: Rect) = updates.changed(area, checkLayout = false)
+    /** Include both the old and new logical bounds. A failed frame always recovers in full. */
+    fun invalidateArea(area: Rect) {
+        if (frameRecovery.failed) frameRecovery.requestAfterChange()
+        else updates.changed(area, checkLayout = false)
+    }
 
     @FrameworkApi
     fun observedValueChanged(area: Rect?, compareInk: Boolean) {

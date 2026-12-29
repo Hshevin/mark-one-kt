@@ -111,7 +111,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
                 IsIconic(owner) == 0 && GetWindowThreadProcessId(owner, null) == GetCurrentThreadId()) {
                 UpdateWindow(owner)
                 // The incoming press used the old client transform.
-                if (owner != window || area != region || scale != density) surface.invalidate()
+                if (owner != window || area != region || scale != density) surface.requestLayout()
             }
         }
         surface.installFrameClock(frameClock)

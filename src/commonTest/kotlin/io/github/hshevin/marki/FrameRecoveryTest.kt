@@ -164,6 +164,76 @@ class FrameRecoveryTest {
         } finally { surface.close() }
     }
 
+    internal fun plainInvalidationRetriesOnce(pump: (() -> Boolean) -> Unit) {
+        val peer = Peer()
+        val view = Surface(peer, object : SurfaceContent {})
+        val recovery = view.frameRecovery
+        val box = Rect(0.0, 0.0, 200.0, 120.0)
+        val theme = Theme(false)
+        val ui = UiState(view, animate = false)
+        var broken = true
+        var paints = 0
+        fun paint() = recovery.guard {
+            view.frameRetained(1.0, box) { hits, hover, pressed ->
+                paints++
+                val scene = Scene(MeasuredCanvas(), palette, 1.0, hits, hover, pressed)
+                view.describe(scene, box) {
+                    ui.paint(scene, box, theme) {
+                        button("a", "A") {}
+                        if (broken) button("a", "Duplicate") {}
+                    }
+                }
+            }
+        }
+        fun pause(ms: Int) {
+            var done = false
+            view.after(ms) { done = true }
+            pump { done }
+        }
+        try {
+            assertFalse(paint()) // First layout failed. There is no previous stateOf subscription.
+            val before = peer.redraws
+            view.enableSemantics()
+            view.redraw()
+            view.invalidateObserved()
+            view.requestLayout()
+            repeat(5) { assertFalse(paint()) }
+            pause(320)
+            assertTrue(recovery.failed)
+            assertEquals(before, peer.redraws)
+            repeat(5) { view.invalidate() }
+            assertTrue(recovery.failed)
+            pump { !recovery.failed }
+            assertEquals(before + 1, peer.redraws)
+            assertFalse(paint())
+            // Failed retried draw: elapsed time alone must never cause another attempt.
+            pause(600)
+            assertTrue(recovery.failed)
+            assertEquals(2, paints)
+            assertEquals(before + 1, peer.redraws)
+            broken = false
+            repeat(7) { view.invalidateArea(Rect(2.0, 2.0, 5.0, 8.0)) }
+            assertTrue(recovery.failed)
+            pump { !recovery.failed }
+            assertEquals(before + 2, peer.redraws)
+            assertTrue(paint())
+            assertFalse(assertNotNull(view.lastPaint).partial)
+            assertEquals("A", view.targets.single().name)
+            assertEquals("a", view.semantics.nodes.single().info.id)
+            broken = true
+            assertFalse(paint())
+            view.invalidate()
+            recovery.onFailure = { fail("installing a reporter takes over recovery") }
+            pause(320)
+            assertTrue(recovery.failed)
+            assertEquals(before + 2, peer.redraws)
+            recovery.onFailure = null
+            view.invalidate()
+            view.close()
+            assertTrue(recovery.failed)
+        } finally { view.close() }
+    }
+
     internal fun anUnrelatedChangeCannotConsumeRecovery(pump: (() -> Boolean) -> Unit) {
         val peer = Peer()
         val host = Surface(peer, object : SurfaceContent {})

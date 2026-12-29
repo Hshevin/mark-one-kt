@@ -34,6 +34,10 @@ class MainLoopTest {
         FrameRecoveryTest().anUnrelatedChangeCannotConsumeRecovery(::pumpUntil)
     }
 
+    @Test fun plainModelAndExplicitInvalidationGetOneDeferredFullRetry() {
+        FrameRecoveryTest().plainInvalidationRetriesOnce(::pumpUntil)
+    }
+
     @Test fun localStateRejectsRetiredCompletions() {
         io.github.hshevin.marki.design.LocalStateTest().aQueuedCompletionCannotInvalidateAReplacement(::pumpUntil)
     }

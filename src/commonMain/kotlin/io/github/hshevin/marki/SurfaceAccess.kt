@@ -25,7 +25,7 @@ internal class SurfaceAccess(
 
     fun enable() {
         if (surface.closed || controls.describing) return
-        controls.requestFrame = surface::invalidate
+        controls.requestFrame = surface::requestLayout
         controls.enableSemantics()
         panel?.enableSemantics()
     }
@@ -112,7 +112,7 @@ internal class SurfaceAccess(
         if (panel == null) {
             controls.showPanel(null)
             send()
-            if (!hidden && controls.describing) surface.invalidate()
+            if (!hidden && controls.describing) surface.requestLayout()
         }
     }
 
@@ -216,7 +216,7 @@ internal class SurfaceAccess(
         if (event.name == "f6") {
             if (navigating) {
                 leave()
-                surface.invalidate()
+                surface.requestLayout()
                 return true
             }
             surface.finishText()
@@ -257,7 +257,7 @@ internal class SurfaceAccess(
         val order = snapshot.nodes.filter { Act.FOCUS in it.info.acts && !it.info.offscreen && it.info.role != Role.FIELD }
         if (order.isEmpty() || event.name == "escape") {
             leave()
-            surface.invalidate()
+            surface.requestLayout()
             return !modal || event.name != "escape"
         }
         val current = order.indexOfFirst { it.serial == (controls.focusedSerial ?: snapshot.focus) }

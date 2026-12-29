@@ -38,6 +38,13 @@ class MainLoopTest {
         }
     }
 
+    @Test fun plainModelAndExplicitInvalidationGetOneDeferredFullRetry() {
+        val window = start()
+        FrameRecoveryTest().plainInvalidationRetriesOnce { done ->
+            while (!done()) dispatch(take(window, WM_TIMER))
+        }
+    }
+
     @Test fun localStateRejectsRetiredCompletions() {
         val window = start()
         io.github.hshevin.marki.design.LocalStateTest().aQueuedCompletionCannotInvalidateAReplacement { done ->
