@@ -58,3 +58,18 @@ for scale in 1 2; do
         xvfb-run -a build/bin/linuxX64/debugTest/test.kexe --ktest_filter='*GtkDamageTest*'
 done
 ```
+
+## 独立窗口和嵌入视图的共享规则
+
+每个 `Surface` 各持有一个 [SurfaceUpdates](../src/commonMain/kotlin/io/github/hshevin/marki/SurfaceUpdates.kt)。它负责合并同一事件中的重绘请求、选择输入刷新方式，并持有本表面的 `FrameQueue` 和 `SurfacePaintState`。平台宿主负责自己的画布、编辑器、显示信号与原生资源。同一应用内的多个窗口、标签和子视图互不共享待办帧或过期标记。
+
+[SurfaceVersions](../src/commonMain/kotlin/io/github/hshevin/marki/SurfaceVersions.kt) 用同一个递增序列标记请求、模型改动、输入布局完成和画面完成。一次布局或绘制只确认它开始时的版本。执行中由回调提出的新请求留给下一次，失败的声明不推进完成版本。已经完成的输入预布局可以更新命中和读屏动作，不能确认像素已经提交。画面完成表示宿主绘制回调已完成。真正的屏幕呈现仍以平台信号为准。
+
+| 变化 | 当前输入与下一次绘制 |
+| --- | --- |
+| 悬停、原生子视图可见性或缓冲修补 | 请求重画，保留有效命中 |
+| 字段焦点改变 | 可更新布局，原指针地图仍有效 |
+| 控件内容变动 | 需要重建绑定。已打开的即时菜单仍可先处理导航 |
+| 业务模型变动 | 在调用操作前重新校验身份。独立的模型变化也会中止无法核实的拖动预览 |
+
+独立窗口可以只重排。自管宿主可用 `refreshForInput` 同步交付一帧，不能安全出帧时直接返回。两条路径都通过同一处有效性检查。输入法组字期间可以只重排，不能要求宿主借出新画布。原生曝光恰好先完成时，对应的排队请求也随之失效。关闭表面会撤销帧队列和未提交的重绘。

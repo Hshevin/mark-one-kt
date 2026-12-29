@@ -311,6 +311,7 @@ internal class SurfacePaintState {
         private set
 
     val canRetain get() = displayed?.safe == true
+    val complete get() = repair == Repair.NONE
 
     fun submitted() {
         if (repair == Repair.QUEUED) repair = Repair.SENT

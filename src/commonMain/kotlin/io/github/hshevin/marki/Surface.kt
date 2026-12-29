@@ -59,16 +59,16 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     init { MainLoop.start() }
 
     val frameRecovery = FrameRecovery(this)
-    private val paintState = SurfacePaintState()
-    private val controls = Controls(::controlRedraw, ::feedback)
+    private val updates = SurfaceUpdates(this, peer)
+    internal val versions get() = updates.versions
+    private val controls = Controls(updates::controlRedraw, updates::feedback)
     private val access = SurfaceAccess(this, controls, peer)
     private val hint = Hint(this)
     private var drawing = false
     private var retireAfterDraw = false
     private val timers = mutableSetOf<ViewTimer>()
-    internal val frames = FrameQueue(::redraw)
+    internal val frames get() = updates.frames
     private var closeHandlers: MutableSet<() -> Unit>? = null
-    private var observedRedraw = false
     private val fields = linkedMapOf<TextField, Placement>()
     private var density = 1.0
     private var placed: Placement? = null
@@ -102,10 +102,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
      * and finish [frame] before returning, or do nothing. Never save a prior frame's draw
      * lambda or canvas. Hover and invalidation alone never call this function.
      */
-    var refreshForInput: (() -> Unit)? = null
-        set(value) { if (!closed || value == null) field = value }
-    private var refreshingInput = false
-    internal var nativeCallbacks = false
+    var refreshForInput: (() -> Unit)?
+        get() = updates.display
+        set(value) { updates.display = value }
+    internal var nativeCallbacks: Boolean
+        get() = updates.nativeCallbacks
+        set(value) { updates.nativeCallbacks = value }
     private var navigate: Boolean? = null
 
     /** Enable F6 control navigation and field traversal from an idle view. A standalone
@@ -119,19 +121,17 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
 
     // A host that owns a measurement canvas can supply a cheap layout-only driver.
-    internal var relayout: (() -> Unit)? = null
+    internal var relayout: (() -> Unit)?
+        get() = updates.measure
+        set(value) { updates.measure = value }
     internal var acceptingInput = true
-    private var dirty = false
-    // A focus-only refresh leaves the most recent embedded hit list usable. A model change
-    // invalidates it immediately, even before the host receives the coalesced paint request.
-    private var staleLayout = false
-    private var modelChanged = false
-    private var previewInvalidated = false
-    internal val staleBindings get() = staleLayout
-    internal val staleModel get() = modelChanged
-    private val open get() = !closed && acceptingInput && !frameRecovery.failed
-    internal val canAct get() = open && !drawing && !refreshingInput
-    internal val needsFrame get() = dirty
+    internal val inputCovered get() = access.coveredByHost
+    internal val previewConflict get() = controls.previewTrack && !controls.previewChange
+    internal val staleBindings get() = versions.staleBindings
+    internal val staleModel get() = versions.staleModel
+    internal val open get() = !closed && acceptingInput && !frameRecovery.failed
+    internal val canAct get() = open && !drawing && !updates.refreshing
+    internal val needsFrame get() = versions.needsLayout
     internal var nativeViews: NativeViews? = null
         private set
     internal fun installNativeViews(create: () -> NativeContainer?) {
@@ -139,68 +139,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         nativeViews?.clear()
         nativeViews = NativeViews(this, create)
     }
-    internal val lastPaint get() = paintState.last
-    internal fun redraw() {
-        if (!open) return
-        observedRedraw = false
-        action?.sent = true
-        paintState.request(null)
-        paintState.submitted()
-        peer.redraw()
-    }
-
-    // Feedback alone does not invalidate hit testing and must not run another declaration pass.
-    private fun feedback(area: Rect) {
-        if (!open) return
-        if (!paintState.canRetain) return redraw()
-        paintState.request(area)
-        scheduleRedraw()
-    }
-
-    private class Action {
-        var observed = false
-        var automatic = false
-        var sent = false
-        var feedback: Rect? = null
-
-        fun include(area: Rect?) {
-            if (area != null) feedback = feedback?.union(area) ?: area
-        }
-    }
-    private var action: Action? = null
-
-    // Controls.release and accessibility dispatch request feedback *before* invoking the
-    // handler. Wait for this particular action's writes before choosing a repaint extent.
-    private inline fun <T> changing(area: Rect?, block: () -> T): T {
-        val current = action
-        if (current != null) {
-            current.include(area)
-            return block()
-        }
-        val event = Action()
-        event.include(area)
-        action = event
-        try { return block() } finally {
-            action = null
-            if (open && event.automatic && !event.sent) {
-                if (event.observed && paintState.canRetain) event.feedback?.let(::feedback)
-                else redraw()
-            }
-        }
-    }
-
-    private fun controlRedraw() {
-        val event = action ?: return redraw()
-        event.automatic = true
-    }
-
-    /** Automatic post-action refresh. An explicit [invalidate] always wins. */
-    internal fun invalidateContent() {
-        if (!open) return
-        staleLayout = true
-        dirty = true
-        controlRedraw()
-    }
+    internal val lastPaint get() = updates.paint.last
+    internal fun redraw() = updates.redraw()
+    internal fun invalidateContent() = updates.contentChanged()
 
     override val semantics get() = access.snapshot
     /** Live keyboard/reader focus for visual feedback during paint, before publishing this frame. */
@@ -212,16 +153,16 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal val focusedControlId: String? get() = focusedNode?.info?.id
     override fun enableSemantics() = access.enable()
     override fun perform(serial: Long, act: Act, text: String?) =
-        changing(null) { access.perform(serial, act, text) }
+        updates.changing(null) { access.perform(serial, act, text) }
     internal fun performInRegion(serial: Long, act: Act, text: String?, active: () -> Boolean) =
-        changing(null) { access.perform(serial, act, text, active) }
+        updates.changing(null) { access.perform(serial, act, text, active) }
 
     /** Wrap the live scene inside [frame]. Snapshots and background renders must skip this call. */
     fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
         val previous = scene.nativeSurface
         scene.nativeSurface = this
         try {
-            paintState.describe(scene, bounds) {
+            updates.paint.describe(scene, bounds) {
                 access.describe(scene, bounds, draw)
                 hint.paint(scene, bounds)
             }
@@ -265,46 +206,19 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val editing = focused != null
         finishText()
         if (!canAct || hit.owner?.live == false) return null
-        if (!editing || !modelChanged) return hit
+        if (!editing || !staleModel) return hit
         if (focused != null || !refreshActions()) return null
         return current()?.takeIf(hit::matchesButton)
     }
 
     internal fun activate(hit: Hit) {
-        if (open && hit.owner?.live != false) changing(hit.at) {
+        if (open && hit.owner?.live != false) updates.changing(hit.at) {
             content.activate(hit)
             invalidateContent()
         }
     }
 
-    /** One freshness gate for commands, pointer targets and reader actions. A synchronous
-     * host must actually commit a layout and keep the same driver. Never assume that
-     * invalidating a native view delivered a display callback. */
-    internal fun refreshActions(): Boolean {
-        if (!canAct) return false
-        if (!dirty) return true
-        val measure = relayout
-        val driver = measure ?: refreshForInput ?: return false
-        // Measuring alone cannot move the editor or commit marked text. Borrowing
-        // a display target can reenter the host's IME and must wait for composition.
-        val display = measure == null
-        if (access.coveredByHost || display && peer.composing) return false
-        refreshingInput = true
-        try {
-            // A coalesced update may still be waiting for its main-queue turn. Give a
-            // host such as UpdateWindow the chance to see the actual damage request.
-            if (display && observedRedraw) flushRedraw()
-            if (dirty && open && driver === (relayout ?: refreshForInput)) {
-                if (nativeCallbacks) frameRecovery.guard(driver) else driver()
-            }
-        } finally { refreshingInput = false }
-        if (!canAct || access.coveredByHost || display && peer.composing) return false
-        if (driver !== (relayout ?: refreshForInput)) {
-            invalidateBindings()
-            return false
-        }
-        return !dirty
-    }
+    internal fun refreshActions() = updates.refresh()
 
     internal fun retireInputs() {
         if (closed) return
@@ -332,66 +246,18 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
     }
 
-    private fun invalidateBindings() {
-        if (controls.previewTrack && !controls.previewChange) previewInvalidated = true
-        modelChanged = true
-        staleLayout = true
-        dirty = true
-    }
+    fun invalidate() = updates.invalidate()
 
-    fun invalidate() {
-        if (!open) return
-        invalidateBindings()
-        redraw()
-    }
+    /** Include both the old and new logical bounds. Requests in one turn are merged. */
+    fun invalidateArea(area: Rect) = updates.changed(area, checkLayout = false)
 
-    /** Invalidate a local logical area. Include both the old and new locations of moved content.
-     * Requests in one event turn are merged. Unknown, empty and unsupported regions redraw in full. */
-    fun invalidateArea(area: Rect) {
-        if (!open) return
-        invalidateBindings()
-        action?.observed = true
-        paintState.request(area)
-        scheduleRedraw()
-    }
-
-    /** Make hit testing current immediately, while sharing one redraw across all changed regions. */
     internal fun invalidateObserved() = invalidateObserved(null)
+    internal fun invalidateObserved(area: Rect?, compareInk: Boolean = false) =
+        updates.changed(area, checkLayout = true, compareInk = compareInk)
 
-    /** A native child's visibility was committed for the layout we just published.
-     * Repaint its placeholder without retiring unrelated controls in that layout. */
-    internal fun repaintNativeChild() {
-        if (!open) return
-        paintState.request(null)
-        scheduleRedraw()
-    }
-
-    internal fun invalidateObserved(area: Rect?, compareInk: Boolean = false) {
-        if (!open) return
-        invalidateBindings()
-        val infer = area == null && compareInk && relayout != null && paintState.canRetain
-        if (area != null || infer) action?.observed = true
-        paintState.request(area, checkLayout = area != null || infer, compareOnly = infer)
-        scheduleRedraw()
-    }
-
-    /** Grow a pending observed update in an input or display pass. No argument means full. */
-    internal fun expandDamage(area: Rect? = null) = paintState.expand(area)
-
-    private fun scheduleRedraw() {
-        if (observedRedraw || action?.sent == true) return
-        observedRedraw = true
-        post { frameRecovery.guard(::flushRedraw) }
-    }
-
-    internal fun flushRedraw() {
-        if (!open || !observedRedraw) return
-        val area = paintState.requested(::refresh)
-        if (!open || !observedRedraw) return
-        observedRedraw = false
-        paintState.submitted()
-        if (area == null) peer.redraw() else peer.redrawArea(area)
-    }
+    internal fun repaintNativeChild() = updates.repaint()
+    internal fun expandDamage(area: Rect? = null) = updates.paint.expand(area)
+    internal fun flushRedraw() = updates.flush()
 
     internal fun whenClosed(release: () -> Unit): Cancellation {
         if (closed) {
@@ -426,9 +292,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Replace the hit list while retaining any current gesture. Never retains the drawing callback. */
     fun frame(density: Double, draw: (MutableList<Hit>, String?, String?) -> Unit) {
         if (closed || frameRecovery.failed) return
-        paintState.begin(observedRedraw)
-        observedRedraw = false
-        action?.sent = false
+        val version = updates.beginFrame()
         this.density = density
         var success = false
         try {
@@ -438,10 +302,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             if (open) access.frameReady()
             success = open
         } finally {
-            if (paintState.end(success)) {
-                paintState.request(null)
-                scheduleRedraw()
-            }
+            updates.endFrame(version, success)
         }
     }
 
@@ -451,35 +312,26 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun frameRetained(density: Double, repaint: Rect?, draw: (MutableList<Hit>, String?, String?) -> Unit) =
         exposing(repaint) { frame(density, draw) }
 
-    internal fun exposing(area: Rect?, draw: () -> Unit) = paintState.exposing(area, true, draw)
+    internal fun exposing(area: Rect?, draw: () -> Unit) = updates.paint.exposing(area, true, draw)
 
     internal fun exposing(area: Rect?, rectangular: Boolean, draw: () -> Unit) =
-        paintState.exposing(area, rectangular, draw)
+        updates.paint.exposing(area, rectangular, draw)
 
-    internal fun unwritableExposure() {
-        if (open && paintState.unwritable()) {
-            paintState.request(null)
-            scheduleRedraw()
-        }
-    }
+    internal fun unwritableExposure() = updates.unwritable()
 
     internal fun layout(draw: (MutableList<Hit>, String?, String?) -> Unit) {
-        dirty = false
-        staleLayout = false
-        modelChanged = false
-        previewInvalidated = false
+        val start = versions.requested
         nativeViews?.begin()
         clearFields()
         drawing = true
         access.beginFrame()
-        try { controls.begin(draw) } catch (failure: Throwable) {
+        try {
+            controls.begin(draw)
+            versions.layoutCompleted(start)
+        } catch (failure: Throwable) {
             // A declaration can fail after publishing some input and field registrations.
             // Revoke those immediately. The previous placements remain mounted until recovery.
-            dirty = true
-            staleLayout = true
-            modelChanged = true
-            observedRedraw = false
-            paintState.clear()
+            updates.abandon()
             controls.invalidateSemantics()
             controls.targets.clear()
             access.cancelPending()
@@ -497,11 +349,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Quarantine the affected surface only. Do not send partial registrations, finish
      * an IME draft or run a button action while unwinding a native paint. */
     internal fun rejectFrame(failure: Exception) {
-        dirty = true
-        staleLayout = true
-        modelChanged = true
-        observedRedraw = false
-        paintState.clear()
+        updates.abandon()
         clearFields()
         failure.cleanUp { cancelPointer() }
         failure.cleanUp { controls.clear() }
@@ -509,9 +357,6 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         failure.cleanUp { nativeViews?.rejectFrame() }
         failure.cleanUp { updateVisibility() }
     }
-
-    /** Passive layout checks never demand an application-owned display frame. */
-    private fun refresh() { if (relayout != null) refreshActions() }
 
     /** Register a field for this frame, in Tab order. Returns the visible part of its box. */
     fun field(scene: Scene, field: TextField, box: Rect, style: FieldStyle): Rect? =
@@ -547,7 +392,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     private fun canFocus(field: TextField, selectAll: Boolean): Boolean {
         if (selectAll && peer.composing) return false
-        refresh()
+        updates.measureIfNeeded()
         // Scene.modal() clears earlier registrations. Only its own fields remain.
         // A separate host overlay owns input outside this scene.
         if (!open || (relayout != null || access.modal) && field !in fields) return false
@@ -564,7 +409,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         // Ending another edit can synchronously unmount the page selected by Tab or a reader.
         val previous = fields[field]
         val requested = previous?.owner
-        if (previous != null && staleLayout && modelChanged && !refreshActions()) return
+        if (previous != null && staleBindings && staleModel && !refreshActions()) return
         if (previous != null && fields[field] == null) return
         if ((focused !== field || selectAll) && !canFocus(field, selectAll)) return
         nativeViews?.releaseFocus()
@@ -578,7 +423,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return
         }
         finishText()
-        if (previous != null && modelChanged && !refreshActions()) return
+        if (previous != null && staleModel && !refreshActions()) return
         if (previous != null && fields[field] == null) return
         if (!open || focused != null || !canFocus(field, selectAll) || active?.invoke() == false) return
         access.leave()
@@ -589,10 +434,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         focused = field
         selectOnAttach = selectAll
         if (initial != null || field in fields) arrange(initial)
-        if (open) {
-            dirty = true
-            controlRedraw()
-        }
+        updates.focusChanged()
     }
 
     private fun arrange(initial: Placement? = null) {
@@ -651,7 +493,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** Only the current native editor may report confirmed text. */
     fun changed(token: Int, text: String) {
-        if (open && serial == token && placed?.owner?.live != false) changing(editingBounds) {
+        if (open && serial == token && placed?.owner?.live != false) updates.changing(editingBounds) {
             if (editing?.update(text) == true) {
                 controls.unfocus()
                 invalidateContent()
@@ -669,7 +511,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         coveredOwner = null
         placed = null
         obscured = false
-        changing(attached?.box) {
+        updates.changing(attached?.box) {
             if (attached != null) peer.endEdit()?.let(field::update)
             field.onEnd()
             invalidateContent()
@@ -679,7 +521,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     // A native menu can run a nested event loop. Never enter it twice or reinterpret a blocked
     // Control-click as a primary press against the old layout.
     private val contextBusy get() = !canAct || pressed || inContext || peer.composing
-    internal val contextBlocked get() = contextBusy || dirty || access.blocksContent
+    internal val contextBlocked get() = contextBusy || needsFrame || access.blocksContent
 
     /** Request a menu without capturing the pointer, activating a control or ending an edit.
      * A dirty embedded view must paint its next frame before a hit can be trusted. */
@@ -696,14 +538,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     }
 
     private fun currentPress(at: Pt): Boolean {
-        if (!dirty) return true
-        // Pure focus feedback does not invalidate an embedded pointer map. With no
-        // targets there is also no previous control that can turn into a document hit.
-        if (relayout == null && !staleLayout) return true
-        if (relayout == null && refreshForInput == null) return targets.isEmpty() && !access.blocksContent
+        if (!needsFrame) return true
         val before = targets.hitAt(at)
         val modal = access.modal
-        if (!refreshActions() || modal != access.modal) return false
+        if (!updates.allowPress(targets.isNotEmpty() || access.blocksContent) || modal != access.modal) return false
         val now = targets.hitAt(at)
         // A disappearing hit must not fall through into a document gesture. Equally, a
         // new control cannot take an earlier press on bare content. No old callback runs.
@@ -717,7 +555,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     }
 
     fun press(at: Pt, clicks: Int = 1, shift: Boolean = false, middle: Boolean = false) {
-        if (!open || refreshingInput || drawing) return
+        if (!canAct) return
         if (pressed) cancelPointer()
         hint.hide()
         access.leave()
@@ -741,8 +579,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun move(at: Pt) {
         if (!canAct || waitingForLayout) return
         if (pressed && !controls.pressed) return content.drag(at)
-        if (!pressed || controls.capturedLayer) refresh()
-        if (!open || staleLayout && (!pressed || previewInvalidated)) return
+        if (!updates.allowHover(pressed, controls.capturedLayer)) return
         val next = controls.hover(at)
         if (!pressed) hint.hover(next)
     }
@@ -755,11 +592,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return
         }
         if (!controls.pressed) return content.release(at)
-        if (dirty && (relayout != null || staleLayout && (!controls.previewTrack || previewInvalidated))) refreshActions()
-        // A scroll or split preview can synchronously invalidate its own geometry. Only a
-        // separate model change cancels it between the final move and the next host paint.
-        if (!open || staleLayout && (!controls.previewTrack || previewInvalidated)) return controls.cancel()
-        changing(targets.hitAt(at)?.at) {
+        // A preview can invalidate its own geometry. An independent model change
+        // between that preview and release still cancels an unverified capture.
+        if (!updates.allowCapture(controls.previewTrack)) return controls.cancel()
+        updates.changing(targets.hitAt(at)?.at) {
             controls.release(at) { hit ->
                 val next = afterEditing(hit) { targets.hitAt(at) }
                 if (next != null) {
@@ -797,7 +633,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val unit = if (steps) 36.0 else 1.0
         if (!canAct) return
         val modal = access.modal
-        if (!zoom && staleLayout && !refreshActions() && (targets.isNotEmpty() || access.blocksContent)) return
+        if (!zoom && staleBindings && !refreshActions() && (targets.isNotEmpty() || access.blocksContent)) return
         if (modal && !access.modal) return
         if (canAct) content.wheel(at, dx * unit, dy * unit, zoom)
     }
@@ -808,7 +644,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal val keyFocus get() = keyOrigin ?: controls.focusedSerial
     internal val keyFocusVersion get() = controls.focusVersion
 
-    fun key(event: Key, composing: Boolean = false): Boolean = changing(editingBounds) {
+    fun key(event: Key, composing: Boolean = false): Boolean = updates.changing(editingBounds) {
         val previous = keyOrigin
         keyOrigin = controls.focusedSerial
         try { dispatchKey(event, composing) } finally { keyOrigin = previous }
@@ -849,9 +685,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val field = focused
         if (tab && (field != null || keyboardNavigation || access.modal)) {
             // An embedded editor may already have focus before its first frame replaces the old Tab order.
-            if (field != null && field !== coveredField && relayout == null && (staleLayout || field !in fields))
+            if (field != null && field !== coveredField && relayout == null && (staleBindings || field !in fields))
                 return placed == null || !field.multiline
-            if (staleLayout && !refreshActions()) return field != null || access.modal
+            if (staleBindings && !refreshActions()) return field != null || access.modal
             if (fields.size == 1 && field != null && field in fields) return !field.multiline
             if (fields.isEmpty() && field != null && relayout != null) {
                 finishText()
@@ -910,9 +746,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             finishText()
         } finally {
             frameRecovery.onFailure = null
-            relayout = null
-            refreshForInput = null
-            paintState.clear()
+            updates.close()
             clearFields()
             val handlers = closeHandlers?.toList()
             closeHandlers?.clear()
