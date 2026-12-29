@@ -26,7 +26,7 @@ class Ui internal constructor(
     internal fun child(
         node: Node, path: UiIds = ids, stable: Boolean = node.layer == null && node.layoutMotion == null,
     ) = Ui(node, theme, registry, path,
-        stretchedColumn && stable && node.group?.axis == Axis.VERTICAL && node.group.align == Align.STRETCH)
+        stretchedColumn && stable && node.group?.stretchedColumn == true)
 
     internal fun group(
         id: String, component: String, size: Size, group: Group, content: Ui.() -> Unit,
@@ -87,8 +87,7 @@ class Ui internal constructor(
         master: Ui.() -> Unit, detail: Ui.() -> Unit,
     ) {
         require(sideWidth.isFinite() && sideWidth > 0 && stackBelow.isFinite() && stackBelow > sideWidth + theme.space.md)
-        group(id, "MasterDetail", size, Group(Axis.HORIZONTAL, Align.STRETCH, theme.space.md, 0.0,
-            stackBelow = stackBelow, sideWidth = sideWidth)) {
+        group(id, "MasterDetail", size, Group(MasterDetailPolicy(theme.space.md, stackBelow, sideWidth))) {
             column("$id.master", content = master)
             column("$id.detail", content = detail)
         }

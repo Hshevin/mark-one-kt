@@ -42,6 +42,7 @@ internal val examples = listOf(
     Example("Spacer", "弹性空白", "左右操作之间的间距随窗口宽度变化。", Ui::exampleSpacer),
     Example("Themed", "局部主题", "同一页面可混用独立的浅色和深色区域。", Ui::exampleThemed),
     Example("ColorPicker", "颜色选择器", "拖动滑杆或输入颜色值。确认保存预览，取消还原当前颜色。", Ui::exampleColorPicker),
+    Example("Layout", "自定义布局", "面板根据可用宽度并排或堆叠，子控件保留自己的输入和读屏操作。", Ui::exampleLayout),
     Example("Custom", "自绘区域", "用局部 Scene 继续绘制路径，并注册自己的命中区域。", Ui::exampleCustom),
 )
 

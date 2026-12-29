@@ -240,3 +240,13 @@ fun Ui.exampleNativeView(host: NativeViewHost) {
 fun Ui.exampleColorPicker(picker: ColorPickerState) {
     colorPicker("color", picker)
 }
+
+// 每一轮对每个直接子项测量和放置一次。只保留计算结果，不跨回调保存 scope。
+fun Ui.exampleLayout() {
+    val centered = LayoutPolicy { scope ->
+        val w = minOf(scope.width, scope.preferredWidth(0))
+        val h = scope.measure(0, w)
+        LayoutResult(h) { place(0, (width - w) / 2, 0.0) }
+    }
+    layout("center", centered) { title("heading", "居中的子项") }
+}

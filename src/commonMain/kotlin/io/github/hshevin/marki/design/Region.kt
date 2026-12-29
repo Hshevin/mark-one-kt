@@ -168,8 +168,8 @@ internal class RegionPass(
         // layouts and their ancestors, in child-first order. Measurements and other branches survive.
         for (region in store.entries.values) {
             val layout = region.node.regionLayout ?: continue
-            // A replacement parent can write a reused child's x, y or row height even when
-            // the child's own width is unchanged and the pass fails before arrange.
+            // A replacement parent can borrow an unchanged child for a new layout,
+            // then fail after measuring or positioning only part of the group.
             val replaced = active[region.path] !== region
             val changedChild = region.children.any { child ->
                 child.node.regionLayout?.changed == true || replaced && active[child.path] === child

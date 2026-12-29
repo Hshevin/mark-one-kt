@@ -6,6 +6,8 @@
 
 希望数据变化自动触发更新时，参见[可观察状态](state.md)。用[局部更新](components/Region.md)让同一页内的区域分别复用声明与布局。查看[文字测量](text-measurement.md)了解字体或缩放变化时的处理。
 
+要自己决定子项占用的宽度和位置，参见[自定义布局与控件](extensions.md)。
+
 要为整组内容加进出场、手动控制进度或改变排版，参见[动效与减少动态效果](motion.md)。
 
 从[组件索引](components/README.md)选控件，用[界面配方](recipes.md)组合。需要自己绘制图形时仍可直接使用 [Scene](../../src/commonMain/kotlin/io/github/hshevin/marki/Scene.kt)。窗口、输入、滚动、键盘、系统读屏和取消由原有 MarkI 负责。设计包与旧 API 使用同一个框架依赖。

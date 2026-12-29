@@ -52,25 +52,20 @@ interface LayoutObserver {
 
 internal data class Extent(val width: Double, val height: Double, val minimum: Double = width)
 
-internal class Group(
-    val axis: Axis, val align: Align, val gap: Double, val padding: Double,
-    val wrap: Boolean = false, val stackBelow: Double = 0.0, val sideWidth: Double = 0.0,
-    val panel: Boolean = false,
-)
-
 /** Only explicit regions have a memo. A scrollbar probe needs aggregate sizes only. The live
  * children (including wrapped lines in text declarations) belong to exactly one width. */
 internal class RegionLayout(private val nested: List<RegionLayout>) {
     class Flow(val width: Double, val height: Double, val minHeight: Double, val reads: StateReads)
 
     val intrinsic = StateReads()
+    var placement = StateReads()
     var measured = false
     var current: Flow? = null
     var probe: Flow? = null
     var arranged: Rect? = null
     var changed = false
 
-    fun valid() = intrinsic.current() && current?.reads?.current() != false &&
+    fun valid() = intrinsic.current() && placement.current() && current?.reads?.current() != false &&
         (probe === current || probe?.reads?.current() != false)
 
     /** The previous content width can become the next full width. Reuse the corresponding
@@ -84,6 +79,7 @@ internal class RegionLayout(private val nested: List<RegionLayout>) {
 
     fun subscribe(area: Rect?) {
         intrinsic.subscribe(area)
+        placement.subscribe(area)
         current?.reads?.subscribe(area)
         if (probe !== current) probe?.reads?.subscribe(area)
     }
@@ -129,11 +125,9 @@ internal class Node(
         private set
     private var measured = 0.0
     private var contentHeight = 0.0
-    private var x = 0.0
-    private var y = 0.0
-    private var width = 0.0
-    private var rowHeight = 0.0
-    private var vertical = false
+    var width = 0.0
+        private set
+    private var arrangement: LayoutResult? = null
     var bounds = Rect(0.0, 0.0, 0.0, 0.0)
         private set
     var paintBounds: Rect? = null
@@ -156,17 +150,11 @@ internal class Node(
             return
         }
         children.forEach { it.measureTree(scene) }
-        val row = g.axis == Axis.HORIZONTAL
-        val gaps = gaps(g.gap)
-        val min = if (row && !g.wrap && g.stackBelow == 0.0) children.sumOf { it.minimum } + gaps
-            else children.maxOfOrNull { it.minimum } ?: 0.0
-        val ideal = if (row) children.sumOf { it.preferred } + gaps
-            else children.maxOfOrNull { it.preferred } ?: 0.0
-        minimum = size.width(min + 2 * g.padding)
-        preferred = size.width(ideal + 2 * g.padding).coerceAtLeast(minimum)
+        val scope = LayoutChildren(children)
+        val widths = try { g.policy.intrinsic(scope) } finally { scope.finish() }
+        minimum = size.width(widths.minimum)
+        preferred = size.width(widths.preferred).coerceAtLeast(minimum)
     }
-
-    private fun gaps(gap: Double) = (children.size - 1).coerceAtLeast(0) * gap
 
     /** Each scroll owner chooses its final width independently. Only nodes that borrowed
      * aggregate heights from a different width can need materialization after that choice. */
@@ -211,130 +199,29 @@ internal class Node(
             minHeight = if (size.weight > 0) size.height(0.0) else height
             return
         }
-        val inner = (width - 2 * g.padding).coerceAtLeast(0.0)
-        vertical = g.axis == Axis.VERTICAL || inner < g.stackBelow
-        if (vertical) {
-            for (child in children) {
-                val stretch = g.align == Align.STRETCH || g.stackBelow > 0
-                val w = minOf(inner, if (stretch) child.size.width(inner) else child.preferred)
-                child.x = g.padding + g.align.offset(inner - w)
-                child.reflow(scene, w, probe)
-            }
-            val space = gaps(g.gap) + 2 * g.padding
-            height = size.height(space + children.sumOf { it.height })
-            minHeight = size.height(space + children.sumOf { it.minHeight })
-        } else {
-            var top = g.padding
-            var start = 0
-            while (start < children.size) {
-                var end = start + 1
-                var used = children[start].minimum
-                var split = -1
-                while (end < children.size) {
-                    val next = used + g.gap + children[end].minimum
-                    if (g.wrap && next > inner) {
-                        // Keep the trailing group together, e.g. search and refresh in a toolbar.
-                        if (split > start) end = split
-                        break
-                    }
-                    if (children[end].wrapsAfter) split = end + 1
-                    used = next
-                    end++
-                }
-                val line = children.subList(start, end)
-                val gap = minOf(g.gap, inner / (line.size - 1).coerceAtLeast(1))
-                val content = (inner - gap * (line.size - 1)).coerceAtLeast(0.0)
-                val widths = if (g.stackBelow > 0.0) {
-                    val side = minOf(g.sideWidth, content)
-                    doubleArrayOf(side, content - side)
-                } else line.distribute(content, true)
-                var left = g.padding
-                for ((i, child) in line.withIndex()) {
-                    child.x = left
-                    child.y = top
-                    child.reflow(scene, widths[i], probe)
-                    left += widths[i] + gap
-                }
-                val tall = line.maxOf { it.height }
-                for (child in line) child.rowHeight = tall
-                top += tall
-                start = end
-                if (start < children.size) top += g.gap
-            }
-            height = size.height(top + g.padding)
-            minHeight = height
-        }
+        val flow = LayoutMeasure(children, width) { child, w -> child.reflow(scene, w, probe) }
+        val result = flow.run(g.policy)
+        arrangement = result
+        height = size.height(result.height)
+        minHeight = size.height(result.minimumHeight)
     }
 
     fun arrange(at: Rect) {
         if (regionLayout?.arranged == at) return
-        regionLayout?.changed = true
-        regionLayout?.arranged = null
+        val memo = regionLayout
+        memo?.changed = true
+        memo?.arranged = null
         bounds = at
-        arrangeChildren(at)
+        val result = arrangement
+        if (result != null) {
+            val scope = LayoutPlacement(children, at)
+            if (memo == null) scope.run(result) else {
+                val reads = StateReads()
+                reads.collect { scope.run(result) }
+                memo.placement = reads
+            }
+        }
         indexPaint(measured, contentHeight)
-        regionLayout?.arranged = at
+        memo?.arranged = at
     }
-
-    private fun arrangeChildren(at: Rect) {
-        val g = group ?: return
-        if (children.isEmpty()) return
-        if (vertical) {
-            val available = (at.h - 2 * g.padding - gaps(g.gap)).coerceAtLeast(0.0)
-            val heights = children.distribute(available, false)
-            var top = at.y + g.padding
-            for ((i, child) in children.withIndex()) {
-                child.arrange(Rect(at.x + child.x, top, child.width, heights[i]))
-                top += heights[i] + g.gap
-            }
-        } else {
-            val single = children.last().y == g.padding
-            for (child in children) {
-                val row = if (single) (at.h - 2 * g.padding).coerceAtLeast(0.0) else child.rowHeight
-                val h = minOf(row, if (g.align == Align.STRETCH) child.size.height(row) else child.height)
-                val top = child.y + g.align.offset(row - h)
-                child.arrange(Rect(at.x + child.x, at.y + top, child.width, h))
-            }
-        }
-    }
-}
-
-private fun Align.offset(extra: Double) = when (this) {
-    Align.START, Align.STRETCH -> 0.0
-    Align.CENTER -> extra / 2
-    Align.END -> extra
-}
-
-/** Shrink only the part above each minimum. When no solution exists, keep boxes disjoint
- * and expose the shortfall to the observer. Reassign surplus after a maximum is reached. */
-private fun List<Node>.distribute(available: Double, horizontal: Boolean): DoubleArray {
-    val result = DoubleArray(size) { if (horizontal) get(it).preferred else get(it).height }
-    val total = result.sum()
-    if (total > available) {
-        val floor = sumOf { if (horizontal) it.minimum else it.minHeight }
-        for ((i, child) in withIndex()) {
-            val min = if (horizontal) child.minimum else child.minHeight
-            result[i] = if (floor >= available) {
-                if (floor == 0.0) 0.0 else min * (available / floor)
-            } else min + (result[i] - min) * ((available - floor) / (total - floor))
-        }
-        return result
-    }
-    var remaining = available - total
-    fun limit(i: Int) = with(get(i).size) {
-        if (horizontal) width ?: maxWidth else height ?: maxHeight
-    }
-    while (remaining > 0.0001) {
-        val weight = indices.sumOf { if (result[it] < limit(it)) get(it).size.weight else 0.0 }
-        if (weight == 0.0) break
-        val unit = remaining / weight
-        val before = remaining
-        for ((i, child) in withIndex()) {
-            val more = minOf(unit * child.size.weight, (limit(i) - result[i]).coerceAtLeast(0.0))
-            result[i] += more
-            remaining -= more
-        }
-        if (before - remaining < 0.0001) break
-    }
-    return result
 }
