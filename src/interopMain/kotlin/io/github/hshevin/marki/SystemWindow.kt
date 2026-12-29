@@ -13,10 +13,17 @@ private fun CPointer<ByteVar>?.takeString(): String? {
 
 internal actual fun preferredLanguages() = marki_languages().takeString()?.split('\n').orEmpty()
 
+private fun fontFlags(strong: Boolean, italic: Boolean) =
+    (if (strong) MARKI_FONT_BOLD else 0) or (if (italic) MARKI_FONT_ITALIC else 0)
+
 private open class SystemLayout(
     private val window: COpaquePointer? = null, private val drawing: COpaquePointer? = null,
 ) : Canvas by LayoutCanvas, TextMeasurementCanvas {
     override val textMeasurementKey get() = marki_text_epoch(window, drawing).takeIf { it != 0uL }
+    override fun labelWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        marki_measure(window, drawing, words, size, fontFlags(strong, italic), 0).takeIf { it >= 0.0 }
+    override fun fixedWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        marki_measure(window, drawing, words, size, fontFlags(strong, italic), 1).takeIf { it >= 0.0 }
     override fun labelWidth(words: String, size: Double, strong: Boolean) =
         marki_measure(window, drawing, words, size, strong.flag(), 0).takeIf { it >= 0.0 }
     override fun fixedWidth(words: String, size: Double) =
@@ -45,6 +52,10 @@ private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing =
         marki_circle(context, center.x, center.y, radius, color.toArgb())
     override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) =
         marki_curve(context, from.x, from.y, c1.x, c1.y, c2.x, c2.y, to.x, to.y, width, color.toArgb())
+    override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean, strong: Boolean, italic: Boolean) =
+        marki_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), fontFlags(strong, italic), center.flag(), 1)
+    override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean, italic: Boolean) =
+        marki_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), fontFlags(strong, italic), center.flag(), 0)
     override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
         marki_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), 0, center.flag(), 1)
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =

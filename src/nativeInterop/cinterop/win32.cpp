@@ -248,11 +248,12 @@ void marki_curve(void *canvas, double x, double y, double cx, double cy, double 
     release(sink);
     release(path);
 }
-static IDWriteTextFormat *textFormat(WinCanvas *k, double size, int strong, int fixed) {
+static IDWriteTextFormat *textFormat(WinCanvas *k, double size, int face, int fixed) {
     IDWriteTextFormat *format = nullptr;
     if (FAILED(k->write->CreateTextFormat(fixed ? L"Consolas" : L"Segoe UI", nullptr,
-            strong ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, (float)size, k->locale, &format))) return nullptr;
+            face & MARKI_FONT_BOLD ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+            face & MARKI_FONT_ITALIC ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL, (float)size, k->locale, &format))) return nullptr;
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     return format;
 }
@@ -283,9 +284,9 @@ unsigned long long marki_text_epoch(void *window, void *canvas) {
     return last.epoch;
 }
 
-double marki_measure(void *window, void *canvas, const char *words, double size, int strong, int fixed) {
+double marki_measure(void *window, void *canvas, const char *words, double size, int face, int fixed) {
     WinCanvas *k = canvas ? (WinCanvas *)canvas : &((Kit *)window)->drawing;
-    IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
+    IDWriteTextFormat *format = textFormat(k, size, face, fixed);
     if (!format) return -1;
     IDWriteTextLayout *layout = nullptr;
     Wide text(words);
@@ -298,9 +299,9 @@ double marki_measure(void *window, void *canvas, const char *words, double size,
     return width;
 }
 void marki_text(void *canvas, double x, double y, double w, double h, const char *words,
-              double size, int color, int strong, int center, int fixed) {
+              double size, int color, int face, int center, int fixed) {
     WinCanvas *k = (WinCanvas *)canvas;
-    IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
+    IDWriteTextFormat *format = textFormat(k, size, face, fixed);
     if (!format) return;
     format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     if (center) format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);

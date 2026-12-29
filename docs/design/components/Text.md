@@ -26,7 +26,7 @@ import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
 fun Ui.exampleText(path: String) {
-    text("path", path, theme.type.caption, Tone.MUTED, Overflow.ELLIPSIS)
+    text("path", path, theme.type.caption.copy(italic = true), Tone.MUTED, Overflow.ELLIPSIS)
 }
 ```
 

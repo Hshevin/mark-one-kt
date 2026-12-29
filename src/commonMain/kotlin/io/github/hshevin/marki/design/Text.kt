@@ -79,7 +79,7 @@ private fun String.breakBefore(i: Int): Boolean {
 }
 
 private fun Scene.directMeasure(words: String, style: TextStyle): Double {
-    val measured = labelWidth(words, style.size, style.strong)
+    val measured = labelWidth(words, style.size, style.strong, style.italic)
     if (measured == null || !measured.isFinite() || measured < 0.0) textMeasurements?.clear()
     return ceil(measured ?: style.size * words.length)
 }

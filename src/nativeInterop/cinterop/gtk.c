@@ -714,32 +714,33 @@ void marki_curve(void *cr, double x, double y, double cx, double cy, double dx, 
     cairo_stroke(cr);
     return_path(cr, pending);
 }
-static void text_line(PangoLayout *line, const char *words, double size, int strong, int fixed) {
+static void text_line(PangoLayout *line, const char *words, double size, int face, int fixed) {
     PangoFontDescription *font = pango_font_description_new();
     pango_font_description_set_family(font, fixed ? "Monospace" : "Sans");
     pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
-    pango_font_description_set_weight(font, strong ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    pango_font_description_set_weight(font, face & MARKI_FONT_BOLD ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    if (face & MARKI_FONT_ITALIC) pango_font_description_set_style(font, PANGO_STYLE_ITALIC);
     pango_layout_set_font_description(line, font);
     pango_font_description_free(font);
     pango_layout_set_text(line, words, -1);
     pango_layout_set_single_paragraph_mode(line, TRUE);
 }
 
-double marki_measure(void *window, void *cr, const char *words, double size, int strong, int fixed) {
+double marki_measure(void *window, void *cr, const char *words, double size, int face, int fixed) {
     Kit *w = window;
     if (!cr && (!w || !w->canvas)) return -1;
     PangoLayout *line = cr ? pango_cairo_create_layout(cr) : layout_current(w)
         ? pango_layout_new(w->measure) : gtk_widget_create_pango_layout(w->canvas, NULL);
-    text_line(line, words, size, strong, fixed);
+    text_line(line, words, size, face, fixed);
     int width;
     pango_layout_get_size(line, &width, NULL);
     g_object_unref(line);
     return (double)width / PANGO_SCALE;
 }
-void marki_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int strong, int center, int fixed) {
+void marki_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int face, int center, int fixed) {
     cairo_path_t *pending = borrow_path(cr);
     PangoLayout *line = pango_cairo_create_layout(cr);
-    text_line(line, words, size, strong, fixed);
+    text_line(line, words, size, face, fixed);
     pango_layout_set_width(line, (int)(w * PANGO_SCALE));
     pango_layout_set_ellipsize(line, PANGO_ELLIPSIZE_END);
     pango_layout_set_alignment(line, center ? PANGO_ALIGN_CENTER : PANGO_ALIGN_LEFT);

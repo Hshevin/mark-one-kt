@@ -32,6 +32,14 @@ internal class ModalCanvas(
         override fun circle(center: Pt, radius: Double, color: Rgba) = record { circle(center, radius, color) }
         override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) =
             record { curve(from, c1, c2, to, width, color) }
+        override fun labelWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+            context.labelWidth(words, size, strong, italic)
+        override fun fixedWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+            context.fixedWidth(words, size, strong, italic)
+        override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean, italic: Boolean) =
+            record { text(words, box, size, color, strong, center, italic) }
+        override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean, strong: Boolean, italic: Boolean) =
+            record { fixed(words, box, size, color, center, strong, italic) }
         override fun labelWidth(words: String, size: Double, strong: Boolean) = context.labelWidth(words, size, strong)
         override fun fixedWidth(words: String, size: Double) = context.fixedWidth(words, size)
         override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =

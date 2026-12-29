@@ -31,6 +31,14 @@ internal class OffscreenCanvas(private var owner: DrawingCanvas?) : DrawingCanva
     override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
         canvas.fixed(words, box, size, color, center)
     override fun fixedWidth(words: String, size: Double) = canvas.fixedWidth(words, size)
+    override fun labelWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        canvas.labelWidth(words, size, strong, italic)
+    override fun fixedWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        canvas.fixedWidth(words, size, strong, italic)
+    override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean, italic: Boolean) =
+        canvas.text(words, box, size, color, strong, center, italic)
+    override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean, strong: Boolean, italic: Boolean) =
+        canvas.fixed(words, box, size, color, center, strong, italic)
     override fun labelWidth(words: String, size: Double, strong: Boolean) = canvas.labelWidth(words, size, strong)
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
         canvas.text(words, box, size, color, strong, center)

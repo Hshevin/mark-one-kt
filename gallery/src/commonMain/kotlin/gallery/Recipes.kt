@@ -166,6 +166,8 @@ internal fun Ui.exampleTitle(model: GalleryModel) {
 internal fun Ui.exampleText(model: GalleryModel) {
     panel("writing") {
         text("sample", "MarkI 使用系统字体。中文、英文和数字 123 都会用当前画布测量。")
+        text("italic", "Italic · Résumé", theme.type.body.copy(italic = true))
+        text("boldItalic", "Bold italic · Résumé", theme.type.body.copy(weight = Weight.BOLD, italic = true))
         text("caption", "补充说明 · ${model.displayName}", theme.type.caption, Tone.MUTED)
         text("warning", "移除后无法恢复", tone = Tone.DANGER)
     }

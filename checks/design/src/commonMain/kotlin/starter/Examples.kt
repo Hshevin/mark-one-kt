@@ -67,7 +67,7 @@ fun Ui.exampleTitle(name: String) {
 
 // 默认按空白和中日韩文字断行。长路径等不可拆分的摘要应显式声明省略。
 fun Ui.exampleText(path: String) {
-    text("path", path, theme.type.caption, Tone.MUTED, Overflow.ELLIPSIS)
+    text("path", path, theme.type.caption.copy(italic = true), Tone.MUTED, Overflow.ELLIPSIS)
 }
 
 // gap 管相邻间距，align 管交叉轴。非必要不要关闭窄窗换行。

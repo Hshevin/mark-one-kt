@@ -8,7 +8,11 @@ import kotlin.math.roundToInt
 enum class Density { COMPACT, COMFORTABLE }
 enum class Weight { REGULAR, BOLD }
 
-data class TextStyle(val size: Double, val lineHeight: Double, val weight: Weight = Weight.REGULAR) {
+data class TextStyle(
+    val size: Double, val lineHeight: Double, val weight: Weight = Weight.REGULAR, val italic: Boolean = false,
+) {
+    constructor(size: Double, lineHeight: Double, weight: Weight) : this(size, lineHeight, weight, false)
+
     init {
         require(size.isFinite() && size > 0 && lineHeight.isFinite() && lineHeight >= size)
     }

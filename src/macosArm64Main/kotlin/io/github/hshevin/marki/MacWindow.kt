@@ -55,11 +55,30 @@ private object MacFonts {
     private val regular = Face { NSFont.systemFontOfSize(it) }
     private val bold = Face { NSFont.boldSystemFontOfSize(it) }
     private val mono = Face { NSFont.monospacedSystemFontOfSize(it, NSFontWeightRegular) }
-    fun label(size: Double, strong: Boolean) = (if (strong) bold else regular).get(size)
-    fun fixed(size: Double) = mono.get(size)
+    private val monoBold = Face { NSFont.monospacedSystemFontOfSize(it, NSFontWeightBold) }
+    private fun slanted(base: Face) = Face {
+        NSFontManager.sharedFontManager.convertFont(base.get(it), toHaveTrait = NSItalicFontMask)
+    }
+    private val italic = slanted(regular)
+    private val boldItalic = slanted(bold)
+    private val monoItalic = slanted(mono)
+    private val monoBoldItalic = slanted(monoBold)
+
+    fun label(size: Double, strong: Boolean, italic: Boolean = false) = when {
+        italic -> if (strong) boldItalic else this.italic
+        else -> if (strong) bold else regular
+    }.get(size)
+    fun fixed(size: Double, strong: Boolean = false, italic: Boolean = false) = when {
+        italic -> if (strong) monoBoldItalic else monoItalic
+        else -> if (strong) monoBold else mono
+    }.get(size)
 }
 
 private object MacLayout : Canvas by LayoutCanvas, TextMeasurementCanvas by MacTextMeasurement {
+    override fun labelWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        width(words, MacFonts.label(size, strong, italic))
+    override fun fixedWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        width(words, MacFonts.fixed(size, strong, italic))
     override fun labelWidth(words: String, size: Double, strong: Boolean) = width(words, MacFonts.label(size, strong))
     override fun fixedWidth(words: String, size: Double) = width(words, MacFonts.fixed(size))
     private fun width(words: String, font: NSFont): Double =
@@ -146,6 +165,10 @@ internal class MacCanvas(private val context: CGContextRef) :
         CGContextSetStrokeColorWithColor(context, color.native().CGColor)
         CGContextStrokePath(context)
     }
+    override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean, italic: Boolean) =
+        glyphs(words, box, color, center, MacFonts.label(size, strong, italic))
+    override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean, strong: Boolean, italic: Boolean) =
+        glyphs(words, box, color, center, MacFonts.fixed(size, strong, italic))
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
         glyphs(words, box, color, center, MacFonts.label(size, strong))
 

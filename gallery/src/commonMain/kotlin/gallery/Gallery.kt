@@ -36,7 +36,7 @@ internal val examples = listOf(
     Example("Form", "表单", "切换内置按钮语言，保留两组草稿。清空名称查看提示，回车提交。", Ui::exampleForm),
     Example("Navigation", "导航与详情", "选择一组资料，或按方向键切换。缩窄窗口可切换为单列。", Ui::exampleNavigation),
     Example("Title", "标题", "默认保留完整的读屏名称，长标题可在尾部省略。", Ui::exampleTitle),
-    Example("Text", "正文", "换行遵循实际文字测量，颜色和行高取自局部主题。", Ui::exampleText),
+    Example("Text", "正文", "常规、斜体和粗斜体按实际字形测量并换行。", Ui::exampleText),
     Example("Row", "行", "同一行可对齐不同高度的内容，空间不足时换行。", Ui::exampleRow),
     Example("Column", "列", "列在可用宽度内依次放置子项。", Ui::exampleColumn),
     Example("Panel", "内容分组", "表面色和边框随主题变化。", Ui::examplePanel),

@@ -292,7 +292,7 @@ internal class PaintTrace(
         const val CIRCLE = 1
         const val CURVE = 2
         const val TEXT = 4
-        const val FIXED = 8
+        const val FIXED = 12 // Each face reserves three bits for centering, weight and slant.
         private const val MAX_INK = 4096
     }
 }

@@ -149,10 +149,13 @@ void marki_curve(void *canvas, double x, double y, double cx, double cy, double 
                double ex, double ey, double width, int argb);
 // Thread-local font revision for this context. Zero means input must be measured directly.
 unsigned long long marki_text_epoch(void *window, void *drawing);
+// Font bits preserve the original upright (0) and bold (1) C calls.
+#define MARKI_FONT_BOLD 1
+#define MARKI_FONT_ITALIC 2
 // Exactly one of window (pre-paint input) or canvas (drawing) is supplied. Negative on failure.
-double marki_measure(void *window, void *canvas, const char *text, double size, int strong, int fixed);
+double marki_measure(void *window, void *canvas, const char *text, double size, int face, int fixed);
 void marki_text(void *canvas, double x, double y, double w, double h, const char *words,
-              double size, int argb, int strong, int center, int fixed);
+              double size, int argb, int face, int center, int fixed);
 
 #ifdef __cplusplus
 }

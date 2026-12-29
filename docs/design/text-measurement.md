@@ -2,7 +2,25 @@
 
 使用 [设计系统](README.md) 的 `DesignSystem.content` 或 `UiState.paint` 即可。和滚动位置一样，每个区域保留自己的 `UiState`，移除时调用 `clear()`。带宿主的区域在同一 `Surface.describe` 内绘制。独立窗口已处理这一步。无需全局开关或应用提供字体版本。
 
-[标题和正文](../../src/commonMain/kotlin/io/github/hshevin/marki/design/Text.kt)、按钮、菜单按钮和开关在布局时按系统字宽向上取整。同一内容、字号和粗细可以共用这个宽度。正文换行还要求可用逻辑宽度精确相等，保留最近两种计算结果，覆盖有无滚动条的两次排版。字体颜色不影响宽度，行高仍用本次样式。截断仍将原文和本次矩形交给系统画布，读屏名称、空白处理、换行规则和无法测量时的原有估算都保持不变。
+## 斜体与粗斜体
+
+```kotlin
+text("author", "Émile", theme.type.body.copy(italic = true))
+text("title", "Présentation", theme.type.title.copy(weight = Weight.BOLD, italic = true))
+```
+
+自绘时同时给测量与绘制传入相同的粗细、字号和 `italic`。
+
+```kotlin
+val width = scene.labelWidth("MarkI", 16.0, strong = true, italic = true)
+scene.label("MarkI", bounds, 16.0, strong = true, italic = true)
+```
+
+`fixed` 与 `fixedWidth` 也可指定 `strong`、`italic`。旧调用保持正体。自管 Canvas 可实现新增重载，默认复用旧接口的字形和测量。平台字体和后备字体决定每个字符是否具有独立斜体字形。样例见 `./marki preview Text`。
+
+## 字宽复用
+
+[标题和正文](../../src/commonMain/kotlin/io/github/hshevin/marki/design/Text.kt)、按钮、菜单按钮和开关在布局时按系统字宽向上取整。同一内容、字号、粗细和倾斜样式可以共用这个宽度。正文换行还要求可用逻辑宽度精确相等，保留最近两种计算结果，覆盖有无滚动条的两次排版。字体颜色不影响宽度，行高仍用本次样式。截断仍将原文和本次矩形交给系统画布，读屏名称、空白处理、换行规则和无法测量时的原有估算都保持不变。
 
 ## 范围与释放
 
@@ -14,7 +32,7 @@
 
 | 平台 | 判断测量环境的依据 |
 | --- | --- |
-| [AppKit](../../src/macosArm64Main/kotlin/io/github/hshevin/marki/MacTextMeasurement.kt) | 系统字体集、Core Text 注册变化和地区通知更新版本。预布局和绘制复用相同系统字体。每个线程的常规、粗体和等宽字体各保留至多 8 个字号，版本改变后重新获取。 |
+| [AppKit](../../src/macosArm64Main/kotlin/io/github/hshevin/marki/MacTextMeasurement.kt) | 系统字体集、Core Text 注册变化和地区通知更新版本。预布局和绘制复用相同系统字体。每个线程按比例或等宽、粗细和倾斜样式分别保留至多 8 个字号，版本改变后重新获取。 |
 | [GTK](../../src/nativeInterop/cinterop/gtkTextMeasurement.h) | 独立窗口从实际画布[创建 Pango 上下文](https://docs.gtk.org/PangoCairo/func.create_context.html)，供下一次输入预布局使用。检查窗口比例、语言、字体映射和上下文序列号，失效时使用控件的独立测量环境。实绘还比较分辨率、设备比例、Cairo 线性变换及合并的字体选项。只保留一个上下文，不保留画布或已排版的文字。 |
 | [DirectWrite](../../src/nativeInterop/cinterop/win32.cpp) | 比较系统字体集合、实际排版使用的地区和字体设置变更版本。每线程只保留一份可比较的系统字体集合引用，不持有渲染目标、窗口或文本布局。 |
 
