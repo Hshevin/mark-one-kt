@@ -5,6 +5,8 @@ import io.github.hshevin.marki.Axis
 internal class Group(
     val policy: LayoutPolicy, val stretchedColumn: Boolean = false, val panel: Boolean = false,
 ) {
+    var collection: ItemCollection? = null
+
     constructor(
         axis: Axis, align: Align, gap: Double, padding: Double, wrap: Boolean = false, panel: Boolean = false,
     ) : this(

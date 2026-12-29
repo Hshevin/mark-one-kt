@@ -298,3 +298,33 @@ fun Ui.exampleRemember(recordId: String, expanded: LocalKey<ObservableState<Bool
     }
     if (open.value) text("note", "仅在此记录挂载时保留")
 }
+
+// 对于部分加载的集合，count 传完整数量。仅声明可见行和需要读屏揭示的相邻行。
+fun Ui.exampleCollection(files: List<Pair<String, String>>, open: (String) -> Unit) {
+    collection("library", "文件", files.size) {
+        row("thumbnails", gap = Space.SM) {
+            files.forEachIndexed { index, (key, title) ->
+                collectionItem("file-$key", title, index, subject = key,
+                    measure = { ControlSize(180.0, 64.0, 120.0) }, onPress = { open(key) }) {
+                    text(title, center = true)
+                }
+            }
+        }
+    }
+}
+
+// 用业务键保持控件身份，index 是当前顺序中的位置，从零开始。
+fun Ui.exampleCollectionItem(selected: String, select: (String) -> Unit) {
+    val formats = listOf("PNG", "JPEG", "WebP")
+    collection("formats", "图像格式", formats.size) {
+        formats.forEachIndexed { index, format ->
+            collectionItem("format-$format", format, index, selected = selected == format,
+                measure = { ControlSize(180.0, theme.sizes.row, 80.0) }, onPress = { select(format) }) {
+                val paint = buttonPaint()
+                val fill = paint.fill ?: background
+                panel(bounds, fill, paint.focus ?: paint.border)
+                text(format, color = paint.ink, on = fill, center = true)
+            }
+        }
+    }
+}

@@ -79,6 +79,7 @@ internal class IdRegistry(
     var regions: RegionPass? = null,
 ) {
     var dialog: DialogPlan? = null
+    var collection: CollectionScope? = null
     var recording: Region? = null
     var locals: LocalStore.Pass? = null
     var timeline = timeline

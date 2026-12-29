@@ -1,0 +1,126 @@
+package io.github.hshevin.marki.design
+
+import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
+
+/** 为条目提供读屏集合和总数。子项按无间距纵列排列，可嵌套 layout。保留原有 ID 和页面滚动。 */
+fun Ui.collection(
+    id: String, name: String, count: Int, size: Size = Size.Natural, content: Ui.() -> Unit,
+) {
+    require(name.isNotBlank() && count >= 0)
+    val list = ItemCollection(ids[id], name, count)
+    val group = Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0)
+    group.collection = list
+    val node = Node(list.id, "Collection", theme, size, group)
+    node.layer = GroupLayer(MotionPose.Identity)
+    add(node)
+    val outer = registry.collection
+    registry.collection = CollectionScope(list, registry.recording)
+    try { child(node).content() } finally { registry.collection = outer }
+}
+
+/** 带集合位置的自定义控件。index 是整个集合的零基索引。声明可见行及上下相邻行，让读屏按需滚入相邻项。 */
+fun Ui.collectionItem(
+    id: String, name: String, index: Int, enabled: Boolean = true, selected: Boolean = false,
+    hint: String? = null, subject: String? = null, size: Size = Size.Natural,
+    measure: ControlMeasure.() -> ControlSize, onPress: ControlAction.() -> Unit,
+    onKey: (ControlAction.(Key) -> Boolean)? = null, onWheel: ((dx: Double, dy: Double) -> Boolean)? = null,
+    draw: ControlDraw.() -> Unit,
+) {
+    require(name.isNotBlank()) { "Give the item a readable name" }
+    val scope = requireNotNull(registry.collection) { "Declare collectionItem inside collection" }
+    // A cached collection can replay as a whole. A cached child of a freshly declared
+    // collection needs to register its membership and total against that new parent.
+    if (scope.region !== registry.recording) registry.recording?.restrict(RegionPolicy.REDECLARE)
+    val list = scope.list
+    require(index in 0 until list.count && scope.indices.add(index)) {
+        "Invalid or duplicate index $index in '${list.id}' (count ${list.count})"
+    }
+    val member = CollectionMember(list.id, index, list.count, name, enabled, selected, hint, subject)
+    list.items[ids[id]] = member
+    control(null, id, name, Role.ITEM, enabled, selected, hint, subject, size, measure, onPress, onKey, onWheel,
+        member, draw)
+}
+
+internal class CollectionScope(val list: ItemCollection, val region: Region?) {
+    val indices = mutableSetOf<Int>()
+}
+
+/** Only value metadata, never the painter, action or item model. */
+internal class CollectionMember(
+    val parent: String, val index: Int, val count: Int, val name: String, val enabled: Boolean,
+    val selected: Boolean, val hint: String?, val subject: String?,
+)
+
+internal class ItemCollection(val id: String, private val name: String, val count: Int) {
+    val items = mutableMapOf<String, CollectionMember>()
+
+    /** The normal paint index skips offscreen subtrees. Only reader queries need this
+     * walk, bounded by the declared window of rows, independent of the provider's count. */
+    fun describe(frame: Frame, root: Node): NeighborRow? {
+        val scene = frame.scene
+        val visible = scene.nativeClip(root.bounds) ?: return null
+        scene.describe(ControlInfo(id, root.bounds, name, Role.LIST, count = count))
+        if (!frame.pageScroll || scene.inputProjection != null || frame.state.scroll.maximum <= 0.0 ||
+            items.isEmpty()) return null
+        val left = visible.left - scene.offset.x
+        val right = visible.right - scene.offset.x
+        val above = NeighborRow(above = true)
+        val below = NeighborRow(above = false)
+        fun visit(node: Node, clip: Rect) {
+            val layer = node.layer
+            // A moving/captured child can have a different transform or subject at paint.
+            if (node.layoutMotion != null || node.group?.collection != null ||
+                layer != null && (layer.exiting || layer.slot != null || layer.subject != null ||
+                    layer.pose != MotionPose.Identity)) return
+            val member = items[node.id]
+            if (member != null) {
+                val at = node.bounds.intersection(clip) ?: return
+                if (at.right <= left || at.left >= right) return
+                when {
+                    at.bottom <= 0.0 -> above.include(node.id, member, at)
+                    at.top >= frame.viewport.h -> below.include(node.id, member, at)
+                }
+            } else if (node.children.isNotEmpty()) {
+                val childClip = if (layer == null) clip else clip.intersection(node.bounds) ?: return
+                for (child in node.children) visit(child, childClip)
+            }
+        }
+        for (child in root.children) visit(child, root.bounds)
+        above.publish(frame)
+        return below
+    }
+}
+
+/** Publish the closest row on each side in declaration order. Keep every column in it. */
+internal class NeighborRow(private val above: Boolean) {
+    private var top = if (above) Double.NEGATIVE_INFINITY else Double.POSITIVE_INFINITY
+    private val cells = mutableListOf<ControlInfo>()
+
+    fun include(id: String, item: CollectionMember, at: Rect) {
+        if (if (above) at.top < top else at.top > top) return
+        if (at.top != top) {
+            top = at.top
+            cells.clear()
+        }
+        cells += ControlInfo(id, at, item.name, Role.ITEM, item.enabled, item.selected, parent = item.parent,
+            index = item.index, count = item.count, hint = item.hint, subject = item.subject,
+            offscreen = true, acts = setOf(Act.REVEAL))
+    }
+
+    fun publish(frame: Frame) {
+        val owner = frame.state
+        val scroll = owner.scroll
+        for (cell in cells) {
+            val top = cell.at.top + scroll.offset
+            val bottom = cell.at.bottom + scroll.offset
+            frame.scene.describe(cell) { act, _ ->
+                if (act != Act.REVEAL || !owner.liveInputs || !scroll.reveal(top, bottom)) false
+                else {
+                    owner.invalidate()
+                    true
+                }
+            }
+        }
+    }
+}

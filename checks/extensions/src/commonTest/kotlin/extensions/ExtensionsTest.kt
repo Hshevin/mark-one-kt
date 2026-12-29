@@ -95,6 +95,50 @@ class ExtensionsTest {
         }
     }
 
+    @Test fun gridReportsGlobalPositionsAndRevealsWithoutActivatingOrDrawingItsNeighbors() {
+        for (scale in listOf(1.0, 1.25, 2.0)) Screen(scale).use { s ->
+            s.height = 80.0
+            s.width = 310.0
+            val painted = mutableListOf<Int>()
+            var chosen = -1
+            s.body = {
+                collection("records", "Documents", count = 12) {
+                    layout("grid", Grid(140.0, 0.0, 2)) {
+                        repeat(12) { i ->
+                            collectionItem("doc-$i", "Document $i", i, selected = i == 2, subject = "record$i",
+                                measure = { ControlSize(140.0, 40.0) }, onPress = { chosen = i }) {
+                                painted += i
+                                text("Document $i")
+                            }
+                        }
+                    }
+                }
+            }
+            s.draw()
+            assertEquals(listOf(0, 1, 2, 3), painted)
+            val next = s.node("doc-5")
+            assertEquals(s.node("records").serial, next.parent)
+            assertEquals(12, next.info.count)
+            assertEquals(5, next.info.index)
+            assertEquals(setOf(Act.REVEAL), next.info.acts)
+            assertFalse(s.surface.targets.any { it.id == "doc-5" })
+            assertTrue(s.surface.perform(next.serial, Act.REVEAL))
+            painted.clear()
+            s.draw()
+            assertEquals(listOf(2, 3, 4, 5), painted)
+            assertEquals(-1, chosen)
+            assertEquals(40.0, s.ui.scroll.offset)
+            assertTrue(s.surface.perform(next.serial, Act.PRESS))
+            assertEquals(5, chosen)
+            assertTrue(s.ui.showMenu("document", "Actions", s.node("doc-5").info.at,
+                listOf(MenuEntry("open", "Open") {})))
+            s.draw()
+            assertFalse(s.surface.perform(next.serial, Act.PRESS))
+            s.press("escape")
+            assertFalse(s.ui.menuOpen)
+        }
+    }
+
     @Test fun programmaticMenuDoesNotNeedAnInvisibleButtonOrAnotherInputOwner() {
         for (scale in listOf(1.0, 1.25, 2.0)) Screen(scale).use { screen ->
             val log = mutableListOf<String>()

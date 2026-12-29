@@ -9,6 +9,7 @@ internal class Frame(
     private val overlay: Rect? = null,
 ) {
     val viewport = Rect(0.0, 0.0, area.w, area.h)
+    val pageScroll get() = overlay == null
     private val focus = if (state.popup == null) state.host?.visualFocus else null
     private var clip: PaintClip? = null
     internal val paintViewport get() = clip?.pixels
@@ -93,10 +94,13 @@ internal class Frame(
             node.draw(this, node, box, fill)
             if (first >= 0) state.input.cover(ancestor, scene, first)
         }
+        val following = if (scene.describing && scene.acceptsInput)
+            node.group?.collection?.describe(this, node) else null
         val index = node.paintIndex
         if (limit != null && index != null) {
             index.visit(node.children, limit) { visit(it, node.id, fill) }
         } else for (child in node.children) visit(child, node.id, fill)
+        following?.publish(this)
     }
 
     fun paintsBox(box: Rect): Boolean {

@@ -143,7 +143,7 @@ fun Ui.control(
     require(role == Role.BUTTON || role == Role.ITEM || role == Role.CHECK_BOX || role == Role.MENU_ITEM) {
         "Use a role with a press action"
     }
-    control(null, id, name, role, enabled, selected, hint, subject, size, measure, onPress, onKey, onWheel, draw)
+    control(null, id, name, role, enabled, selected, hint, subject, size, measure, onPress, onKey, onWheel, draw = draw)
 }
 
 /** Only owned, fixed-height painters can prove ink outside their boxes and use retained drawing. */
@@ -153,13 +153,16 @@ internal fun Ui.control(
     skin: ControlSkin?, id: String, name: String, role: Role, enabled: Boolean, selected: Boolean,
     hint: String?, subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize,
     onPress: ControlAction.() -> Unit, onKey: (ControlAction.(Key) -> Boolean)? = null,
-    onWheel: ((Double, Double) -> Boolean)? = null, draw: ControlDraw.() -> Unit,
+    onWheel: ((Double, Double) -> Boolean)? = null, member: CollectionMember? = null,
+    draw: ControlDraw.() -> Unit,
 ) {
-    measuredControl(id, "Control", skin, role, enabled, selected, subject, size, measure, draw) { key, at ->
+    val component = if (member == null) "Control" else "CollectionItem"
+    measuredControl(id, component, skin, role, enabled, selected, subject, size, measure, draw, member?.parent) { key, at ->
         val input = if (enabled && state.input.collecting && scene.acceptsInput && scene.nativeClip(at) != null)
             ControlInput(state, key, scene.scoped(subject), name, role, onPress, onKey, onWheel) else null
         if (input != null) bind(key, at, input, subject)
-        scene.item(key, at, name, selected, enabled, subject = subject, role = role, hint = hint,
+        scene.item(key, at, name, selected, enabled, member?.parent, member?.index ?: -1, member?.count ?: 0,
+            subject = subject, role = role, hint = hint,
             onFocus = input?.let { it::focus }) { input?.press() }
     }
 }
@@ -179,7 +182,7 @@ fun Ui.rangeControl(
 private fun Ui.measuredControl(
     id: String, type: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
     subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize, draw: ControlDraw.() -> Unit,
-    register: Frame.(String, Rect) -> Unit,
+    listId: String? = null, register: Frame.(String, Rect) -> Unit,
 ) {
     val key = ids[id]
     val style = theme
@@ -195,7 +198,7 @@ private fun Ui.measuredControl(
                 it.surfaceAnchor == null && it.id == key && it.subject == scope
             } == true
             if (open) anchorPopup(at)
-            val status = control(key, enabled, selected, role, subject)
+            val status = control(key, enabled, selected, role, subject, listId)
             val painter = ControlDraw(this, key, at, style, background, status, open, clipped = skin == null)
             if (skin == null) scene.inside(at) { painter.run(draw) } else painter.run(draw)
             register(key, at)

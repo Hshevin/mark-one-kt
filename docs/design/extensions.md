@@ -62,6 +62,35 @@ control("spacing", "行距 · $value", subject = documentId, measure = {
 
 [独立的网格和下拉选择工程](../../checks/extensions) 展示了按宽度换行、系统字段、菜单取消、跳过禁用项和宿主快捷键。它可以直接用原有的单一坐标编译。
 
+## 让卡片和网格保留集合语义
+
+用 [collection](components/Collection.md) 声明名称和总数，再把 [collectionItem](components/CollectionItem.md) 放进 `row`、`column` 或自定义 `layout`。集合本身按无间距纵列排列，不增加 ID 前缀，也不创建第二份选择或滚动状态。选择值、数据和封面加载由应用管理。条目可以与独立的“更多”按钮、图标及自绘区域一起排版。
+
+```kotlin
+collection("library", "文件", files.size) {
+    layout("grid", gridPolicy) {
+        for ((index, file) in files.withIndex()) {
+            val key = file.id
+            collectionItem("file-$key", file.title, index, subject = key, selected = key == selectedId,
+                measure = { ControlSize(154.0, 84.0, 96.0) },
+                onPress = { openIfPresent(key) }) {
+                val paint = buttonPaint()
+                val fill = paint.fill ?: background
+                panel(bounds, fill, paint.focus ?: paint.border)
+                text(file.title, bounds.outset(-8.0), color = paint.ink, on = fill, center = true)
+            }
+        }
+    }
+}
+```
+
+- `count` 是完整数据集的大小。`index` 从零开始，在同一个集合中唯一。排序后按新位置更新索引，保留业务 ID 和 `subject`。屏内条目共享 `control` 的测量、绘制、键盘、指针和读屏动作。`Role.LIST` 提供总数，`Role.ITEM` 带父项、索引和选中状态。
+- 大集合可按 `ui.scroll.offset` 和当前视口高度只声明可见行及上、下各一行。`LayoutPolicy` 返回完整内容高度，并将这些子项放到内容坐标对应的位置。页面会扣除滚动偏移。若列数随宽度变化，应计算滚动条占宽后的列数，并在数据缩减时将首行限制在新范围内。不要在绘制中修改滚动位置。
+- 读屏启用时，框架按行顶边分组，仅为视口上、下最接近的已声明行发布屏外条目。启用的相邻项只支持 `REVEAL`，不绘制、不命中。揭示只滚动当前 `UiState.scroll` 并请求更新。重新取得屏内条目后才能按下。部分可见项保留裁剪后的实际命中范围。
+- 自动揭示适用于随页面纵向滚动的普通布局。独立滚动的弹窗、仿射变换或退出动画内不推断相邻位置。嵌套布局裁掉的内容不能通过页面滚动恢复。集合整组可用 `region` 复用，分开缓存条目时按当前集合重新登记。
+
+[独立消费端](../../checks/extensions/src/commonTest/kotlin/extensions/ExtensionsTest.kt) 在三种缩放下核对了网格条目、揭示动作和程序唤起的菜单。
+
 ## 可拖动的数值
 
 [rangeControl](components/RangeControl.md) 与按钮使用相同的 `ControlMeasure` 和 `ControlDraw`。在自绘区里也可直接调用 `scene.rangeInput` 注册手势和读屏，选色器的四条通道用的是同一实现。应用在声明时提供当前值、最小值、最大值、步长和方向。
