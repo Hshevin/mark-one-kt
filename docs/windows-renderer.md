@@ -73,7 +73,8 @@ Kotlin/Native 随附的旧 MinGW 头文件对调了立体显示和遮挡通知�
 | --- | --- |
 | `mode`、`backend`、`final` | 请求策略、该帧实际使用的目标、该轮最后一帧的后端。 |
 | `device`、`adapter`、`vendor`、`id`、`flags`、`luid`、`feature` | 实际设备的适配器及特性级别。Wine 等兼容层可能模拟这些信息，运行环境单独记录。 |
-| `generation`、`dpi`、`retained`、`nextRetained` | 目标创建序号、当前 DPI、这帧和下一帧能否沿用旧像素。软件 HWND 就地调整大小可保持同一序号。 |
+| `generation`、`dpi`、`retained`、`nextRetained` | 目标创建序号、当前 DPI、进入和离开绘制回调时目标的保留能力。软件 HWND 就地调整大小可保持同一序号。 |
+| `partial` | 本次回调实际收到可保留的局部更新范围。探针先请求 10 × 12 物理像素的 `patch`，再用相同内容请求整窗 `full-after-patch`。即使目标已有有效画面，整窗回调也要重画背景和图像。两次都检查补丁及其周围像素。 |
 | `gpuError`、`maskHR` | 硬件失败的 HRESULT。遮罩检查返回 0 表示通过，1 表示该目标未检查，`0x8007000d` 表示像素不符。 |
 | `readback`、`readHR`、`pixelReads` | 硬件从交换链复制至可读纹理，软件从活动的 Direct2D 目标复制到可读位图。按真实行距核对像素，读回成功但颜色错误仍会令探针失败。计数只包含窗口目标，WIC 对照另列。 |
 | `present`、`dxgiAccepted`、`dxgiOccluded` | 分别记录 DXGI 接受、遮挡或软件 `EndDraw`。遮挡时额外直接验证 GPU 缓冲的局部绘制，记为 `not-requested`，不计入提交。 |

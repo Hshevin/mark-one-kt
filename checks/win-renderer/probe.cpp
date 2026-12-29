@@ -45,7 +45,7 @@ struct Probe {
     Kit *kit;
     KitImage *source;
     unsigned paints, reads, accepted, occluded, checking, busy;
-    bool incremental, retained, nested, rejectImage;
+    bool incremental, retained, partial, nested, rejectImage;
     double scale;
 
     void pixels(const void *data, UINT pitch, const char *kind) {
@@ -196,6 +196,15 @@ struct Probe {
             check(!p->kit->target.valid, "unchecked surface must start with a full paint");
         }
         p->retained = p->kit->target.valid;
+        // A usable target can still receive a full exposure, which clears its pixels.
+        // Only the current callback's update rectangle authorizes a partial repaint.
+        double area[4] = {};
+        p->partial = marki_paint_area(canvas, area) == 1;
+        if (p->partial && p->incremental) {
+            check(p->retained && area[0] * density <= 120.01 && area[1] * density <= 50.01 &&
+                (area[0] + area[2]) * density >= 129.99 && (area[1] + area[3]) * density >= 61.99 &&
+                area[2] < w && area[3] < h, "patch inside the retained paint rectangle");
+        }
         if (p->rejectImage) {
             // Negative source coordinates exercise the ordinary failed-command
             // path without putting an invalid resource into the driver.
@@ -207,14 +216,14 @@ struct Probe {
             p->nested = false;
             SendMessageW(p->kit->window, WM_PAINT, 0, 0);
         }
-        p->scene(canvas, density, p->incremental && p->retained);
+        p->scene(canvas, density, p->incremental && p->partial);
         if (!canvas->hardware) p->readResult = p->readSoftware(canvas);
     }
 
-    bool frame(const char *phase) {
+    bool frame(const char *phase, const RECT *update = nullptr) {
         const unsigned before = paints;
         auto &t = kit->target;
-        InvalidateRect(kit->window, nullptr, FALSE);
+        InvalidateRect(kit->window, update, FALSE);
         SendMessageW(kit->window, WM_PAINT, 0, 0);
         check(paints > before, "WM_PAINT runs the callback synchronously");
         if (t.busyUntil) ++busy;
@@ -234,11 +243,11 @@ struct Probe {
             if (t.lastResult == DXGI_STATUS_OCCLUDED) ++occluded;
             readResult = readHardware();
         }
-        printf("phase=%s mode=%s backend=%s generation=%u dpi=%.0f retained=%d nextRetained=%d "
+        printf("phase=%s mode=%s backend=%s generation=%u dpi=%.0f retained=%d nextRetained=%d partial=%d "
             "result=0x%08lx gpuError=0x%08lx maskHR=0x%08lx present=%s readback=%s readHR=0x%08lx "
             "submit=%s recovery=%s\n",
             phase, t.forced ? "software" : "auto", !drawn ? "none" : gpu ? "d2d-d3d11" : "d2d-hwnd-software",
-            t.generation, 96 * scale, retained, t.valid, (unsigned long)t.lastResult,
+            t.generation, 96 * scale, retained, t.valid, partial, (unsigned long)t.lastResult,
             (unsigned long)t.hardwareError, (unsigned long)t.maskResult,
             !drawn ? "failed" : !gpu ? "hwnd-EndDraw" : t.lastResult == S_OK ? "dxgi-accepted" :
                 t.lastResult == DXGI_STATUS_OCCLUDED ? "occluded" : "status",
@@ -319,8 +328,12 @@ static void exercise(Probe &p, bool requireHardware, bool observe) {
     const bool saved = t.valid;
     p.incremental = true;
     if (gpu && t.lastResult == DXGI_STATUS_OCCLUDED) p.occludedPatch();
-    p.frame("patch");
+    const RECT patch = {120, 50, 130, 62};
+    p.frame("patch", &patch);
     check(p.retained == saved, "incremental content validity");
+    check(p.partial == saved, "incremental exposure matches the available buffer");
+    p.frame("full-after-patch");
+    check(!p.partial, "full exposure repaints the scene including the patch");
     p.incremental = false;
     const auto calls = p.paints;
     p.nested = true;
