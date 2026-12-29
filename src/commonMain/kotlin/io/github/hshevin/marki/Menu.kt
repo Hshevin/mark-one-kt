@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.FrameworkApi
+
 class MenuEntry(
     val id: String, label: String, val checked: Boolean = false, val enabled: Boolean = true,
     detail: String = "", val danger: Boolean = false, val swatch: Rgba? = null, val choose: () -> Unit,
@@ -14,6 +16,13 @@ class MenuEntry(
     /** Resolve localized names even while this entry belongs to an open menu. */
     fun withLabel(name: () -> String) = apply { liveLabel = name }
     fun withDetail(name: () -> String) = apply { liveDetail = name }
+
+    internal var narrowLabel: (() -> Pair<String, String>)? = null
+        private set
+
+    /** A two-line visual alternative for narrow menus. Accessibility keeps the full label. */
+    @FrameworkApi
+    fun withNarrowLabel(lines: () -> Pair<String, String>) = apply { narrowLabel = lines }
 
     /** Keep the original seven positional arguments, including an action inside the parentheses. */
     constructor(id: String, label: String, checked: Boolean, enabled: Boolean, detail: String,
@@ -185,7 +194,14 @@ class MenuState(val entries: List<MenuEntry>) {
             circle(center, 6.0, swatch)
             47.0
         } else 29.0
-        label(entry.label, Rect(start, at.y, at.w - start - 5 - detail, at.h), color = ink)
+        val box = Rect(start, at.y, at.w - start - 5 - detail, at.h)
+        val narrow = entry.narrowLabel
+        val text = entry.label
+        if (narrow != null && (canvas.labelWidth(text, 13.0, false) ?: Double.MAX_VALUE) > box.w) {
+            val (action, target) = narrow()
+            label(action, box.copy(h = at.h / 2), 12.0, ink)
+            label(target, box.copy(y = at.centerY, h = at.h / 2), 12.0, ink, strong = true)
+        } else label(text, box, color = ink)
         if (detail > 0) label(entry.detail, Rect(at.right - detail, at.y, detail, at.h), 12.0,
             if (entry.enabled) colors.secondary else colors.disabled)
     }

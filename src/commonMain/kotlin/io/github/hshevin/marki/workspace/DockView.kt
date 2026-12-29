@@ -353,7 +353,9 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val entries = mutableListOf<MenuEntry>()
         fun action(key: String, title: LocalizedString, target: String? = null, run: () -> Unit) {
             fun label() = if (target == null) title.text else title(target)
-            entries += MenuEntry("${prefix}move/$key", label(), choose = run).withLabel(::label)
+            val item = MenuEntry("${prefix}move/$key", label(), choose = run).withLabel(::label)
+            if (target != null) item.withNarrowLabel { DockStrings.merge.text to target }
+            entries += item
         }
         if (tabs.ids.size > 1) for (tab in tabs.ids) {
             entries += MenuEntry("${prefix}pick/$tab", workspace.panels.getValue(tab).title, checked = tab == id) {

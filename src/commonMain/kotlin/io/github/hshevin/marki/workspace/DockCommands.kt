@@ -7,11 +7,14 @@ internal fun DockView.adjustments(tabs: DockTabs): List<MenuEntry> {
     val base = workspace.layout
     val id = tabs.active
     val result = mutableListOf<MenuEntry>()
-    fun entry(key: String, name: LocalizedString, enabled: Boolean = true, target: String? = null, change: () -> DockLayout) {
+    fun entry(key: String, name: LocalizedString, enabled: Boolean = true, target: String? = null,
+              compact: LocalizedString? = null, change: () -> DockLayout) {
         fun label() = if (target == null) name.text else name(target)
-        result += MenuEntry("${prefix}adjust/$key", label(), enabled = enabled) {
+        val item = MenuEntry("${prefix}adjust/$key", label(), enabled = enabled) {
             if (workspace.layout === base && !retired) workspace.update(change())
         }.withLabel(::label)
+        if (target != null && compact != null) item.withNarrowLabel { compact.text to target }
+        result += item
     }
 
     val at = tabs.ids.indexOf(id)
@@ -49,7 +52,10 @@ internal fun DockView.adjustments(tabs: DockTabs): List<MenuEntry> {
             val label = if (horizontal) {
                 if (delta > 0) DockStrings.increaseWidth else DockStrings.decreaseWidth
             } else if (delta > 0) DockStrings.increaseHeight else DockStrings.decreaseHeight
-            entry("divider/$index/$delta", label, value != split.position, title) {
+            val compact = if (horizontal) {
+                if (delta > 0) DockStrings.widenPane else DockStrings.narrowPane
+            } else if (delta > 0) DockStrings.raisePane else DockStrings.lowerPane
+            entry("divider/$index/$delta", label, value != split.position, title, compact) {
                 base.replace(node, divider.resized(value))
             }
         }
