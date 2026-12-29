@@ -61,3 +61,17 @@ cc -Isrc/nativeInterop/cinterop src/linuxX64Test/print-margins.c $(pkg-config --
 ## 自建窗口
 
 [原生父窗口绑定](save-file.md#应用自管的原生窗口) 提供相同的 `dialogs.print(document) { result -> … }`。同一父窗口的保存和打印请求互斥。关闭父窗口或绑定后不再回调，后续打印页也会停止。AppKit 在 macOS 14 起把打印面板作为父窗口的表单显示，较老版本使用应用模态面板。
+
+```kotlin
+val dialogs = nativeDialogs(parent) // 窗口创建时绑定一次
+// 「另存为」事件
+dialogs.chooseSaveDestination(options) { choice -> choice?.let { saveCopy(it.path, it.type) } }
+// 「打印」事件
+dialogs.print(PrintDocument("Cards", paginate = { cards.size }) { page, canvas ->
+    drawCard(cards[page.number - 1], canvas, page.layout.printable)
+}) { result -> report(result) }
+```
+
+两段事件代码分别在用户操作时执行。保存、打印通过同一绑定异步返回。按钮可根据返回的布尔值处理窗口忙碌或已关闭的情况。
+
+[独立 GTK 宿主测试](../checks/consumer/src/linuxX64Test/kotlin/consumer/GtkDialogsTest.kt) 在私有英文 Xvfb 环境中，以 `MARKI_TEST_PRINT_DIR` 指定新建空目录的绝对路径。测试在本进程只加载 GTK 文件后端，核对父窗口、虚拟设备、输出 URI 和 PDF 格式后才确认。它通过公开入口选取原文四页中的第 2 和第 3 页，分别画红色和蓝色标记，并验证同窗互斥及销毁后丢弃排队任务。另设 `MARKI_TEST_SAVE_DIR` 可以验证选择第二种 PDF 和取消保存。
