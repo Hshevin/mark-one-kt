@@ -285,7 +285,7 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 独立窗口默认启用 `window.keyboardNavigation`。嵌入视图默认由宿主分配快捷键。需要同样的 F6 导航和空闲状态下的字段遍历时，挂载后设置 `surface.keyboardNavigation = true`，再把宿主未接管的按键交给 `surface.key(event, composing)`。F6 进入或退出控件导航，Tab 和 Shift+Tab 在可操作项之间移动，空格或回车执行当前项。组字时按键、读屏操作和上下文菜单继续让给系统。只做测量的布局仍可核实滚轮或按钮目标，需要借用画布的同步出帧须等组字结束。关闭此选项会退出控件导航，不会取消正在编辑的字段。
 
 - `MacView.attach` 请求 AppKit 显示当前视图，包含 IOSurface 路径。
-- `GtkView` 在 GTK 3 的已映射画布上请求一次同步曝光。这里限于 GTK 3 兼容路径，使用 [GDK 的同步曝光入口](https://docs.gtk.org/gdk3/method.Window.process_updates.html)，不轮询事件队列。
+- `GtkView` 每次映射后先等 GTK 完成首次正常绘制。在此之前，`surface.focus(field, box, style)` 可立即创建原生编辑器并接收文字，旧命中仍须等待新布局。之后按需使用 [GTK 3 的同步曝光入口](https://docs.gtk.org/gdk3/method.Window.process_updates.html)，不轮询事件队列。
 - `WinView` 通过 [UpdateWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-updatewindow) 派发可见宿主已有的绘制请求。窗口仍由宿主绘制。隐藏、最小化、区域移动、缩放变化或等待宿主调度时不能确认新命中。自管渲染循环可覆盖 `surface.refreshForInput`，调用自己的同步出帧入口。
 
 只有新帧完成、界面仍挂载且按下位置的目标身份有效，才按新帧命中处理。旧控件消失、同名目标被替换、原空白处出现新控件或弹层时，按下和对应释放一起失效。可变目标仍需传稳定的 `subject`。结束原生编辑时如果 `onEnd` 改变对象，释放和读屏动作还会重新核对目标。无法刷新时，过期控件不能执行。读屏动作可以等下一帧按原编号复核，其他失效的点击和键盘动作不排队补发。嵌入的隐藏测试窗口需要显式同步出帧时，参见[宿主对照](docs/architecture/compatibility.md#嵌入式窗口在下一帧前收到按下事件)。

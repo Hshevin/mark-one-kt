@@ -16,7 +16,7 @@ typedef struct {
     KitContext context;
     KitOpenFiles files;
     void (*child_closed)(void *);
-    gboolean hosted, select_all, read_only;
+    gboolean hosted, select_all, read_only, painted_since_map;
     KitGtkClick last;
     GtkWidget *window, *overlay, *canvas, *field, *editor;
     GdkRectangle bounds;
@@ -43,11 +43,19 @@ static unsigned draw_depth;
 static void retire_widget(GtkWidget *widget);
 #include "gtkChild.h"
 
+// A mapped child can signal drawable before its ancestors have had their first
+// allocation. Keep an input-triggered expose out of that interval on every remap.
+static void canvas_unmapped(GtkWidget *canvas, gpointer data) {
+    (void)canvas;
+    ((Kit *)data)->painted_since_map = FALSE;
+}
+
 static gboolean paint(GtkWidget *canvas, cairo_t *cr, gpointer data) {
     Kit *w = data;
     cairo_save(cr);
     ++draw_depth;
     if (!w->hosted) remember_layout(w, cr);
+    else if (gtk_widget_is_drawable(canvas)) w->painted_since_map = TRUE;
     w->events.paint(w->events.owner, cr, gtk_widget_get_allocated_width(canvas),
                     gtk_widget_get_allocated_height(canvas), gtk_widget_get_scale_factor(canvas),
                     marki_system_dark(gtk_widget_get_toplevel(canvas)));
@@ -227,6 +235,7 @@ void *marki_gtk_create(void *owner, void (*draw)(void *, void *, double, double,
     w->events.pointer = input;
     w->hosted = TRUE;
     create_view(w);
+    g_signal_connect(w->canvas, "unmap", G_CALLBACK(canvas_unmapped), w);
     g_object_ref_sink(w->overlay);
     return w;
 }
@@ -238,6 +247,10 @@ void *marki_gtk_widget(void *view) { return ((Kit *)view)->overlay; }
 void marki_gtk_refresh_input(void *view) {
     Kit *w = view;
     if (!w || !w->hosted || !w->canvas || draw_depth || !gtk_widget_is_drawable(w->canvas)) return;
+    if (!w->painted_since_map) {
+        gtk_widget_queue_draw(w->canvas);
+        return;
+    }
     GdkWindow *window = gtk_widget_get_window(w->canvas);
     if (!window || gdk_window_is_destroyed(window)) return;
     g_object_ref(window);
