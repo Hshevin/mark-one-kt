@@ -39,6 +39,7 @@ private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing =
     override fun concat(transform: Affine) = with(transform) { marki_concat(context, a, b, c, d, tx, ty) }
     override fun drawImage(image: RasterImage, region: ImageRegion) = context.image(image, region)
     override fun clipPath(path: VectorPath) = context.path(path, MARKI_PATH_CLIP)
+    override fun fillGradient(box: Rect, gradient: Gradient) = context.gradient(box, gradient)
     override fun fillPath(path: VectorPath, color: Rgba) = context.path(path, MARKI_PATH_FILL, color.toArgb())
     override fun strokePath(path: VectorPath, color: Rgba, width: Double) =
         context.path(path, MARKI_PATH_STROKE, color.toArgb(), width)

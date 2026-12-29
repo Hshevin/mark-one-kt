@@ -10,11 +10,8 @@ internal fun lake(): RasterImage = offscreen(1440, 880, 2.0) { c ->
     val random = Random(17)
 
     fun gradient(top: Int, end: Int, a: Rgba, b: Rgba) {
-        for (y in top until end) {
-            val t = (y - top).toDouble() / (end - top)
-            fun mix(x: Int, y: Int) = (x * (1 - t) + y * t).toInt()
-            c.fill(Rect(0.0, y.toDouble(), 720.0, 1.0), Rgba(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b)))
-        }
+        val box = Rect(0.0, top.toDouble(), 720.0, (end - top).toDouble())
+        c.fill(box, LinearGradient(box.topLeft, Pt(0.0, box.bottom), a, b))
     }
     fun polygon(color: Rgba, vararg points: Int) {
         c.fill(VectorPath {
@@ -25,6 +22,8 @@ internal fun lake(): RasterImage = offscreen(1440, 880, 2.0) { c ->
     }
 
     gradient(0, 250, Rgba(236, 142, 107), Rgba(255, 224, 149))
+    c.fill(Rect(0.0, 0.0, 720.0, 250.0),
+        RadialGradient(Pt(498.0, 142.0), 165.0, cream.withAlpha(165), cream.withAlpha(0)))
     c.circle(Pt(498.0, 142.0), 57.0, cream)
     for (y in listOf(96, 111, 118, 148, 155, 162, 171)) {
         val x = random.nextInt(385, 514).toDouble()

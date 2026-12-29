@@ -287,6 +287,39 @@ int marki_draw_image(void *canvas, KitImage *image, double sx, double sy, double
     return 1;
 }
 
+int marki_gradient(void *canvas, double x, double y, double w, double h,
+                   double x0, double y0, double x1, double y1, double radius,
+                   const double *stops, const double *rgba, int count) {
+    auto target = ((WinCanvas *)canvas)->target;
+    auto colors = (D2D1_GRADIENT_STOP *)calloc(count, sizeof(D2D1_GRADIENT_STOP));
+    if (!colors) return 0;
+    for (int i = 0; i < count; ++i, rgba += 4) {
+        colors[i].position = (float)stops[i];
+        colors[i].color = D2D1::ColorF((float)rgba[0], (float)rgba[1], (float)rgba[2], (float)rgba[3]);
+    }
+    ID2D1GradientStopCollection *collection = nullptr;
+    HRESULT hr = target->CreateGradientStopCollection(colors, count,
+        D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP, &collection);
+    free(colors);
+    if (FAILED(hr)) return 0;
+    auto from = D2D1::Point2F((float)x0, (float)y0);
+    if (radius > 0) {
+        ID2D1RadialGradientBrush *brush = nullptr;
+        D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES props = {from, {0, 0}, (float)radius, (float)radius};
+        hr = target->CreateRadialGradientBrush(&props, nullptr, collection, &brush);
+        if (SUCCEEDED(hr)) target->FillRectangle(rect(x, y, w, h), brush);
+        release(brush);
+    } else {
+        ID2D1LinearGradientBrush *brush = nullptr;
+        D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES props = {from, D2D1::Point2F((float)x1, (float)y1)};
+        hr = target->CreateLinearGradientBrush(&props, nullptr, collection, &brush);
+        if (SUCCEEDED(hr)) target->FillRectangle(rect(x, y, w, h), brush);
+        release(brush);
+    }
+    collection->Release();
+    return SUCCEEDED(hr);
+}
+
 void marki_concat(void *canvas, double a, double b, double c, double d, double tx, double ty) {
     WinCanvas *k = (WinCanvas *)canvas;
     D2D1::Matrix3x2F parent;

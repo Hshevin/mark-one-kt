@@ -55,6 +55,8 @@ internal class ModalCanvas(
             record { (this as DrawingCanvas).drawImage(held, region) }
         }
 
+        override fun fillGradient(box: Rect, gradient: Gradient) =
+            record { (this as DrawingCanvas).fillGradient(box, gradient) }
         override fun fillPath(path: VectorPath, color: Rgba) = record { (this as DrawingCanvas).fillPath(path, color) }
         override fun strokePath(path: VectorPath, color: Rgba, width: Double) =
             record { (this as DrawingCanvas).strokePath(path, color, width) }

@@ -130,6 +130,11 @@ internal class MacCanvas(private val context: CGContextRef) :
         if (path.fillRule == FillRule.EVEN_ODD) CGContextEOClip(context) else CGContextClip(context)
     }
 
+    override fun fillGradient(box: Rect, gradient: Gradient) = isolatedPath {
+        clip(box)
+        context.gradient(gradient)
+    }
+
     override fun fillPath(path: VectorPath, color: Rgba) = isolatedPath {
         path.replay(this)
         CGContextSetFillColorWithColor(context, color.native().CGColor)

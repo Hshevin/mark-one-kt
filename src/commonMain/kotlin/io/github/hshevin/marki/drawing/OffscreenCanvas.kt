@@ -43,6 +43,7 @@ internal class OffscreenCanvas(private var owner: DrawingCanvas?) : DrawingCanva
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
         canvas.text(words, box, size, color, strong, center)
     override fun drawImage(image: RasterImage, region: ImageRegion) = canvas.drawImage(image, region)
+    override fun fillGradient(box: Rect, gradient: Gradient) = canvas.fillGradient(box, gradient)
     override fun fillPath(path: VectorPath, color: Rgba) = canvas.fillPath(path, color)
     override fun strokePath(path: VectorPath, color: Rgba, width: Double) = canvas.strokePath(path, color, width)
     override fun clipPath(path: VectorPath) = canvas.clipPath(path)

@@ -82,6 +82,28 @@ class VectorPath(val fillRule: FillRule = FillRule.NON_ZERO, build: Builder.() -
         internal fun snapshot() = buffer.copyOf(size)
     }
 
+    /** A conservative paint extent. The actual path and its fill rule still define the clip. */
+    internal fun controlBounds(): Rect {
+        var left = Double.POSITIVE_INFINITY
+        var top = Double.POSITIVE_INFINITY
+        var right = Double.NEGATIVE_INFINITY
+        var bottom = Double.NEGATIVE_INFINITY
+        var i = 0
+        while (i < commands.size) {
+            val op = commands[i++]
+            if (op == CLOSE) continue
+            repeat(if (op == CUBIC) 3 else 1) {
+                val x = commands[i++]
+                val y = commands[i++]
+                left = minOf(left, x)
+                top = minOf(top, y)
+                right = maxOf(right, x)
+                bottom = maxOf(bottom, y)
+            }
+        }
+        return Rect(left, top, right - left, bottom - top)
+    }
+
     fun replay(sink: Sink) {
         var i = 0
         fun point() = Pt(commands[i++], commands[i++])

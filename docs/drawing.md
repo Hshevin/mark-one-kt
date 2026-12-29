@@ -2,6 +2,28 @@
 
 [MarkI Lens](../checks/drawing/src/commonMain/kotlin/drawing/Main.kt) 是只依赖公开产物的独立应用。启动时[绘制一张湖景图](../checks/drawing/src/commonMain/kotlin/drawing/Lake.kt)，或用 `--input` 读取本地图片。拖动放大镜或按方向键查看细节。L 切换镜圈，M 镜像，Esc 取消拖动或关闭窗口。放大镜和镜像复用同一张图。[窗口和 PNG 导出](../checks/drawing/src/commonMain/kotlin/drawing/Viewer.kt) 调用同一段 `Scene` 绘制代码。
 
+## 线性与径向渐变
+
+`Canvas` 和 `Scene` 的 `fill` 可填充矩形或矢量路径。坐标沿用当前局部空间，渐变轴不会因裁剪或只重画脏区而缩短。范围外延续两端颜色。把下面的代码放在 `offscreen` 或真实窗口的绘制回调中。
+
+```kotlin
+val sky = LinearGradient(Pt.ZERO, Pt(0.0, 200.0), listOf(
+    GradientStop(0.0, Rgba(42, 82, 125)),
+    GradientStop(0.7, Rgba(226, 137, 101)),
+    GradientStop(1.0, Rgba(255, 225, 151)),
+))
+val light = Rgba(255, 238, 179)
+val glow = RadialGradient(Pt(150.0, 112.0), 80.0, light, light.withAlpha(0))
+val bounds = Rect(0.0, 0.0, 320.0, 200.0)
+canvas.fill(bounds, sky)
+canvas.fill(bounds, glow)
+```
+
+- 每个渐变至少有两个颜色点。在 `0.0..1.0` 内按偏移量严格递增。颜色是非预乘 RGBA，透明度也会插值。线性轴两端须不同，径向半径为正。几何和偏移量应在原生单精度下可区分。
+- `canvas.fill(path, sky)` 遵循路径填充规则。可用 `clipped` 和 `transformed` 叠加裁剪、平移、旋转和非等比缩放。非等比缩放可将径向渐变画成椭圆。
+- AppKit、Cairo、Direct2D 在当前绘制目标上渲染，颜色插值和边缘抗锯齿会有平台差异。旧自管画布需要实现 `DrawingCanvas.fillGradient` 才能绘制渐变。预布局不画渐变。
+- [湖景示例](../checks/drawing/src/commonMain/kotlin/drawing/Lake.kt) 使用两段线性渐变和半透明径向光晕。[像素回归](../src/commonTest/kotlin/io/github/hshevin/marki/drawing/GradientTest.kt) 检查多档缩放、路径孔洞、变换、局部重绘与弹层回放。
+
 ## 运行示例
 
 按[平台工具链说明](../README.md#运行示例)准备 JDK 21 和本机系统库。在仓库根目录执行对应命令。省略 `--smoke` 可交互操作。`--output` 只离屏导出，写入指定文件并重新读取核对，不打开窗口。`--dark` 和 `--mirror` 可单独使用。
