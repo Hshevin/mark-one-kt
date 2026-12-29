@@ -214,8 +214,8 @@ fun Ui.exampleDialog(open: ObservableState<Boolean>, name: TextField) {
 // 校验只返回文字。在事件里保存稳定业务键指向的对象。密码提示中不要包含输入值。
 fun Ui.exampleForm(id: String, name: TextField, save: (String, String) -> Unit) {
     menuButton("language", "Language") {
-        MarkILanguage.entries.map { lang ->
-            MenuEntry("locale.${lang.tag}", lang.tag, checked = MarkILocale.language == lang) { MarkILocale.use(lang) }
+        MarkILocale.availableTags.map { lang ->
+            MenuEntry("locale.$lang", lang, checked = MarkILocale.tag == lang) { MarkILocale.use(lang) }
         }
     }
     form("profile", "个人资料", subject = id, onSubmit = { save(id, name.text) }) {

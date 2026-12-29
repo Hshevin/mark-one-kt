@@ -9,6 +9,41 @@ import kotlin.test.*
 
 /** The host owns the GTK window. Keep ATK references across reordering, replacement and removal. */
 class GtkRegionsTest {
+    @Test fun aRetainedAtkChildTracksTheCurrentLanguage() = memScoped {
+        assertNotEquals(0, start_gtk())
+        val root = GtkAccess({}, { true })
+        val controls = Controls {}
+        val color = Rgba(0, 0, 0)
+        val colors = Colors(color, color, color, color, color, color, color, color, color, color, color)
+        val box = Rect(8.0, 5.0, 128.0, 35.0)
+        val parent = assertNotNull(mount_area(root.widget))
+        fun draw(tag: String) {
+            MarkILocale.use(tag)
+            val scene = controls.scene(Layout, colors, 1.0)
+            controls.describe(scene, box) { scene.button("save", MarkIStrings.save.text, box) {} }
+            root.show(controls)
+        }
+        try {
+            root.show(controls)
+            child_count(root.widget)
+            draw("de-DE")
+            val save = assertNotNull(child(root.widget, 0))
+            defer { release_child(save) }
+            assertEquals("Speichern", child_name(save)?.toKString())
+            draw("ja-JP")
+            assertEquals("保存", child_name(save)?.toKString())
+            MarkILocale.register("it", mapOf(MarkIStrings.save.key to "Salva"))
+            draw("it-CH")
+            assertEquals("Salva", child_name(save)?.toKString())
+            assertEquals(0, defunct(save))
+        } finally {
+            root.close()
+            unmount_area(parent)
+            MarkILocale.unregister("it")
+            MarkILocale.use(MarkILanguage.SIMPLIFIED_CHINESE)
+        }
+    }
+
     @Test fun aReaderRequestWaitingForPaintCannotCrossAPopup() = memScoped {
         assertNotEquals(0, start_gtk())
         var beforeInput: (() -> Unit)? = null

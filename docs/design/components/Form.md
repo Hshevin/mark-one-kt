@@ -29,8 +29,8 @@ import io.github.hshevin.marki.design.*
 
 fun Ui.exampleForm(id: String, name: TextField, save: (String, String) -> Unit) {
     menuButton("language", "Language") {
-        MarkILanguage.entries.map { lang ->
-            MenuEntry("locale.${lang.tag}", lang.tag, checked = MarkILocale.language == lang) { MarkILocale.use(lang) }
+        MarkILocale.availableTags.map { lang ->
+            MenuEntry("locale.$lang", lang, checked = MarkILocale.tag == lang) { MarkILocale.use(lang) }
         }
     }
     form("profile", "个人资料", subject = id, onSubmit = { save(id, name.text) }) {

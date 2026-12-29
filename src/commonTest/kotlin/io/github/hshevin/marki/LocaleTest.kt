@@ -12,7 +12,7 @@ class LocaleTest {
         assertEquals(MarkILanguage.ENGLISH, MarkILocale.match(listOf("zh-TW", "zh-Hant", "en-US", "fr")))
         assertEquals(MarkILanguage.FRENCH, MarkILocale.match(listOf("C", ""), MarkILanguage.FRENCH))
         MarkILocale.useSystem()
-        assertEquals(MarkILocale.match(MarkILocale.systemLanguages), MarkILocale.language)
+        assertEquals(MarkILocale.matchTag(MarkILocale.systemLanguages), MarkILocale.tag)
         val replacements = mutableMapOf(MarkIStrings.closeNamed to "{0} — close")
         MarkILocale.use(MarkILanguage.ENGLISH, replacements)
         replacements.clear()
@@ -25,6 +25,71 @@ class LocaleTest {
         MarkILocale.use(MarkILanguage.FRENCH)
         assertEquals("Fermer A", MarkIStrings.closeNamed("A"))
         assertEquals("Ligne 42", DesignStrings.row(42))
+    }
+
+    @Test fun catalogsAreCompleteAndEveryPlaceholderMatchesItsOwner() {
+        val tags = setOf("zh-Hans", "zh-Hant", "en", "fr", "ja", "ko", "de", "es", "pt")
+        assertEquals(tags, MarkILocale.builtInTags.toSet())
+        val all = MarkIStrings.entries + DesignStrings.entries + DockStrings.entries
+        assertEquals(all.size, all.map { it.key }.toSet().size)
+        for (entry in all) {
+            assertTrue(entry.key.startsWith("marki."))
+            for (tag in tags) {
+                val text = assertNotNull(entry.translated(tag), "$tag / ${entry.key}")
+                entry.validate(text)
+            }
+        }
+        assertEquals(tags, coreTranslations.keys)
+        assertEquals(tags, designTranslations.keys)
+        assertEquals(tags, dockTranslations.keys)
+        for (catalog in listOf(coreTranslations, designTranslations, dockTranslations)) {
+            for (translations in catalog.values) assertEquals(catalog.getValue("en").keys, translations.keys)
+        }
+    }
+
+    @Test fun scriptWinsOverRegionAndUntranslatedKeysNeverCrossScripts() {
+        for ((requested, expected) in mapOf(
+            "ZH_tw.UTF-8" to "zh-Hant", "zh-hk" to "zh-Hant", "zh-MO" to "zh-Hant",
+            "zh-hant-CN" to "zh-Hant", "zh-Hans-TW" to "zh-Hans", "zh" to "zh-Hans",
+            "ZH_sg" to "zh-Hans", "ja-JP-u-ca-japanese" to "ja", "de_AT" to "de",
+            "ko-KR" to "ko", "es-419" to "es", "pt_BR.UTF-8" to "pt",
+        )) assertEquals(expected, MarkILocale.matchTag(listOf("C", requested, "en")), requested)
+        assertEquals("fr", MarkILocale.matchTag(listOf("zh-Latn", "fr-CA")))
+        MarkILocale.use("zh-Hant-CN")
+        assertEquals("儲存", MarkIStrings.save.text)
+        assertEquals("Open", LocalizedString("打开", "Open", "Ouvrir").text)
+        MarkILocale.use("ZH_hans_tw.UTF-8")
+        assertEquals("zh-Hans-TW", MarkILocale.tag)
+        assertEquals("保存", MarkIStrings.save.text)
+        assertFailsWith<IllegalArgumentException> { MarkILocale.use("bad--tag") }
+        assertEquals("zh-Hans-TW", MarkILocale.tag)
+    }
+
+    @Test fun registeredScriptsOverridesAndInvalidPlaceholdersAreResolvedPerKey() {
+        val greeting = LocalizedString("app.greeting", "Hello {0}", mapOf("sr-Latn" to "Zdravo {0}"))
+        val copy = LocalizedString("app.greeting", "Hi {0}")
+        try {
+            val resources = mutableMapOf("app.greeting" to "Pozdrav {0}", "marki.core.save" to "Sačuvaj")
+            MarkILocale.register("sr-Latn", resources)
+            resources.clear()
+            MarkILocale.register("sr-Latn-RS", mapOf("app.greeting" to "Invalid {1}"))
+            assertEquals("sr-Latn-RS", MarkILocale.matchTag(listOf("sr_RS.UTF-8@latin")))
+            assertEquals("fr", MarkILocale.matchTag(listOf("sr-Cyrl", "fr")))
+            MarkILocale.use("sr_RS@latin")
+            assertEquals("Sačuvaj", MarkIStrings.save.text)
+            assertEquals("Pozdrav {0}", greeting("{0}"))
+            assertEquals("Pozdrav X", copy("X"))
+            assertEquals("Cancel", MarkIStrings.cancel.text)
+            MarkILocale.use("sr-Latn", mapOf(copy.key to "Ćao {0}"))
+            assertEquals("Ćao X", greeting("X"))
+            MarkILocale.use("sr-Latn")
+            MarkILocale.unregister("sr-Latn")
+            assertEquals("Zdravo X", greeting("X"))
+            assertEquals("Hi X", copy("X"))
+        } finally {
+            MarkILocale.unregister("sr-Latn")
+            MarkILocale.unregister("sr-Latn-RS")
+        }
     }
 
     private class Host : WindowPeer {

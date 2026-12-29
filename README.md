@@ -4,7 +4,7 @@ MarkI 是一个 Kotlin/Native 桌面 UI 框架。用同一份 Kotlin 代码描�
 
 在 MarkI 布局中嵌入已有的 AppKit、Win32 或 GTK 3 控件时，使用 [NativeViewHost](docs/native-views.md)。示例可通过 `./marki preview NativeView` 运行。
 
-- [界面语言](docs/localization.md) 支持系统语言匹配、简中、英文和法文资源、应用覆盖与运行时切换。
+- [界面语言](docs/localization.md) 支持开放的语言标签、系统匹配、九种内置译文、应用注册和运行时切换。
 - [可选设计系统](docs/design/README.md) 提供主题、声明式布局、组件与 [MarkI Gallery](gallery)。可从 [Agent 入口](AGENTS.md) 或 [公开 API 示例](checks/design) 开始，用 `./marki preview SettingsPanel` 预览，`./marki check` 检查。原有 `Colors` 与自绘方式继续可用。
 - [表格与树](docs/design/data.md) 共用可编辑的数据模型，支持排序、筛选、键盘导航和按可见行列绘制。用 `./marki preview Table --row 100000` 或 `./marki preview Tree` 试用。
 - [局部更新](docs/design/regions.md) 说明可观察状态、区域复用和保留画面的条件。用 `./marki preview Region` 操作同一页里的两组按钮。普通滚动页面会[筛选可见内容](docs/design/paint-viewport.md)，布局会[复用文字测量结果](docs/design/text-measurement.md)。
