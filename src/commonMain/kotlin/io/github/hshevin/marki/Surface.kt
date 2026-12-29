@@ -52,11 +52,6 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         this.content = content
     }
 
-    private data class Placement(
-        val box: Rect, val style: FieldStyle, val density: Double, val id: String,
-        val owner: InputOwner? = null, val subject: String? = null,
-    )
-
     init { MainLoop.start() }
 
     val frameRecovery = FrameRecovery(this)
@@ -74,16 +69,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val timers = mutableSetOf<ViewTimer>()
     internal val frames get() = updates.frames
     private var closeHandlers: MutableSet<() -> Unit>? = null
-    private val fields = linkedMapOf<TextField, Placement>()
-    private var density = 1.0
-    private var placed: Placement? = null
-    private var selectOnAttach = false
-    private var cover: Rect? = null
-    // Declared but temporarily under a higher layer. Keep its editor, not its hit, Tab stop or actions.
-    private var coveredField: TextField? = null
-    private var coveredOwner: InputOwner? = null
-    private var obscured = false
-    private var serial = 0
+    private val editor = SurfaceEditing(this, peer, updates, controls, access)
     private enum class Button { PRIMARY, MIDDLE }
     private var down: Button? = null
     private var waitingForLayout = false
@@ -94,17 +80,15 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     val targets: List<Hit> get() = controls.targets
     /** The requested field may still be waiting for its first frame. */
     var focused: TextField?
-        get() = request?.field
-        private set(value) { request = value?.let(::EditRequest) }
-    internal class EditRequest(val field: TextField) {
-        var transient = false
-    }
-    private var request: EditRequest? = null
-    internal fun requestFor(field: TextField) = request?.takeIf { it.field === field }
-    val editing get() = if (placed != null) focused else null
+        get() = editor.focused
+        private set(value) {
+            if (value == null) editor.finishText() else editor.focus(value)
+        }
+    internal fun requestFor(field: TextField) = editor.request?.takeIf { it.field === field }
+    val editing get() = editor.editing
     /** Last placement in this surface's logical coordinates, including any Scene offsets and clip. */
-    internal val editingBounds: Rect? get() = placed?.box
-    internal val editingId: String? get() = placed?.id
+    internal val editingBounds: Rect? get() = editor.bounds
+    internal val editingId: String? get() = editor.id
     var closed = false
         private set
 
@@ -185,51 +169,25 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         nativeViews?.external(panel != null)
         access.overlay(panel, origin)
     }
-    /** Registered in the current layout, or the focused field temporarily covered by another
-     * layer. Does not imply visibility, accessibility or editability. A modal clears both. */
-    internal fun declares(field: TextField) = field in fields || coveredField === field
-
-    internal fun clearFields() {
-        fields.clear()
-        coveredField = null
-        coveredOwner = null
-    }
+    internal fun declares(field: TextField) = editor.declares(field)
+    internal fun clearFields() = editor.clearFields()
 
     internal fun inputCheckpoint(): () -> Unit {
-        val previous = if (fields.isEmpty()) null else fields.toMap()
-        val covered = coveredField
-        val owner = coveredOwner
+        val restoreFields = editor.checkpoint()
         val receivers = regions.checkpoint
         val restoreModal = access.modalCheckpoint()
         val restoreChildren = nativeViews?.checkpoint()
         return {
             if (!closed) {
-                fields.clear()
-                if (previous != null) fields.putAll(previous)
-                coveredField = covered
-                coveredOwner = owner
+                restoreFields()
                 restoreChildren?.invoke()
                 regions.rollback(receivers)
                 restoreModal()
             }
         }
     }
-    /** Committing an editor can synchronously replace the button, page, or modal. */
-    internal fun afterEditing(hit: Hit, current: () -> Hit?): Hit? {
-        val command = hit.submission
-        if (command != null) return hit.takeIf { request === command && !peer.composing && canAct && hit.owner?.live != false }
-        if (request == null) return hit.takeIf { canAct && hit.owner?.live != false }
-        val token = serial
-        val modal = access.modal
-        val modalOwner = access.modalOwner
-        finishText()
-        fun valid() = canAct && token == serial && request == null && hit.owner?.live != false &&
-            modal == access.modal && modalOwner === access.modalOwner && !access.coveredByHost
-        if (!valid()) return null
-        if (!staleModel && hit in targets) return hit
-        if (!refreshActions() || !valid()) return null
-        return current()?.takeIf(hit::matchesButton)
-    }
+    internal fun afterEditing(hit: Hit, current: () -> Hit?) = editor.afterEditing(hit, current)
+    internal fun submit(action: EditRequest) = editor.submit(action)
 
     internal fun activate(hit: Hit) {
         if (open && hit.owner?.live != false) updates.changing(hit.at) {
@@ -250,22 +208,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         retireAfterDraw = false
         regions.retire()
         controls.retireInputs()
-        fields.entries.removeAll { it.value.owner?.live == false }
-        val retiredCover = coveredOwner?.live == false
-        val previous = serial
-        if (retiredCover) {
-            coveredField = null
-            coveredOwner = null
-        }
         try {
-            access.retireInputs()
-            if (controls.retiredPress) cancelPointer()
-        } finally {
-            try {
-                // Reusing a TextField in a new mount cannot transfer the old native edit token.
-                if (placed?.owner?.live == false || retiredCover && serial == previous) finishText()
-            } finally { nativeViews?.retireInputs() }
-        }
+            editor.retireInputs {
+                access.retireInputs()
+                if (controls.retiredPress) cancelPointer()
+            }
+        } finally { nativeViews?.retireInputs() }
     }
 
     /** A change to the model may make every input target stale. Use [nextFrame] for animation. */
@@ -324,11 +272,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun frame(density: Double, draw: (MutableList<Hit>, String?, String?) -> Unit) {
         if (closed || frameRecovery.failed) return
         val version = updates.beginFrame()
-        this.density = density
+        editor.density = density
         var success = false
         try {
             layout(draw)
-            if (open) arrange()
+            if (open) editor.endFrame()
             if (open) nativeViews?.commit()
             if (open) access.frameReady()
             success = open
@@ -390,176 +338,48 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         failure.cleanUp { controls.clear() }
         failure.cleanUp { access.rejectFrame() }
         failure.cleanUp { nativeViews?.rejectFrame() }
-        failure.cleanUp { updateVisibility() }
+        failure.cleanUp { editor.updateVisibility() }
     }
 
     /** Register a field for this frame, in Tab order. Returns the visible part of its box. */
     fun field(scene: Scene, field: TextField, box: Rect, style: FieldStyle): Rect? =
         namedField(scene, field, box, style, field.id)
 
-    internal fun namedField(scene: Scene, field: TextField, box: Rect, style: FieldStyle, id: String): Rect? {
-        if (scene.fieldCovered(box)) {
-            if (scene.acceptsInput && focused === field) {
-                coveredField = field
-                coveredOwner = scene.inputOwner
-            }
-            return null
-        }
-        val visible = scene.fieldBounds(field, box, focused === field, focused === field && cover == null, id) ?: return null
-        if (scene.acceptsInput) {
-            fields[field] = Placement(visible, style, density, id, scene.inputOwner, scene.scoped(null))
-            if (field === focused) scene.paintTrace?.placement(visible)
-        }
-        return visible
-    }
+    internal fun namedField(scene: Scene, field: TextField, box: Rect, style: FieldStyle, id: String) =
+        editor.namedField(scene, field, box, style, id)
 
     /** Focus a field. Embedded content can request focus before the next frame declares its box. */
-    fun focus(field: TextField) = focus(field, null)
+    fun focus(field: TextField) { focused = field }
 
     /** Request selection once, including when the field is already being edited. */
-    fun focus(field: TextField, selectAll: Boolean) = focus(field, null, selectAll)
+    fun focus(field: TextField, selectAll: Boolean) = editor.focus(field, selectAll)
 
     /** Attach immediately using known view-local bounds, before the next frame registers this field. */
-    fun focus(field: TextField, box: Rect, style: FieldStyle) {
-        val initial = if (box.w > 0 && box.h > 0) Placement(box, style, density, field.id) else null
-        focus(field, initial)
-    }
+    fun focus(field: TextField, box: Rect, style: FieldStyle) = editor.focus(field, box, style)
 
-    private fun canFocus(field: TextField, selectAll: Boolean): Boolean {
-        if (selectAll && peer.composing) return false
-        updates.measureIfNeeded()
-        // Scene.modal() clears earlier registrations. Only its own fields remain.
-        // A separate host overlay owns input outside this scene.
-        if (!open || (relayout != null || access.modal) && field !in fields) return false
-        return !selectAll || !access.coveredByHost
-    }
-
-    internal fun focusFromReader(field: TextField, active: (() -> Boolean)?) = focus(field, null, active = active)
-
-    private fun focus(
-        field: TextField, initial: Placement?, selectAll: Boolean = false, active: (() -> Boolean)? = null,
-    ) {
-        if (!open) return
-        // Keep an already published target distinct from a new, pre-layout focus request.
-        // Ending another edit can synchronously unmount the page selected by Tab or a reader.
-        // An explicit, host-positioned editor may have been present only because its
-        // previous session was focused. A new programmatic request owns its own rectangle.
-        val previous = fields[field]?.takeUnless {
-            initial != null && focused == null && it.owner == null && relayout == null &&
-                !access.modal && !access.coveredByHost
-        }
-        val requested = previous?.owner
-        if (previous != null && staleBindings && staleModel && !refreshActions()) return
-        if (previous != null && fields[field] == null) return
-        if ((focused !== field || selectAll) && !canFocus(field, selectAll)) return
-        nativeViews?.releaseFocus()
-        if (requested?.live == false) return
-        if (focused === field) {
-            controls.unfocus()
-            if (selectAll && !obscured && field !== coveredField) {
-                if (placed == null) selectOnAttach = true else peer.selectAllText()
-            }
-            if (initial != null && placed == null) arrange(initial)
-            return
-        }
-        finishText()
-        if (previous != null && staleModel && !refreshActions()) return
-        if (previous != null && fields[field] == null) return
-        if (!open || focused != null || !canFocus(field, selectAll) || active?.invoke() == false) return
-        access.leave()
-        if (active?.invoke() == false || requested?.live == false) return
-        // An embedded field already owns commands while waiting for its first placement.
-        // A callback can finish and request the very same field again before either is painted.
-        serial++
-        focused = field
-        val session = checkNotNull(request)
-        session.transient = previous == null && (initial != null || relayout == null)
-        selectOnAttach = selectAll
-        if (initial != null || field in fields) arrange(initial)
-        if (initial != null && request === session) updates.editorAttached(session)
-        updates.focusChanged()
-    }
-
-    private fun arrange(initial: Placement? = null) {
-        val owner = focused ?: return
-        if (owner === coveredField) return updateVisibility()
-        val registered = fields[owner]
-        val next = when {
-            initial == null -> registered ?: return finishText()
-            registered == null -> initial
-            else -> initial.copy(id = registered.id, owner = registered.owner, subject = registered.subject)
-        }
-        val old = placed
-        if (next == old) return updateVisibility()
-        placed = next
-        if (old == null) {
-            val token = serial
-            val style = if (selectOnAttach) next.style.copy(selectAll = true) else next.style
-            selectOnAttach = false
-            if (!peer.edit(token, owner, next.box, style)) {
-                if (serial == token && focused === owner) {
-                    placed = null
-                    finishText()
-                }
-                return
-            }
-        } else peer.place(next.box, next.style)
-        updateVisibility()
-    }
+    internal fun focusFromReader(field: TextField, active: (() -> Boolean)?) = editor.focusFromReader(field, active)
 
     /** The native view's origin moved without changing the layout inside it. */
     fun reposition() {
         if (open) nativeViews?.reposition()
-        if (open) placed?.let { peer.place(it.box, it.style) }
+        editor.reposition()
     }
 
     fun cover(area: Rect?) {
         if (closed) return
-        cover = area
+        editor.cover = area
         nativeViews?.cover(area)
         if (area != null) hint.hide()
         access.cover(area != null)
-        updateVisibility()
+        editor.updateVisibility()
     }
 
-    private fun updateVisibility() {
-        val box = placed?.box ?: return
-        val hidden = frameRecovery.failed || coveredField === focused || cover?.intersects(box) == true
-        if (hidden == obscured) return
-        obscured = hidden
-        peer.showEditor(!hidden)
-    }
-
-    fun resume() {
-        if (open && !obscured && editing != null) peer.showEditor(true)
-    }
+    fun resume() = editor.resume()
 
     /** Only the current native editor may report confirmed text. */
-    fun changed(token: Int, text: String) {
-        if (open && serial == token && placed?.owner?.live != false) updates.changing(editingBounds) {
-            if (editing?.update(text) == true) {
-                controls.unfocus()
-                invalidateContent()
-            }
-        }
-    }
+    fun changed(token: Int, text: String) = editor.changed(token, text)
 
-    fun finishText() {
-        val field = focused ?: return
-        val attached = placed
-        // Detaching the native editor may synchronously send text, focus and close notifications.
-        focused = null
-        selectOnAttach = false
-        coveredField = null
-        coveredOwner = null
-        placed = null
-        obscured = false
-        updates.changing(attached?.box) {
-            if (attached != null) peer.endEdit()?.let(field::update)
-            field.onEnd()
-            invalidateContent()
-        }
-    }
+    fun finishText() { focused = null }
 
     // A native menu can run a nested event loop. Never enter it twice or reinterpret a blocked
     // Control-click as a primary press against the old layout.
@@ -571,7 +391,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun context(at: Pt): Boolean {
         if (contextBusy || !at.x.isFinite() || !at.y.isFinite()) return false
         if (!refreshActions()) return false
-        if (contextBlocked || !obscured && editingBounds?.contains(at) == true) return false
+        if (contextBlocked || !editor.obscured && editingBounds?.contains(at) == true) return false
         inContext = true
         try {
             access.cancelPending()
@@ -718,97 +538,27 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val tab = event.name == "tab" && !event.command && !event.alt
         val modal = access.modal
         if (modal || fieldCommand && focused != null || tab && keyboardNavigation) {
-            val editor = focused
-            val token = serial
+            val prior = editor.request
             val ready = refreshActions()
-            if (fieldCommand && editor != null && (editor !== focused || token != serial)) return true
+            if (fieldCommand && prior != null && prior !== editor.request) return true
             if (modal && !access.modal && !event.command && !event.control && !event.alt) {
                 // The menu may already have closed in its action and started cancellable
                 // work. Only a plain Escape can reach the now-current content. Do not
                 // replay activation or navigation against what was behind the menu.
                 if (event.name == "escape" && !event.shift && ready && !peer.composing &&
-                    editor == null && focused == null && !access.coveredByHost) return content.key(event)
-                if (fieldCommand && editor != null && editor !in fields) finishText()
+                    prior == null && focused == null && !access.coveredByHost) return content.key(event)
+                if (fieldCommand && prior != null && !editor.registeredFocus) finishText()
                 return true
             }
             if (!open || access.coveredByHost) return false
             // Menus keep their own keys. A field declared by the top layer uses the same
             // editor, field commands and Tab order as any other field.
-            if (access.modal && focused !in fields && !(tab && fields.isNotEmpty()) &&
+            if (access.modal && !editor.registeredFocus && !(tab && editor.hasFields) &&
                 (!access.navigable || fieldCommand && focused != null)) return regions.key(event, content)
-            if (obscured && !tab) return false
+            if (editor.obscured && !tab) return false
         }
         if (access.navigable && access.key(event)) return true
-        val field = focused
-        if (tab && (field != null || keyboardNavigation || access.modal)) {
-            // An embedded editor may already have focus before its first frame replaces the old Tab order.
-            if (field != null && field !== coveredField && relayout == null && (staleBindings || field !in fields))
-                return placed == null || !field.multiline
-            if (staleBindings && !refreshActions()) return field != null || access.modal
-            if (fields.size == 1 && field != null && field in fields) return !field.multiline
-            if (fields.isEmpty() && field != null && relayout != null) {
-                finishText()
-                return true
-            }
-            if (fields.isNotEmpty()) {
-                val list = fields.keys.toList()
-                val current = list.indexOf(field)
-                val next = if (current == -1 && event.shift) list.lastIndex
-                    else (current + if (event.shift) -1 else 1).mod(list.size)
-                focus(list[next])
-                return true
-            }
-        }
-        if (field != null && field !== coveredField) {
-            val owner = fields[field]?.owner ?: placed?.owner
-            if (fieldCommand) {
-                // An embedded host may replace this already mounted editor in its next
-                // frame. Preserve first-paint commands and IME/multiline editing.
-                if (event.name == "enter" && staleModel && field in fields &&
-                    (event.command || !field.multiline)) return true
-                if (relayout != null && field !in fields) {
-                    finishText()
-                    return true
-                }
-                val token = serial
-                if (regions.fieldKey(field, owner, event, content)) return true
-                // The callback may have closed the view or installed a new editor, even for the same field.
-                if (!open || focused !== field || token != serial) return true
-            }
-            val accepted = event.name == "enter" && (event.command || !field.multiline)
-            if (event.name == "escape" || accepted) {
-                if (accepted) request?.let(::submit) else finishText()
-                return true
-            }
-            if (event.name != "f1" && (!event.command || event.name in editingKeys)) return false
-        }
-        return regions.key(event, content)
-    }
-
-    /** A submit belongs to the editing session that accepted it. The final text and
-     * onEnd may invalidate the layout, synchronously retire this owner or open another edit. */
-    internal fun submit(action: EditRequest) {
-        if (!canAct || request !== action || peer.composing || access.coveredByHost) return
-        val field = action.field
-        val original = fields[field]
-        if (original != null && staleModel) return
-        val owner = original?.owner ?: placed?.owner
-        val token = serial
-        val modal = access.modal
-        val modalOwner = access.modalOwner
-        fun valid() = canAct && serial == token && request == null && owner?.live != false &&
-            !access.coveredByHost && access.modal == modal && access.modalOwner === modalOwner
-        finishText()
-        if (!valid()) return
-        if (original != null) {
-            if (staleModel && !refreshActions() || !valid()) return
-            val next = fields[field]
-            if (next == null) {
-                // A host may declare a temporary editor only while it owns focus.
-                if (!action.transient || owner != null || fields.values.any { it.id == original.id }) return
-            } else if (next.owner !== owner || next.id != original.id || next.subject != original.subject) return
-        }
-        field.onSubmit()
+        return editor.key(event, tab, fieldCommand, content) ?: regions.key(event, content)
     }
 
     fun keyUp(event: Key) { if (canAct) content.keyUp(event) }
@@ -817,28 +567,35 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun close() {
         if (closed) return
         closed = true
-        try {
-            frames.close()
-            timers.toList().forEach { it.cancel() }
-            cancelPointer()
-            finishText()
-        } finally {
-            frameRecovery.onFailure = null
-            regions.close()
-            updates.close()
-            clearFields()
-            val handlers = closeHandlers?.toList()
-            closeHandlers?.clear()
-            closeHandlers = null
-            val children = nativeViews
-            nativeViews = null
-            try { children?.clear() } finally {
-                try { handlers?.forEach { it() } } finally { access.close() }
+        // Closing is irreversible. A failing gesture or disposer must not strand
+        // another editor, reader or child. Preserve the original failure for the caller.
+        var failure: Throwable? = null
+        fun release(action: () -> Unit) {
+            try { action() } catch (other: Throwable) {
+                val prior = failure
+                if (prior == null) failure = other
+                else if (prior is Exception && other !is Exception) {
+                    other.addSuppressed(prior)
+                    failure = other
+                } else if (other !== prior) prior.addSuppressed(other)
             }
         }
-    }
-
-    private companion object {
-        val editingKeys = setOf("a", "c", "x", "v", "z", "y")
+        release(frames::close)
+        for (timer in timers.toList()) release(timer::cancel)
+        release(::cancelPointer)
+        release(::finishText)
+        frameRecovery.onFailure = null
+        regions.close()
+        updates.close()
+        clearFields()
+        val handlers = closeHandlers?.toList()
+        closeHandlers?.clear()
+        closeHandlers = null
+        val children = nativeViews
+        nativeViews = null
+        if (children != null) release(children::clear)
+        handlers?.forEach { release(it) }
+        release(access::close)
+        failure?.let { throw it }
     }
 }

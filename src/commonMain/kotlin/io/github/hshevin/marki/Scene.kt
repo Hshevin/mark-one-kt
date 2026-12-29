@@ -27,7 +27,7 @@ open class Hit(
     // A layout handle can move a live native field without ending its editing session.
     internal var keepsEditor = false
     internal var editor: TextField? = null
-    internal var submission: Surface.EditRequest? = null
+    internal var submission: EditRequest? = null
     internal var previewTrack = false
     internal var owner: InputOwner? = null
     internal var precise: ((Pt) -> Boolean)? = null

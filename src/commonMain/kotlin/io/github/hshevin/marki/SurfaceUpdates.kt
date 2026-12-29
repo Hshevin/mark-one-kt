@@ -98,7 +98,7 @@ internal class SurfaceUpdates(private val surface: Surface, private val peer: Su
 
     private class Action {
         var observed = false
-        var editor: Surface.EditRequest? = null
+        var editor: EditRequest? = null
         var automatic = false
         var sent = false
         var feedback: Rect? = null
@@ -135,7 +135,7 @@ internal class SurfaceUpdates(private val surface: Surface, private val peer: Su
         }
     }
 
-    fun editorAttached(request: Surface.EditRequest) {
+    fun editorAttached(request: EditRequest) {
         if (measure == null && display != null) action?.editor = request
     }
 

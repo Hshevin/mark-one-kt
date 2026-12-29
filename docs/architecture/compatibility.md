@@ -28,6 +28,16 @@ python3 -B tools/validation/contracts.py "build/classes/kotlin/$T/main/klib/mark
 
 检查器接受组成分发包的全部 Kotlin 库，以公开限定名汇总。候选命令将每个库的路径依次列入位置参数，并传 `--baseline "$D/$T.json" --out "$D/$T.diff.json"`。它同时检查 ABI、具名参数、默认值、枚举、密封子类和 GTK 头文件。已公开条目消失、变更或给旧契约引入新的抽象要求时返回失败。此检查不能替代对冻结消费端的实际链接、行为测试或源码审查。
 
+## 每个表面的编辑与输入
+
+独立窗口和嵌入宿主都只持有一份 [Surface](../../src/commonMain/kotlin/io/github/hshevin/marki/Surface.kt)。宿主提供布局或绘制回调，应用继续管理业务对象和快捷键，原生视图管理系统编辑器、窗口句柄和绘图上下文。
+
+- [SurfaceUpdates](../../src/commonMain/kotlin/io/github/hshevin/marki/SurfaceUpdates.kt) 管理模型、布局、画面版本和合并重绘。只有本轮成功布局才确认输入，只有完整绘制才确认画面。它复用帧队列与重绘区域记录。
+- [SurfaceEditing](../../src/commonMain/kotlin/io/github/hshevin/marki/SurfaceEditing.kt) 管理本轮字段、焦点请求、字段遍历、遮挡和已挂载的编辑器。`focused` 可以早于首次排版，`editing` 要等编辑器挂载。每次重新打开同一对象也获得新会话。系统文本回调只认当前编号，Enter、完成按钮以及结束编辑后的动作还要核对会话、挂载对象与模态层。
+- [SurfaceRegions](../../src/commonMain/kotlin/io/github/hshevin/marki/SurfaceRegions.kt) 在本表面内决定弹层、焦点、按键和滚轮的归属。[SurfaceAccess](../../src/commonMain/kotlin/io/github/hshevin/marki/SurfaceAccess.kt) 维护读屏快照、导航和延期的读屏请求。关闭先禁止后续输入，即使某个撤销回调抛错，仍要依次结束编辑、释放其余挂载对象、注销读屏，再报告原错误。
+
+用 `SurfaceEditingLifetimeTest`、`CommitEditingTest`、`SurfaceRegionsTest`、`FrameRecoveryTest` 和 `SurfaceDamageTest` 复验这些边界。GTK 还需运行 `GtkFirstMapTest`，确认切页时即使原生字段已能接收文字，也不会在父容器完成首次分配前强制曝光。
+
 ## 嵌入式窗口在下一帧前收到按下事件
 
 按[宿主接入说明](../../README.md)先验证画面失效后立即按下、移动、取消和再次按下。使用默认的 MacView 或 GtkView 时应连接真实的绘制回调。WinView 只向可见窗口请求已有的绘制。窗口隐藏或无法安全重入时，保留对旧目标的拦截。
