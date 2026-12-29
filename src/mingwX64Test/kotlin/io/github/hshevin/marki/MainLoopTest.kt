@@ -31,6 +31,13 @@ class MainLoopTest {
         }
     }
 
+    @Test fun aLaterModelCorrectionCanStillRecoverAfterATimerUpdate() {
+        val window = start()
+        FrameRecoveryTest().anUnrelatedChangeCannotConsumeRecovery { done ->
+            while (!done()) dispatch(take(window, WM_TIMER))
+        }
+    }
+
     @Test fun delayedHintsFollowTheLiveTargetAndNeverTakeInput() {
         val window = start()
         SemanticsTest().delayedHint { done ->

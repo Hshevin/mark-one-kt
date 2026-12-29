@@ -8,12 +8,17 @@ package io.github.hshevin.marki
 class FrameRecovery internal constructor(private val owner: Surface) {
     /** Called once per failed attempt on the UI thread. Defaults to printing the exception. */
     var onFailure: ((Exception) -> Unit)? = null
+        set(value) {
+            field = value
+            if (value != null || owner.closed) cancelPending()
+        }
     var failed = false
         private set
     private var reporting = false
     private var guarding = false
     private var displayed = false
-    private var usedAutomaticAttempt = false
+    private var nextDelay = 0
+    private var pending: Cancellation? = null
     internal var generation = 0L
         private set
 
@@ -26,7 +31,7 @@ class FrameRecovery internal constructor(private val owner: Surface) {
         guarding = true
         return try {
             draw()
-            if (!outer && displayed && !failed) usedAutomaticAttempt = false
+            if (!outer && displayed && !failed) recovered()
             !failed
         } catch (failure: Exception) {
             report(failure)
@@ -39,16 +44,37 @@ class FrameRecovery internal constructor(private val owner: Surface) {
 
     /** A layout-only callback or a successful request to schedule work is not a recovery. */
     internal fun frameCompleted() {
-        if (guarding) displayed = true else usedAutomaticAttempt = false
+        if (guarding) displayed = true else recovered()
     }
 
-    /** The default reporter allows one new attempt after an actual observed value changes.
-     * Exposure, animation ticks and invalidations alone cannot rearm a broken painter. */
+    private fun cancelPending() {
+        pending?.cancel()
+        pending = null
+    }
+
+    private fun recovered() {
+        nextDelay = 0
+        cancelPending()
+    }
+
+    /** Only an observed write arms a retry. A timer cannot rearm itself. Repeated failures
+     * coalesce later writes and back off, so an unrelated change cannot spend the last chance. */
     internal fun modelChanged(): Boolean {
-        if (!failed || reporting || usedAutomaticAttempt || owner.closed || onFailure != null) return false
-        usedAutomaticAttempt = true
-        failed = false
-        return true
+        if (!failed || reporting || owner.closed || onFailure != null || pending != null) return false
+        val delay = nextDelay
+        nextDelay = if (delay == 0) 250 else minOf(4000, delay * 2)
+        if (delay == 0) {
+            failed = false
+            return true
+        }
+        pending = owner.after(delay) {
+            pending = null
+            if (onFailure == null && failed && !reporting && !owner.closed) {
+                failed = false
+                owner.invalidate()
+            }
+        }
+        return false
     }
 
     private fun report(failure: Exception) {
@@ -60,7 +86,6 @@ class FrameRecovery internal constructor(private val owner: Surface) {
         reporting = true
         generation++
         val handler = onFailure
-        if (handler != null) usedAutomaticAttempt = true
         try {
             if (!owner.closed) owner.rejectFrame(failure)
             if (handler == null) failure.printStackTrace()
@@ -77,6 +102,7 @@ class FrameRecovery internal constructor(private val owner: Surface) {
      * after [onFailure] returns, e.g. from a user action or a posted task. */
     fun retry(): Boolean {
         if (!failed || reporting || owner.closed) return false
+        cancelPending()
         failed = false
         owner.invalidate()
         return true

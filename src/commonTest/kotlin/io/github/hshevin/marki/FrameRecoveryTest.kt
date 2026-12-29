@@ -164,6 +164,53 @@ class FrameRecoveryTest {
         } finally { surface.close() }
     }
 
+    internal fun anUnrelatedChangeCannotConsumeRecovery(pump: (() -> Boolean) -> Unit) {
+        val peer = Peer()
+        val host = Surface(peer, object : SurfaceContent {})
+        val recovery = host.frameRecovery
+        val data = stateOf("ok")
+        val clock = stateOf(0)
+        val observed = UiObservation(host)
+        var attempts = 0
+        fun paint() = recovery.guard {
+            host.frame(1.0) { _, _, _ ->
+                attempts++
+                observed.observe {
+                    clock.value
+                    check(data.value == "ok") { "invalid document" }
+                }
+            }
+        }
+        try {
+            assertTrue(paint())
+            data.value = "bad"
+            assertFalse(paint())
+            clock.value++
+            assertFalse(paint())
+            val before = peer.redraws
+            repeat(20) { clock.value++ }
+            data.value = "ok"
+            host.flushRedraw()
+            assertTrue(recovery.failed)
+            assertEquals(before, peer.redraws)
+            assertEquals(3, attempts)
+            pump { !recovery.failed }
+            host.flushRedraw()
+            assertEquals(before + 1, peer.redraws)
+            assertTrue(paint())
+            assertEquals(4, attempts)
+            data.value = "bad"
+            assertFalse(paint())
+            clock.value++
+            assertFalse(paint())
+            data.value = "ok"
+            assertTrue(recovery.failed)
+            recovery.onFailure = { fail("a custom reporter owns recovery") }
+            assertTrue(recovery.retry())
+            assertTrue(paint())
+        } finally { host.close() }
+    }
+
     @Test fun repeatedFailureOnlyReportsOncePerExplicitAttemptEvenWhenCancelThrows() {
         val surface = Surface(Peer(), object : SurfaceContent {
             override fun cancel() = error("cancel")

@@ -26,6 +26,10 @@ class MainLoopTest {
         SemanticsTest().deferredTextChange(::pump)
     }
 
+    @Test fun aLaterModelCorrectionCanStillRecoverAfterATimerUpdate() {
+        FrameRecoveryTest().anUnrelatedChangeCannotConsumeRecovery(::pump)
+    }
+
     @Test fun delayedHintsFollowTheLiveTargetAndNeverTakeInput() {
         SemanticsTest().delayedHint(::pump)
     }

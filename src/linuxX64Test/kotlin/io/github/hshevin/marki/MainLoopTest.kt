@@ -30,6 +30,10 @@ class MainLoopTest {
         WindowTest().pickerCallbacks(::pumpUntil)
     }
 
+    @Test fun aLaterModelCorrectionCanStillRecoverAfterATimerUpdate() {
+        FrameRecoveryTest().anUnrelatedChangeCannotConsumeRecovery(::pumpUntil)
+    }
+
     @Test fun delayedHintsFollowTheLiveTargetAndNeverTakeInput() {
         SemanticsTest().delayedHint(::pumpUntil)
     }
