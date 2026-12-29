@@ -60,12 +60,22 @@ private fun Ui.copyText(
     }))
 }
 
-// Break at whitespace or before a CJK base character, never in a UTF-16 pair or after a joiner.
-// Leave an unbreakable word intact so the platform can ellipsize it and checks can flag it.
+private const val opening = "（《「『“‘〈【〔［｛〖〘〚([{"
+private const val closing = "）》」』”’〉】〕］｝〗〙〛)]}、。，．：；？！"
+private fun Char.cjkBase(): Boolean = this in '\u3400'..'\u9fff' || this in '\u3041'..'\u3096' ||
+    this in '\u30a1'..'\u30fa' || this in '\uac00'..'\ud7a3'
+
+// Keep a bracket with its contents, even across a run of spaces. Inspect each run only
+// at the following non-space character. Never split UTF-16 pairs, joined emoji or Latin IDs.
 private fun String.breakBefore(i: Int): Boolean {
     val c = this[i]
-    return this[i - 1].isWhitespace() || this[i - 1] != '\u200d' &&
-        (c in '\u3400'..'\u9fff' || c in '\u3041'..'\u3096' || c in '\u30a1'..'\u30fa' || c in '\uac00'..'\ud7a3')
+    if (c.isWhitespace() || c in closing) return false
+    var left = i - 1
+    while (left >= 0 && this[left].isWhitespace()) left--
+    if (left < 0 || this[left] in opening) return false
+    if (left < i - 1) return true
+    if (this[left] == '\u200d') return false
+    return c.cjkBase() || c in opening && (c.code > 127 || this[left].cjkBase())
 }
 
 private fun Scene.directMeasure(words: String, style: TextStyle): Double {
