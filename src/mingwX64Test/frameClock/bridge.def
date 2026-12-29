@@ -9,6 +9,7 @@ void driver_visible(void *window, int value);
 void driver_allow(void *window, int value);
 void driver_retire(void *window);
 void driver_move(void *window);
+void driver_output(int index, int available);
 int driver_hooked(void *window);
 int driver_attempts(void);
 int driver_submissions(void);

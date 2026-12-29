@@ -61,6 +61,7 @@ private class Host {
 
 private fun failedReference(): WeakReference<SystemFrameClock> {
     val clock = SystemFrameClock(hwnd = first)
+    clock.refresh(requested = true)
     check(!clock.visible)
     return WeakReference(clock)
 }
@@ -227,10 +228,36 @@ private fun workerFailures() {
     println("Worker rejection and lost wake-up: fallback and fresh native signal passed")
 }
 
+private fun newOutputAfterFailure() {
+    for (duringFallback in listOf(false, true)) {
+        val host = Host()
+        driver_output(0, 0)
+        host.request()
+        host.complete()
+        check(host.delay == 17)
+        if (!duringFallback) host.fire()
+        val previous = host.calls
+        driver_parent(leftPanel, rightPanel)
+        driver_output(1, 1)
+        // No paint or window message to notify the queue before its next visibility check.
+        if (duringFallback) host.fire() else host.request()
+        check(hooked(right) && !hooked(left) && driver_pending() == 1 && host.delay == 80)
+        host.verify(previous)
+        host.complete()
+        host.verify(previous + 1)
+        check(host.frames.lastSource == FrameSource.DXGI_VBLANK)
+        host.close()
+        driver_parent(leftPanel, left)
+        driver_output(0, 1)
+    }
+    println("Silent output migration: request and fallback both discard the previous output's backoff")
+}
+
 fun main() {
     failedOpen()
     cancellation()
     migration()
     reparent()
     workerFailures()
+    newOutputAfterFailure()
 }

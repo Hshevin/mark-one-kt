@@ -4,7 +4,7 @@
 // expose one output each. The selected output belongs to the factory's original binding.
 using HMONITOR = const char *;
 static constexpr char firstMonitor[] = "first", secondMonitor[] = "second";
-static HMONITOR lastWait;
+static HMONITOR lastWait, failedMonitor;
 static int liveObjects;
 
 template<class T> struct Resource {
@@ -18,7 +18,7 @@ struct IDXGIOutput : Resource<IDXGIOutput> {
     HMONITOR monitor;
     explicit IDXGIOutput(HMONITOR m) : monitor(m) {}
     int GetDesc(DXGI_OUTPUT_DESC *desc) { *desc = {true, monitor}; return 0; }
-    int WaitForVBlank() { lastWait = monitor; return 0; }
+    int WaitForVBlank() { lastWait = monitor; return monitor == failedMonitor ? -1 : 0; }
 };
 
 struct IDXGIAdapter1 : Resource<IDXGIAdapter1> {

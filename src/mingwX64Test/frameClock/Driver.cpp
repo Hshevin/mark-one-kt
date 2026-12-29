@@ -130,6 +130,10 @@ void driver_visible(void *window, int value) { ((HWND)window)->shown = value; }
 void driver_allow(void *window, int value) { ((HWND)window)->allowHook = value; }
 void driver_retire(void *window) { ((HWND)window)->send(WM_NCDESTROY); }
 void driver_move(void *window) { ((HWND)window)->send(WM_WINDOWPOSCHANGED); }
+void driver_output(int index, int available) {
+    screen = index ? secondMonitor : firstMonitor;
+    failedMonitor = available ? nullptr : screen;
+}
 int driver_hooked(void *window) { return ((HWND)window)->hook != nullptr; }
 int driver_attempts() { return hookAttempts; }
 int driver_submissions() { return submissions; }

@@ -26,17 +26,13 @@ internal class SystemFrameClock(
     private var retryAt: TimeMark? = null
     private var backoff = INITIAL_RETRY_MS
 
-    override val visible: Boolean
-        get() {
-            if (closed) return false
-            sync()
-            return showing
-        }
+    override val visible get() = !closed && showing
 
     override val visibilityRetryMs: Int?
         get() = retryAt?.let { ceil(-it.elapsedNow().toDouble(DurationUnit.MILLISECONDS)).toInt().coerceAtLeast(1) }
 
-    override fun refresh(): Boolean = !closed && (handle != null || retryAt != null) && sync()
+    override fun refresh(requested: Boolean): Boolean =
+        !closed && (requested || handle != null || retryAt != null) && sync()
 
     /** Detach even when the new host is hidden or there are no animation requests. */
     fun attach(target: COpaquePointer) {

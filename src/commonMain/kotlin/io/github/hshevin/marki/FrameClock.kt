@@ -16,8 +16,8 @@ internal interface FrameClock {
     val visible: Boolean
     /** Only needed while hidden and unable to observe the host. Never requests a redraw. */
     val visibilityRetryMs: Int? get() = null
-    /** Check for silent changes to an embedding hierarchy during a host paint. */
-    fun refresh(): Boolean = false
+    /** Poll the binding before reading visible. An idle host paint must not open a new source. */
+    fun refresh(requested: Boolean = false): Boolean = false
     var changed: (() -> Unit)?
     fun request(ready: (Long) -> Unit): Boolean
     fun cancel()
@@ -61,10 +61,14 @@ internal class FrameQueue(
 
     fun changed() {
         stop()
+        resetTiming()
+        arm()
+    }
+
+    private fun resetTiming() {
         lastNative = 0L
         fallbackUntil = null
         retryAt = null
-        arm()
     }
 
     /** A host may resume drawing a child directly without sending it a window message. */
@@ -105,8 +109,17 @@ internal class FrameQueue(
         }
     }
 
-    private fun visible(): Boolean {
+    private fun visible(delivering: Boolean = false): Boolean {
         val current = clock ?: return true
+        // A silent reparent can be discovered by a request or timer before any host paint.
+        // Neither a late signal nor the previous output's retry deadline belongs to the new one.
+        if (current.refresh(requested = true)) {
+            resetTiming()
+            if (delivering) {
+                arm()
+                return false
+            }
+        }
         if (current.visible) return true
         val delay = current.visibilityRetryMs ?: return false
         val id = ++generation
@@ -166,7 +179,7 @@ internal class FrameQueue(
 
     private fun deliver(source: FrameSource, nanos: Long) {
         stop()
-        if (!visible()) return
+        if (!visible(delivering = true)) return
         val group = waiting ?: return
         waiting = null
         lastSource = source
