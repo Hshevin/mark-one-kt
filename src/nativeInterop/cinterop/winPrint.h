@@ -108,10 +108,10 @@ static int spoolPages(PRINTDLGW &dialog, const char *title, void *owner, KitPagi
 int marki_print(void *window, void *owner, const char *title, int paper, int landscape, KitPaginate paginate,
                 KitPrintPage draw, const char *output, char **error) {
     if (output) return printMetafiles(owner, paginate, draw, output, paper, landscape);
-    if (!window || !((Kit *)window)->window) return -1;
+    if (!IsWindow((HWND)window)) return -1;
     PRINTDLGW dialog = {};
     dialog.lStructSize = sizeof(dialog);
-    dialog.hwndOwner = ((Kit *)window)->window;
+    dialog.hwndOwner = (HWND)window;
     suggestPaper(dialog, paper, landscape);
     dialog.Flags = PD_RETURNDC | PD_NOSELECTION | PD_USEDEVMODECOPIESANDCOLLATE;
     dialog.nMinPage = dialog.nFromPage = 1;

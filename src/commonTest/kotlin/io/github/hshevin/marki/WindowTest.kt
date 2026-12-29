@@ -107,6 +107,34 @@ class WindowTest {
         assertEquals(3, calls)
     }
 
+    internal fun parentDialogs(pump: (() -> Boolean) -> Unit) {
+        val options = SaveFileOptions("Save", "draft")
+        val document = PrintDocument("Proof", paginate = { 1 }) { _, _ -> fail() }
+        var response: ((String?) -> Unit)? = null
+        val borrowed = NativeDialogs(object : DialogPeer {
+            override val dialogOwner: Any = peer
+            override fun showSave(options: SaveFileOptions, done: (String?) -> Unit) { response = done }
+        })
+        val other = NativeDialogs(peer)
+        assertTrue(borrowed.chooseSaveFile(options) { fail("Retired owner") })
+        assertFalse(win.print(document) { fail() })
+        assertFalse(other.chooseSaveFile(options) { fail() })
+        assertNull(win.chooseFile("Nested"))
+        pump { response != null }
+        borrowed.close()
+        assertFalse(other.print(document) { fail() })
+        response!!("late")
+        assertTrue(other.chooseSaveFile(options) { fail() })
+        other.close()
+        printing = { PrintResult.Cancelled }
+        var completed = false
+        assertTrue(win.print(document) { completed = it == PrintResult.Cancelled })
+        response!!("duplicate")
+        assertFalse(win.chooseDirectory("nested") { fail() })
+        pump { completed }
+        win.closed()
+    }
+
     internal fun printCallbacks(pump: (() -> Boolean) -> Unit) {
         val doc = PrintDocument("Test pages", paginate = { 2 }) { _, _ -> fail() }
         var result: PrintResult? = null

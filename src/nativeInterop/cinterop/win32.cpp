@@ -72,6 +72,40 @@ struct Kit {
     WinTarget target;
 };
 
+void *marki_dialog_parent(void *window) { return ((Kit *)window)->window; }
+
+struct DialogWatch {
+    HWND parent;
+    void *owner;
+    void (*closed)(void *);
+};
+
+static LRESULT CALLBACK dialogParentMessage(HWND window, UINT message, WPARAM wp, LPARAM lp,
+                                            UINT_PTR, DWORD_PTR data) {
+    if (message == WM_DESTROY || message == WM_NCDESTROY) {
+        auto watch = (DialogWatch *)data;
+        watch->closed(watch->owner); // removes and frees the subclass
+    }
+    return DefSubclassProc(window, message, wp, lp);
+}
+
+void *marki_dialog_watch(void *parent, void *owner, void (*closed)(void *)) {
+    auto window = (HWND)parent;
+    if (GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId()) return nullptr;
+    auto watch = (DialogWatch *)malloc(sizeof(DialogWatch));
+    if (!watch) return nullptr;
+    *watch = {window, owner, closed};
+    if (SetWindowSubclass(window, dialogParentMessage, (UINT_PTR)watch, (DWORD_PTR)watch)) return watch;
+    free(watch);
+    return nullptr;
+}
+
+void marki_dialog_unwatch(void *monitor) {
+    auto watch = (DialogWatch *)monitor;
+    RemoveWindowSubclass(watch->parent, dialogParentMessage, (UINT_PTR)watch);
+    free(watch);
+}
+
 #include "winPrint.h"
 #include "winDesktop.h"
 #include "winChild.h"
@@ -1083,7 +1117,7 @@ char *marki_paste(void *window) {
 // The shell checks the final name, including any extension it supplied. Do not rewrite it after Show.
 char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
                         int initial, const char *, const char *, const char *, const char *) {
-    HWND parent = ((Kit *)window)->window;
+    HWND parent = (HWND)window;
     HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     IFileSaveDialog *dialog = nullptr;
     char *result = nullptr;

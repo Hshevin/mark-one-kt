@@ -27,3 +27,4 @@
 
 typedef int (*KitMacPaginate)(void *owner, double width, double height, double x, double y, double w, double h);
 typedef int (*KitMacPrintPage)(void *owner, void *context, int page);
+typedef void (*KitMacPrintReady)(void *owner, void *settings, int accepted);

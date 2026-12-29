@@ -115,10 +115,38 @@ static int marki_mac_png(CGImageRef image, NSString *path) {
 #import "macPrint.h"
 
 static int marki_mac_print(void *owner, NSString *title, double width, double height, int landscape,
-                           KitMacPaginate paginate, KitMacPrintPage draw, NSString *output) {
+                           KitMacPaginate paginate, KitMacPrintPage draw, NSString *output, void *settings) {
     @try {
-        return marki_mac_print_job(owner, title, width, height, landscape, paginate, draw, output);
+        return marki_mac_print_job(owner, title, width, height, landscape, paginate, draw, output, settings);
     } @catch (NSException *exception) {
         return -1;
+    }
+}
+
+// The print panel may outlive the action that opened it. Retain only the private
+// settings and the callback context until the sheet completes.
+static void marki_mac_print_sheet(NSWindow *parent, double width, double height, int landscape,
+                                  void *owner, KitMacPrintReady ready) {
+    NSPrintInfo *info = nil;
+    @try {
+        info = [[NSPrintInfo alloc] initWithDictionary:@{}];
+        if (width > 0) info.paperSize = NSMakeSize(width, height);
+        if (landscape >= 0)
+            info.orientation = landscape ? NSPaperOrientationLandscape : NSPaperOrientationPortrait;
+        NSPrintPanel *panel = [NSPrintPanel printPanel];
+        panel.options |= NSPrintPanelShowsPageRange | NSPrintPanelShowsOrientation | NSPrintPanelShowsPaperSize;
+        if (@available(macOS 14.0, *)) {
+            [panel beginSheetUsingPrintInfo:info onWindow:parent completionHandler:^(NSPrintPanelResult result) {
+                ready(owner, (__bridge void *)info, result == NSPrintPanelResultPrinted);
+            }];
+        } else {
+            ready(owner, (__bridge void *)info, [panel runModalWithPrintInfo:info] == NSModalResponseOK);
+        }
+    } @catch (NSException *exception) {
+        ready(owner, NULL, -1);
+    } @finally {
+#if !__has_feature(objc_arc)
+        [info release];
+#endif
     }
 }

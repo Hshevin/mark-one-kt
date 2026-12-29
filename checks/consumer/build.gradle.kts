@@ -38,7 +38,6 @@ kotlin {
     }
     sourceSets {
         commonMain.dependencies { implementation("io.github.hshevin:mark-one-kt:0.1.0-SNAPSHOT") }
-        linuxX64Test.dependencies { implementation(kotlin("test")) }
-        mingwX64Test.dependencies { implementation(kotlin("test")) }
+        commonTest.dependencies { implementation(kotlin("test")) }
     }
 }

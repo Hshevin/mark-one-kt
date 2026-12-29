@@ -10,7 +10,6 @@ static gboolean test_margins(GtkPrintContext *ctx, double *t, double *b, double 
     *l = 37; *t = 11; *r = 53; *b = 23;
     return TRUE;
 }
-typedef struct { GtkWidget *window; } Kit;
 #define gtk_print_context_get_hard_margins test_margins
 #include "gtkPrint.h"
 #undef gtk_print_context_get_hard_margins

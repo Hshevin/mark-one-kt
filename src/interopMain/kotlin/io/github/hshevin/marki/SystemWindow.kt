@@ -6,7 +6,7 @@ import io.github.hshevin.marki.system.*
 import kotlinx.cinterop.*
 
 private fun Boolean.flag() = if (this) 1 else 0
-private fun CPointer<ByteVar>?.takeString(): String? {
+internal fun CPointer<ByteVar>?.takeString(): String? {
     val data = this ?: return null
     try { return data.toKString() } finally { marki_dispose(data) }
 }
@@ -126,7 +126,7 @@ internal abstract class SystemSurface : SurfacePeer {
     override fun copy(text: String) = marki_copy(handle, text) != 0
 }
 
-internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowContent) : SystemSurface(), WindowPeer {
+internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowContent) : SystemSurface(), WindowPeer, SystemDialogPeer {
     override val nativeCallbacks get() = true
     override lateinit var handle: COpaquePointer
     override val layoutCanvas: Canvas by lazy { SystemLayout(window = handle) }
@@ -158,23 +158,11 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
     override fun redrawArea(area: Rect) {
         if (::handle.isInitialized && !disposed) marki_invalidate_area(handle, area.x, area.y, area.w, area.h)
     }
-    override fun print(session: PrintSession) = systemPrint(session, handle)
+    override val dialogOwner get() = checkNotNull(marki_dialog_parent(handle))
     override fun updateTitle(title: String) { if (::handle.isInitialized && !disposed) marki_title(handle, title) }
     override fun paste() = marki_paste(handle).takeString()
     override fun chooseFile(title: String) =
         marki_choose(handle, title, 0, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
-    override fun chooseSaveFile(options: SaveFileOptions): String? = memScoped {
-        val types = options.types
-        val filters = if (types.isEmpty()) null else allocArray<KitSaveType>(types.size) { index ->
-            val type = types[index]
-            name = type.name.cstr.ptr
-            pattern = type.extensions.joinToString(";") { "*.$it" }.cstr.ptr
-            extension = type.extensions.first().cstr.ptr
-        }
-        marki_choose_save(handle, options.title, options.suggestedName, filters, types.size, options.initialType,
-            MarkIStrings.cancel.text, MarkIStrings.save.text, MarkIStrings.overwrite.text, MarkIStrings.replace.text)
-            .takeString()
-    }
     override fun chooseDirectory(title: String) =
         marki_choose(handle, title, 1, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
     override fun confirm(message: String, accept: String, cancel: String) = marki_confirm(handle, message, accept, cancel) != 0

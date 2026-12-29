@@ -32,6 +32,42 @@ typedef struct {
 } Kit;
 
 #include "gtkAccess.h"
+void *marki_dialog_parent(void *window) { return ((Kit *)window)->window; }
+
+void *marki_gtk_toplevel(void *widget) {
+    GtkWidget *root = gtk_widget_get_toplevel(GTK_WIDGET(widget));
+    return GTK_IS_WINDOW(root) && !gtk_widget_in_destruction(root) ? root : NULL;
+}
+
+typedef struct {
+    GtkWidget *parent;
+    gulong signal;
+    void *owner;
+    void (*closed)(void *);
+} GtkDialogWatch;
+
+static void dialog_parent_destroyed(GtkWidget *parent, gpointer data) {
+    (void)parent;
+    GtkDialogWatch *watch = data;
+    watch->closed(watch->owner);
+}
+
+void *marki_dialog_watch(void *parent, void *owner, void (*closed)(void *)) {
+    if (marki_gtk_toplevel(parent) != parent) return NULL;
+    GtkDialogWatch *watch = g_new0(GtkDialogWatch, 1);
+    watch->parent = parent;
+    watch->owner = owner;
+    watch->closed = closed;
+    watch->signal = g_signal_connect(parent, "destroy", G_CALLBACK(dialog_parent_destroyed), watch);
+    return watch;
+}
+
+void marki_dialog_unwatch(void *monitor) {
+    GtkDialogWatch *watch = monitor;
+    g_signal_handler_disconnect(watch->parent, watch->signal);
+    g_free(watch);
+}
+
 #include "gtkPrint.h"
 #include "gtkDesktop.h"
 #include "gtkFrame.h"
@@ -595,9 +631,11 @@ static void save_filter_changed(GtkFileChooser *chooser, GParamSpec *property, g
 
 char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
                         int initial, const char *cancel, const char *save, const char *overwrite, const char *replace) {
-    GtkWindow *parent = GTK_WINDOW(((Kit *)window)->window);
+    GtkWindow *parent = GTK_WINDOW(window);
     GtkWidget *panel = gtk_file_chooser_dialog_new(title, parent, GTK_FILE_CHOOSER_ACTION_SAVE,
         cancel, GTK_RESPONSE_CANCEL, save, GTK_RESPONSE_ACCEPT, NULL);
+    g_object_ref(panel);
+    gtk_window_set_destroy_with_parent(GTK_WINDOW(panel), TRUE);
     GtkFileChooser *chooser = GTK_FILE_CHOOSER(panel);
     marki_gtk_prepare_chooser(panel);
     gtk_file_chooser_set_local_only(chooser, TRUE);
@@ -624,18 +662,22 @@ char *marki_choose_save(void *window, const char *title, const char *name, const
         g_free(selected); g_free(dir); g_free(base); g_free(final);
         if (g_file_test(path, G_FILE_TEST_IS_DIR)) { g_free(path); path = NULL; continue; }
         if (!g_file_test(path, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK)) break;
-        GtkWidget *confirm = gtk_message_dialog_new(GTK_WINDOW(panel), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING,
+        GtkWidget *confirm = gtk_message_dialog_new(GTK_WINDOW(panel), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, GTK_MESSAGE_WARNING,
             GTK_BUTTONS_NONE, "%s", overwrite);
+        g_object_ref(confirm);
         gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(confirm), "%s", path);
         gtk_dialog_add_buttons(GTK_DIALOG(confirm), cancel, GTK_RESPONSE_CANCEL, replace, GTK_RESPONSE_ACCEPT, NULL);
         gboolean accepted = gtk_dialog_run(GTK_DIALOG(confirm)) == GTK_RESPONSE_ACCEPT;
         gtk_widget_destroy(confirm);
+        g_object_unref(confirm);
+        if (!gtk_widget_get_visible(panel)) { g_free(path); path = NULL; break; }
         if (accepted) break;
         g_free(path);
         path = NULL;
     }
-    g_signal_handler_disconnect(chooser, changed);
+    if (g_signal_handler_is_connected(chooser, changed)) g_signal_handler_disconnect(chooser, changed);
     gtk_widget_destroy(panel);
+    g_object_unref(panel);
     return path;
 }
 

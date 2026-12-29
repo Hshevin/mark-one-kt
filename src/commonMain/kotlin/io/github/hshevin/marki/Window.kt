@@ -59,16 +59,14 @@ interface FileWindowContent : WindowContent {
 /** Call on the main thread. The system event loop runs until this window closes. */
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
-internal interface WindowPeer : SurfacePeer {
+internal interface WindowPeer : SurfacePeer, DialogPeer {
     val nativeCallbacks: Boolean get() = false
     val desktop: DesktopWindow? get() = null
     // A pre-paint input pass has no drawing context but must lay out the same hit targets.
     val layoutCanvas: Canvas get() = LayoutCanvas
-    fun print(session: PrintSession): PrintResult = PrintResult.Failed("Printing unavailable on this host")
     fun updateTitle(title: String) {}
     fun paste(): String?
     fun chooseFile(title: String): String?
-    fun chooseSaveFile(options: SaveFileOptions): String? = null
     fun chooseDirectory(title: String): String? = null
     fun confirm(message: String, accept: String, cancel: String): Boolean
     fun requestClose()
@@ -118,6 +116,7 @@ class Window internal constructor(
 ) {
     private enum class State { STARTING, OPEN, ASKING, ACCEPTED, CLOSED }
     private var state = State.STARTING
+    private val dialogs = NativeDialogs(peer) { open }
     private var lastBounds: Rect? = null
     private var scale = 1.0
     val isEditing get() = surface.editing != null
@@ -180,53 +179,27 @@ class Window internal constructor(
     fun invalidateArea(area: Rect) { if (open) surface.invalidateArea(area) }
     fun copy(text: String) = open && surface.copy(text)
     fun paste(): String? = if (open) peer.paste() else null
-    private var picking = false
 
     /** Synchronous entry points for callers outside system action callbacks. */
-    fun chooseFile(title: String): String? = pick { peer.chooseFile(title) }
-    fun chooseSaveFile(options: SaveFileOptions): String? = pick { peer.chooseSaveFile(options) }
-    fun chooseDirectory(title: String): String? = pick { peer.chooseDirectory(title) }
+    fun chooseFile(title: String): String? = dialogs.pick { peer.chooseFile(title) }
+    fun chooseSaveFile(options: SaveFileOptions): String? = dialogs.pick { peer.chooseSaveFile(options) }
+    fun chooseDirectory(title: String): String? = dialogs.pick { peer.chooseDirectory(title) }
 
     /** Open after returning from the current input or screen-reader request.
      * False means the window is closed or already has a picker. Cancellation returns null.
      * Closing the window discards any pending request or result. */
-    fun chooseFile(title: String, result: (String?) -> Unit) = queueDialog({ peer.chooseFile(title) }, result)
-    fun chooseDirectory(title: String, result: (String?) -> Unit) = queueDialog({ peer.chooseDirectory(title) }, result)
+    fun chooseFile(title: String, result: (String?) -> Unit) =
+        dialogs.queue(result) { _, done -> done(peer.chooseFile(title)) }
+    fun chooseDirectory(title: String, result: (String?) -> Unit) =
+        dialogs.queue(result) { _, done -> done(peer.chooseDirectory(title)) }
 
     /** Offer native format selection and overwrite confirmation. Never creates or writes a file. */
     fun chooseSaveFile(options: SaveFileOptions, result: (String?) -> Unit) =
-        queueDialog({ peer.chooseSaveFile(options) }, result)
+        dialogs.chooseSaveFile(options, result)
 
     /** Present the system print dialog after the current event. Like file selection,
      * this returns false when busy or closed and drops results after the window closes. */
-    fun print(document: PrintDocument, result: (PrintResult) -> Unit): Boolean = queueDialog({
-        val session = PrintSession(document) { open }
-        session.run { peer.print(session) }
-    }, result)
-
-    private fun pick(show: () -> String?): String? {
-        if (!open || picking) return null
-        picking = true
-        return try { show().takeIf { open } } finally { picking = false }
-    }
-
-    private fun <T> queueDialog(show: () -> T, result: (T) -> Unit): Boolean {
-        if (!open || picking) return false
-        picking = true
-        try {
-            post {
-                val value = try {
-                    if (!open) return@post
-                    show()
-                } finally { picking = false }
-                if (open) result(value)
-            }
-        } catch (failure: Throwable) {
-            picking = false
-            throw failure
-        }
-        return true
-    }
+    fun print(document: PrintDocument, result: (PrintResult) -> Unit) = dialogs.print(document, result)
 
     fun confirm(message: String, accept: String, cancel: String) =
         (open || state == State.ASKING) && peer.confirm(message, accept, cancel)
@@ -317,6 +290,7 @@ class Window internal constructor(
     internal fun closed() {
         if (state == State.CLOSED) return
         state = State.CLOSED
+        dialogs.parentClosed()
         surface.close()
         content.closed()
     }

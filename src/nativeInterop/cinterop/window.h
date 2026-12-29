@@ -123,6 +123,10 @@ int marki_edit(void *window, int token, const char *label, const char *value, in
              int read_only, int password);
 void marki_place(void *window, double x, double y, double w, double h, int background, int foreground);
 void marki_editor_label(void *window, const char *label);
+// A Kit is private to standalone hosts. Panel implementations only borrow the native parent.
+void *marki_dialog_parent(void *window);
+void *marki_dialog_watch(void *parent, void *owner, void (*closed)(void *));
+void marki_dialog_unwatch(void *watch);
 // Page and count are 1-based. Zero from either callback cancels the operation.
 typedef int (*KitPaginate)(void *owner, double width, double height, double x, double y, double w, double h);
 typedef int (*KitPrintPage)(void *owner, void *context, int page);

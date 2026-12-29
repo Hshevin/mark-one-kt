@@ -20,3 +20,24 @@ val queued = window.chooseSaveFile(request) { path ->
 - 框架仅选择位置，不创建文件、不截断已有文件。用户在面板中确认覆盖后，目标仍可能被其他进程更改。授权检查、冲突处理、写入和错误反馈由应用负责。
 
 [MarkI Notes](../sample/src/commonMain/kotlin/sample/Notes.kt) 的「选择另存位置」只显示路径。传入 `--save-probe` 可单独打开面板并打印选择结果。Linux 的 [隔离验证](../sample/check-save-linux.sh) 使用 Xvfb、xdotool 和临时目录测试取消、补齐扩展名和覆盖保护。
+
+## 应用自管的原生窗口
+
+在窗口创建后，由宿主 UI 线程调用平台入口 `nativeDialogs(parent)`，保存返回的 `NativeDialogs`。无需为面板另外创建 MarkI 窗口。
+
+| 平台 | parent | 独立编译和生命周期示例 |
+| --- | --- | --- |
+| AppKit | 宿主持有的 `NSWindow`，也可取已挂载视图的 `window` | [AppKitDialogsTest](../checks/consumer/src/macosArm64Test/kotlin/consumer/AppKitDialogsTest.kt) |
+| Windows | 顶层原生 `HWND`，例如传给 `WinView` 的窗口句柄 | [WinDialogsTest](../checks/consumer/src/mingwX64Test/kotlin/consumer/WinDialogsTest.kt) |
+| GTK 3 | `GtkWindow*` 或已装入窗口的 `GtkView.widget` | [GtkDialogsTest](../checks/consumer/src/linuxX64Test/kotlin/consumer/GtkDialogsTest.kt) |
+
+Windows 和 GTK 平台入口使用 Kotlin/Native 的 `ExperimentalForeignApi`。在公共代码中可把绑定传给事件处理函数。
+
+```kotlin
+fun chooseCopy(dialogs: NativeDialogs, receive: (String?) -> Unit): Boolean {
+    val options = SaveFileOptions("导出副本", "Copy.pdf", listOf(SaveFileType("PDF", "pdf")))
+    return dialogs.chooseSaveFile(options, receive)
+}
+```
+
+同一父窗口内，各绑定的保存和[打印](printing.md)共用一个排队位置。回调开始前释放该位置，允许从结果继续打开下一个面板。绑定在创建时确定父窗口。移动标签到另一个窗口时，应先关闭旧绑定，再用新父窗口绑定。关闭绑定不会关窗，也不会销毁仍在使用的系统面板，迟到结果会被丢弃。父窗口关闭时自动撤销绑定。宿主提前移除功能时主动调用 `dialogs.close()`。业务目标在同一窗口内替换后，应用仍须自己核对目标。

@@ -57,3 +57,7 @@ out=$(mktemp -d "$PWD/tmp/gtk-print.XXXXXX")
 cc -Isrc/nativeInterop/cinterop src/linuxX64Test/print-margins.c $(pkg-config --cflags --libs gtk+-3.0) -lm -o "$out/check"
 (cd "$out" && xvfb-run -a ./check)
 ```
+
+## 自建窗口
+
+[原生父窗口绑定](save-file.md#应用自管的原生窗口) 提供相同的 `dialogs.print(document) { result -> … }`。同一父窗口的保存和打印请求互斥。关闭父窗口或绑定后不再回调，后续打印页也会停止。AppKit 在 macOS 14 起把打印面板作为父窗口的表单显示，较老版本使用应用模态面板。

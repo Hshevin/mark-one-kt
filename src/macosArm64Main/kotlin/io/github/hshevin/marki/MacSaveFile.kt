@@ -20,7 +20,7 @@ internal class MacSaveFile(private val options: SaveFileOptions) : NSObject() {
         if (name.isNotEmpty()) panel.nameFieldStringValue = options.nameFor(name, index)
     }
 
-    fun show(): String? {
+    private fun configure() {
         panel.title = options.title
         panel.prompt = MarkIStrings.save.text
         panel.nameFieldStringValue = options.suggestedName
@@ -36,11 +36,21 @@ internal class MacSaveFile(private val options: SaveFileOptions) : NSObject() {
                 panel.accessoryView = formats
             } else panel.message = options.types.first().name
         }
-        return try {
-            if (panel.runModal() == NSModalResponseOK) panel.URL?.path else null
-        } finally {
-            formats.target = null
-            panel.accessoryView = null
-        }
+    }
+
+    private fun finish(response: Long): String? {
+        formats.target = null
+        panel.accessoryView = null
+        return if (response == NSModalResponseOK) panel.URL?.path else null
+    }
+
+    fun show(): String? {
+        configure()
+        return finish(panel.runModal())
+    }
+
+    fun sheet(parent: NSWindow, done: (String?) -> Unit) {
+        configure()
+        panel.beginSheetModalForWindow(parent) { response -> done(finish(response)) }
     }
 }

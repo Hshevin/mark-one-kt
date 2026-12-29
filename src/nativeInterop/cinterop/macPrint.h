@@ -75,7 +75,7 @@ static int marki_mac_print_file(void *owner, NSURL *url, NSSize paper, KitMacPag
 }
 
 static int marki_mac_print_job(void *owner, NSString *title, double width, double height, int landscape,
-                               KitMacPaginate paginate, KitMacPrintPage draw, NSString *output) {
+                               KitMacPaginate paginate, KitMacPrintPage draw, NSString *output, void *settings) {
     @autoreleasepool {
         NSSize paper = NSMakeSize(width > 0 ? width : 612, height > 0 ? height : 792);
         if (output) {
@@ -83,17 +83,10 @@ static int marki_mac_print_job(void *owner, NSString *title, double width, doubl
             return marki_mac_print_file(owner, [NSURL fileURLWithPath:output], paper, paginate, draw);
         }
         if (NSPrintOperation.currentOperation) return -1;
-        // Use a private settings object. An explicit panel response distinguishes Cancel from
-        // failure to start an operation, and final paper geometry is available for pagination.
-        NSPrintInfo *info = [[NSPrintInfo alloc] initWithDictionary:@{}];
+        if (!settings) return -1;
+        NSPrintInfo *info = (__bridge NSPrintInfo *)settings;
         MarkIPrintView *view = nil;
         @try {
-            if (width > 0) info.paperSize = paper;
-            if (landscape >= 0)
-                info.orientation = landscape ? NSPaperOrientationLandscape : NSPaperOrientationPortrait;
-            NSPrintPanel *panel = [NSPrintPanel printPanel];
-            panel.options |= NSPrintPanelShowsPageRange | NSPrintPanelShowsOrientation | NSPrintPanelShowsPaperSize;
-            if ([panel runModalWithPrintInfo:info] != NSModalResponseOK) return 0;
             if ([info.jobDisposition isEqualToString:NSPrintCancelJob]) return 0;
             paper = info.paperSize;
             NSRect area = info.imageablePageBounds;
@@ -119,7 +112,6 @@ static int marki_mac_print_job(void *owner, NSString *title, double width, doubl
             view.owner = NULL;
 #if !__has_feature(objc_arc)
             [view release];
-            [info release];
 #endif
         }
     }

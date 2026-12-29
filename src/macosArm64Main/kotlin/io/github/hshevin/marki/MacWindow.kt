@@ -202,15 +202,14 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     private var running = false
     private var launched = false
     internal val desktop = MacDesktop(this)
-    private val peer = object : WindowPeer, SurfacePeer by surface.peer {
+    private val peer = object : WindowPeer, MacDialogPeer, SurfacePeer by surface.peer {
+        override val dialogOwner get() = native
         override val nativeCallbacks get() = true
         override val desktop get() = this@MacWindow.desktop
         override val layoutCanvas: Canvas get() = MacLayout
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
-        override fun print(session: PrintSession) = macPrint(session)
         override fun updateTitle(title: String) { native.title = title }
         override fun chooseFile(title: String) = choose(title, false)
-        override fun chooseSaveFile(options: SaveFileOptions) = MacSaveFile(options).show()
         override fun chooseDirectory(title: String) = choose(title, true)
         private fun choose(title: String, directory: Boolean): String? {
             val panel = NSOpenPanel.openPanel()

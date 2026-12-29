@@ -24,6 +24,13 @@ class MainLoopTest {
         }
     }
 
+    @Test fun borrowedAndStandaloneBindingsShareOneModalSession() {
+        val window = start()
+        WindowTest().parentDialogs { done ->
+            while (!done()) dispatch(take(window, WM_APP))
+        }
+    }
+
     @Test fun printingProtectsTheModalSessionAndLateResults() {
         val window = start()
         WindowTest().printCallbacks { done ->

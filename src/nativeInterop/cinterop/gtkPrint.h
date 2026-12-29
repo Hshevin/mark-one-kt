@@ -50,7 +50,7 @@ static void print_page(GtkPrintOperation *op, GtkPrintContext *context, gint pag
 
 int marki_print(void *window, void *owner, const char *title, int paper, int landscape, KitPaginate paginate,
                 KitPrintPage draw, const char *output, char **error) {
-    GtkWindow *parent = window ? GTK_WINDOW(((Kit *)window)->window) : NULL;
+    GtkWindow *parent = window ? GTK_WINDOW(window) : NULL;
     if (output ? !gtk_init_check(NULL, NULL) : !parent) return -1;
     GtkPrintOperation *op = gtk_print_operation_new();
     gtk_print_operation_set_allow_async(op, FALSE);
