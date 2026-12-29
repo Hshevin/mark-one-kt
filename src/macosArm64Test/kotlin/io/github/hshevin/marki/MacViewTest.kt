@@ -352,6 +352,59 @@ class MacViewTest {
         }
     }
 
+    @Test fun finalNativeTextMayChangeLayoutBeforeSubmitOrMovingButtonAction() {
+        lateinit var host: Surface
+        val box = Rect(20.0, 8.0, 212.0, 32.0)
+        val style = FieldStyle(false, palette.paper, palette.text)
+        val events = mutableListOf<String>()
+        var installed = false
+        val body = TextField("edit", "Body", multiline = true, onEnd = { host.invalidate() }) {
+            events += it
+            host.invalidate()
+        }
+        val title = TextField("edit", "Title", onEnd = { host.invalidate() }, onSubmit = {
+            events += "submit"
+            host.focus(body, box, style)
+        }) { events += it; host.invalidate() }
+        val paint: MacPaint = { context, area, scale ->
+            if (installed) host.frame(scale) { hits, hover, down ->
+                val scene = Scene(MacCanvas(context), palette, scale, hits, hover, down)
+                host.describe(scene, area) {
+                    host.focused?.let { host.field(scene, it, box, style) }
+                    val moved = if (host.focused == null) box else box.translate(0.0, 86.0)
+                    scene.button("add", "Add", moved, subject = "record") { events += "add" }
+                }
+            }
+        }
+        embedded(draw = paint) { window, view, surface ->
+            if (!window.keyWindow) window.becomeKeyWindow()
+            host = surface
+            installed = true
+            fun showFrame() {
+                view.needsDisplay = true
+                window.displayIfNeeded()
+                view.displayIfNeeded()
+                view.layer?.displayIfNeeded()
+                assertTrue(host.targets.any { it.id == "add" })
+            }
+            host.focus(title, box, style)
+            showFrame()
+            assertNotNull(view.editor).string = "新标题"
+            window.sendEvent(checkNotNull(NSEvent.keyEventWithType(NSEventTypeKeyDown, NSMakePoint(0.0, 0.0),
+                0uL, NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, "\r", "\r", false, 36u)))
+            assertSame(body, host.editing)
+            assertEquals(listOf("新标题", "submit"), events)
+            showFrame()
+            assertNotNull(view.editor).string = "正文"
+            val point = host.targets.single { it.id == "add" }.at.center
+            host.press(point)
+            host.release(point)
+            assertEquals(listOf("新标题", "submit", "正文", "add"), events)
+            assertNull(host.focused)
+            assertNull(view.editor)
+        }
+    }
+
     @Test fun geometryAndAppearanceChangesKeepTheEditorSelectionAndHistory() {
         val field = TextField("title", "Title", "原文")
         val box = Rect(15.0, 10.0, 210.0, 30.0)
