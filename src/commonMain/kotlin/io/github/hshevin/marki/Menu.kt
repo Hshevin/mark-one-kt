@@ -1,9 +1,29 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.FrameworkApi
+
 class MenuEntry(
-    val id: String, val label: String, val checked: Boolean = false, val enabled: Boolean = true,
-    val detail: String = "", val danger: Boolean = false, val swatch: Rgba? = null, val choose: () -> Unit,
+    val id: String, label: String, val checked: Boolean = false, val enabled: Boolean = true,
+    detail: String = "", val danger: Boolean = false, val swatch: Rgba? = null, val choose: () -> Unit,
 ) {
+    private val originalLabel = label
+    private val originalDetail = detail
+    private var liveLabel: (() -> String)? = null
+    private var liveDetail: (() -> String)? = null
+    val label get() = liveLabel?.invoke() ?: originalLabel
+    val detail get() = liveDetail?.invoke() ?: originalDetail
+
+    /** Resolve localized names even while this entry belongs to an open menu. */
+    fun withLabel(name: () -> String) = apply { liveLabel = name }
+    fun withDetail(name: () -> String) = apply { liveDetail = name }
+
+    internal var narrowLabel: (() -> Pair<String, String>)? = null
+        private set
+
+    /** A two-line visual alternative for narrow menus. Accessibility keeps the full label. */
+    @FrameworkApi
+    fun withNarrowLabel(lines: () -> Pair<String, String>) = apply { narrowLabel = lines }
+
     /** Keep the original seven positional arguments, including an action inside the parentheses. */
     constructor(id: String, label: String, checked: Boolean, enabled: Boolean, detail: String,
                 danger: Boolean, choose: () -> Unit) : this(id, label, checked, enabled, detail, danger, null, choose)
@@ -119,7 +139,7 @@ class MenuState(val entries: List<MenuEntry>) {
                 val closeAt = Rect(width - 39, 4.0, 30.0, 29.0)
                 if (scene.active("$id-close") || closeFocused) scene.rounded(closeAt, scene.colors.hover)
                 scene.label("×", closeAt, center = true)
-                scene.item("$id-close", closeAt, "关闭菜单", parent = id, role = Role.BUTTON, focused = closeFocused,
+                scene.item("$id-close", closeAt, MarkIStrings.closeMenu.text, parent = id, role = Role.BUTTON, focused = closeFocused,
                     onFocus = { focus(entries.size, invalidate) }) { close(dismiss, invalidate) }
                 scene.line(9.0, 37.0, width - 18)
                 scene.inside(Rect(5.0, 40.0, width - 10, viewport)) {
@@ -152,7 +172,7 @@ class MenuState(val entries: List<MenuEntry>) {
                     hint = hint), ROW, invalidate)
             }
         }
-        if (bar > 0) scroll.bar(scene, "$id-scroll", "${title}滚动条",
+        if (bar > 0) scroll.bar(scene, "$id-scroll", MarkIStrings.scrollBar(title),
             Rect(width - bar, 0.0, bar, scroll.viewport), id, invalidate)
     }
 
@@ -174,7 +194,14 @@ class MenuState(val entries: List<MenuEntry>) {
             circle(center, 6.0, swatch)
             47.0
         } else 29.0
-        label(entry.label, Rect(start, at.y, at.w - start - 5 - detail, at.h), color = ink)
+        val box = Rect(start, at.y, at.w - start - 5 - detail, at.h)
+        val narrow = entry.narrowLabel
+        val text = entry.label
+        if (narrow != null && (canvas.labelWidth(text, 13.0, false) ?: Double.MAX_VALUE) > box.w) {
+            val (action, target) = narrow()
+            label(action, box.copy(h = at.h / 2), 12.0, ink)
+            label(target, box.copy(y = at.centerY, h = at.h / 2), 12.0, ink, strong = true)
+        } else label(text, box, color = ink)
         if (detail > 0) label(entry.detail, Rect(at.right - detail, at.y, detail, at.h), 12.0,
             if (entry.enabled) colors.secondary else colors.disabled)
     }

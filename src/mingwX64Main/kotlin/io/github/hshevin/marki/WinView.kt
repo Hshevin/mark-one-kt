@@ -61,6 +61,8 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
             return true
         }
 
+        override fun editorLabelChanged(label: String) = marki_win_label(editor, label)
+
         override fun place(box: Rect, style: FieldStyle) {
             marki_win_place(editor, box.x + origin.x, box.y + origin.y, box.w, box.h, density,
                 style.background.toArgb(), style.foreground.toArgb())

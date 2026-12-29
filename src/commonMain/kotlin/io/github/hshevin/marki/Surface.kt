@@ -15,6 +15,8 @@ interface SurfacePeer {
     fun redrawArea(area: Rect) = redraw()
     fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle): Boolean
     fun place(box: Rect, style: FieldStyle)
+    /** Update an attached editor without resetting its selection, composition or undo history. */
+    fun editorLabelChanged(label: String) {}
     fun showEditor(visible: Boolean) {}
     /** Select the live editor's contents without replacing it or changing the model. */
     fun selectAllText() {}
@@ -48,10 +50,12 @@ interface SurfaceContent {
 class Surface internal constructor(private val peer: SurfacePeer) : AccessibilitySource {
     constructor(peer: SurfacePeer, content: SurfaceContent) : this(peer) { attach(content) }
 
+    internal var languageChanged: (() -> Unit)? = null
     private lateinit var content: SurfaceContent
     internal fun attach(content: SurfaceContent) {
         check(!this::content.isInitialized)
         this.content = content
+        MarkILocale.attach(this)
     }
 
     init { MainLoop.start() }

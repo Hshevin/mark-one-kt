@@ -42,4 +42,4 @@ fun Ui.exampleInputGroup(query: TextField, search: (String) -> Unit) {
 ./marki inspect InputGroup --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/InputGroup.kt#L24) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L268) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/InputGroup.kt#L24) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L273) · [组件索引](README.md) · [接入指南](../README.md)

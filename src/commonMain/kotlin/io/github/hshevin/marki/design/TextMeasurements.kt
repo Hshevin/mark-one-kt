@@ -10,13 +10,13 @@ import kotlin.native.ref.WeakReference
 
 /** Comparable within one UiState. A missing key rules out reuse, including reuse of a laid-out subtree. */
 internal data class TextMeasurementEnvironment(
-    private val thread: Any, private val fonts: Any, private val density: Double,
+    private val thread: Any, private val fonts: Any, private val density: Double, private val locale: Long,
 )
 
 internal fun Scene.textMeasurementEnvironment(host: Surface?): TextMeasurementEnvironment? {
     if (contentSurface !== host || host?.closed == true || !density.isFinite() || density <= 0.0) return null
     val fonts = textMetricsKey ?: return null
-    return TextMeasurementEnvironment(Measuring.thread, fonts, density)
+    return TextMeasurementEnvironment(Measuring.thread, fonts, density, MarkILocale.revision)
 }
 
 // Nodes get only a borrowed Scene. A nested region has its own cache and restores the outer pass on exit.
@@ -30,14 +30,17 @@ internal val Scene.textMeasurements: TextMeasurements?
     get() = Measuring.scope[this]
 
 /** Store the two reflows with and without a scrollbar. Only offsets survive a pass. */
-internal class MeasuredLabel(words: String, private val size: Double, private val strong: Boolean, val advance: Double) {
+internal class MeasuredLabel(words: String, style: TextStyle, val advance: Double) {
+    private val size = style.size
+    private val strong = style.strong
+    private val italic = style.italic
     private val text = WeakReference(words)
     private class Wrap(val width: Double, val ends: IntArray)
     private var first: Wrap? = null
     private var second: Wrap? = null
 
     fun matches(words: String, style: TextStyle) =
-        size == style.size && strong == style.strong && text.get() == words
+        size == style.size && strong == style.strong && italic == style.italic && text.get() == words
 
     fun breaks(width: Double): IntArray? = when (width) {
         first?.width -> first?.ends
@@ -97,7 +100,8 @@ internal class TextMeasurements {
     fun lookup(scene: Scene, words: String, style: TextStyle): MeasuredLabel? {
         if (environment == null || words.length > MAX_LENGTH) return null
         val table = entries ?: arrayOfNulls<MeasuredLabel>(CAPACITY).also { entries = it }
-        val hash = 31 * (31 * words.hashCode() + style.size.hashCode()) + style.strong.hashCode()
+        val face = 31 * style.strong.hashCode() + style.italic.hashCode()
+        val hash = 31 * (31 * words.hashCode() + style.size.hashCode()) + face
         val start = ((hash xor (hash ushr 16)) and (CAPACITY / WAYS - 1)) * WAYS
         var index = start
         while (index < start + WAYS) {
@@ -108,8 +112,8 @@ internal class TextMeasurements {
             }
             index++
         }
-        val measured = scene.labelWidth(words, style.size, style.strong)
-        val result = MeasuredLabel(words, style.size, style.strong, ceil(measured ?: style.size * words.length))
+        val measured = scene.labelWidth(words, style.size, style.strong, style.italic)
+        val result = MeasuredLabel(words, style, ceil(measured ?: style.size * words.length))
         if (measured == null || !measured.isFinite() || measured < 0.0) clear()
         else promote(table, start, minOf(index, start + WAYS - 1), result)
         return result

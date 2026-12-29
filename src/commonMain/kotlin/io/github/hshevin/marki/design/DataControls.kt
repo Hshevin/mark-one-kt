@@ -5,13 +5,13 @@ import io.github.hshevin.marki.*
 /** 固定表头、双向滚动的虚拟表格。选择跟随数据键，点可排序列切换顺序，按 F2 编辑。 */
 fun <T : Any> Ui.table(
     id: String, name: String, model: DataModel<T>, size: Size = Size(minHeight = theme.sizes.row * 3, weight = 1.0),
-    emptyText: String = "暂无数据", onActivate: ((T) -> Unit)? = null,
+    emptyText: String = DesignStrings.noData.text, onActivate: ((T) -> Unit)? = null,
 ) = dataControl(ids[id], name, model, size, emptyText, onActivate, tree = false, header = true)
 
 /** 按层级缩进首列的虚拟树。左右键展开或返回父项，筛选保留匹配路径，支持多列与原生编辑。 */
 fun <T : Any> Ui.tree(
     id: String, name: String, model: DataModel<T>, size: Size = Size(minHeight = theme.sizes.row * 3, weight = 1.0),
-    showHeader: Boolean = model.columns.size != 1, emptyText: String = "暂无数据", onActivate: ((T) -> Unit)? = null,
+    showHeader: Boolean = model.columns.size != 1, emptyText: String = DesignStrings.noData.text, onActivate: ((T) -> Unit)? = null,
 ) = dataControl(ids[id], name, model, size, emptyText, onActivate, tree = true, header = showHeader)
 
 private fun <T : Any> Ui.dataControl(
@@ -128,11 +128,11 @@ private fun <T : Any> Frame.paintHeader(theme: Theme, binding: DataBinding<T>, o
             chevron(marker.translate(0.0, arrow / 5), 1, palette.muted, theme, .16)
         } else chevron(marker, if (direction) -1 else 1, ink, theme)
         val status = when (direction) {
-            null -> "按下升序排列"
-            true -> "已升序，按下降序排列"
-            false -> "已降序，按下恢复原序"
+            null -> DesignStrings.sortAscending.text
+            true -> DesignStrings.sortDescending.text
+            false -> DesignStrings.sortReset.text
         }
-        scene.item(id, box, "${column.title}，$status", parent = binding.id, index = i, count = binding.model.columns.size,
+        scene.item(id, box, DesignStrings.description(column.title, status), parent = binding.id, index = i, count = binding.model.columns.size,
             role = Role.BUTTON, hint = status, subject = column.id, onFocus = { binding.focus(null, i) }) { binding.sort(i) }
     } else if (scene.describing) {
         scene.describe(ControlInfo(id, box, column.title, Role.TEXT, parent = binding.id, index = i,
@@ -205,7 +205,7 @@ private fun <T : Any> Frame.paintCell(
         val expanded = row.expanded
         if (expanded != null) {
             val toggle = "$rowId.toggle"
-            val title = (if (expanded) "收起 " else "展开 ") + value.ifBlank { key }
+            val title = (if (expanded) DesignStrings.collapse else DesignStrings.expand)(value.ifBlank { key })
             observe(toggle, id, "Disclosure", marker, origin, viewport)
             if (enabled && scene.active(toggle)) {
                 scene.rounded(marker.outset(-theme.space.xs), colors.pressed, theme.shape.corner)
@@ -238,8 +238,9 @@ private fun <T : Any> Frame.paintCell(
         scene.segment(Pt(p.x - d, p.y + d), Pt(p.x + d, p.y - d), ink, theme.icons.stroke * 1.6)
         scene.segment(Pt(p.x - d, p.y + d * 1.6), Pt(p.x + d, p.y + d * 1.6), ink, theme.icons.stroke)
     }
-    val name = "${column.title}，${value.ifBlank { "空" }}" + if (editable) "，可编辑" else ""
-    val hint = if (editable) "选中后再次按下或按 F2 编辑" else value
+    val name = DesignStrings.description(column.title, value.ifBlank { DesignStrings.empty.text }) +
+        if (editable) DesignStrings.editable.text else ""
+    val hint = if (editable) DesignStrings.editCell.text else value
     scene.item(id, Rect(start, box.y, box.right - start, box.h), name, selected, enabled, rowId,
         i, model.columns.size, key, Role.BUTTON, hint = hint,
         onFocus = { binding.focus(key, i) }) { binding.press(key, i, cell = true) }

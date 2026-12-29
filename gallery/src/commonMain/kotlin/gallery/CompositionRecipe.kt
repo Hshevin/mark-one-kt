@@ -26,6 +26,13 @@ private fun Ui.profile(profile: Profile) {
 
 internal fun Ui.exampleForm(model: GalleryModel) {
     val data = model.profiles
+    menuButton("language", "界面语言 · ${MarkILocale.tag}") {
+        MarkILocale.availableTags.map { language ->
+            MenuEntry("language.$language", language, checked = language == MarkILocale.tag) {
+                MarkILocale.use(language)
+            }
+        }
+    }
     button("reverse", "交换顺序") { data.all = data.all.reversed() }
     for (entry in data.all) keyed(data.key, entry) { profile(it) }
 }

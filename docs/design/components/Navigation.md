@@ -6,7 +6,7 @@
 ```kotlin
 fun <T : Any> Ui.navigation(
     id: String, name: String, items: List<T>, key: StableKey<T>, selected: T?,
-    label: (T) -> String, onSelect: (T) -> Unit, emptyText: String = "请选择一项",
+    label: (T) -> String, onSelect: (T) -> Unit, emptyText: String = DesignStrings.selectItem.text,
     sideWidth: Double = 224.0, stackBelow: Double = 620.0, size: Size = Size.Natural,
     detail: Ui.(T) -> Unit,
 )
@@ -21,7 +21,7 @@ fun <T : Any> Ui.navigation(
 | `selected` | `T?` | 必填 |
 | `label` | `(T) -> String` | 必填 |
 | `onSelect` | `(T) -> Unit` | 必填 |
-| `emptyText` | `String` | `"请选择一项"` |
+| `emptyText` | `String` | `DesignStrings.selectItem.text` |
 | `sideWidth` | `Double` | `224.0` |
 | `stackBelow` | `Double` | `620.0` |
 | `size` | `Size` | `Size.Natural` |
@@ -50,4 +50,4 @@ fun Ui.exampleNavigation(
 ./marki inspect Navigation --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Navigation.kt#L6) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L222) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Navigation.kt#L6) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L227) · [组件索引](README.md) · [接入指南](../README.md)

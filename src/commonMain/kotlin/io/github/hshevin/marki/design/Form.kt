@@ -76,7 +76,7 @@ internal class FormAction(
 
 /** 把已有的单行原生字段组成表单。显示校验提示，提交按钮和字段回车都重新检查当前对象。 */
 fun Ui.form(
-    id: String, title: String, submitLabel: String = "保存", enabled: Boolean = true, subject: String? = null,
+    id: String, title: String, submitLabel: String = MarkIStrings.save.text, enabled: Boolean = true, subject: String? = null,
     size: Size = Size.Natural, onSubmit: () -> Unit, content: FormScope.() -> Unit,
 ) {
     require(title.isNotBlank() && submitLabel.isNotBlank())

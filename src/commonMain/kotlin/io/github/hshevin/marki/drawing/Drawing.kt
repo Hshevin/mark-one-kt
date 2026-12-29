@@ -14,6 +14,8 @@ class ImageRegion internal constructor(
  */
 interface DrawingCanvas : Canvas {
     fun drawImage(image: RasterImage, region: ImageRegion)
+    /** Optional on older custom hosts. Native drawing canvases paint the complete gradient. */
+    fun fillGradient(box: Rect, gradient: Gradient) {}
     fun fillPath(path: VectorPath, color: Rgba)
     fun strokePath(path: VectorPath, color: Rgba, width: Double)
     fun clipPath(path: VectorPath)

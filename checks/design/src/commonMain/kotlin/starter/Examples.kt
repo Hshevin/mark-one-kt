@@ -67,7 +67,7 @@ fun Ui.exampleTitle(name: String) {
 
 // 默认按空白和中日韩文字断行。长路径等不可拆分的摘要应显式声明省略。
 fun Ui.exampleText(path: String) {
-    text("path", path, theme.type.caption, Tone.MUTED, Overflow.ELLIPSIS)
+    text("path", path, theme.type.caption.copy(italic = true), Tone.MUTED, Overflow.ELLIPSIS)
 }
 
 // gap 管相邻间距，align 管交叉轴。非必要不要关闭窄窗换行。
@@ -213,6 +213,11 @@ fun Ui.exampleDialog(open: ObservableState<Boolean>, name: TextField) {
 
 // 校验只返回文字。在事件里保存稳定业务键指向的对象。密码提示中不要包含输入值。
 fun Ui.exampleForm(id: String, name: TextField, save: (String, String) -> Unit) {
+    menuButton("language", "Language") {
+        MarkILocale.availableTags.map { lang ->
+            MenuEntry("locale.$lang", lang, checked = MarkILocale.tag == lang) { MarkILocale.use(lang) }
+        }
+    }
     form("profile", "个人资料", subject = id, onSubmit = { save(id, name.text) }) {
         field(name) { if (it.isBlank()) "请填写名称" else null }
     }

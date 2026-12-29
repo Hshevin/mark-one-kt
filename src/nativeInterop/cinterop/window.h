@@ -127,12 +127,32 @@ int marki_composing(void *window);
 int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password);
 void marki_place(void *window, double x, double y, double w, double h, int background, int foreground);
+void marki_editor_label(void *window, const char *label);
+// A Kit is private to standalone hosts. Panel implementations only borrow the native parent.
+void *marki_dialog_parent(void *window);
+void *marki_dialog_watch(void *parent, void *owner, void (*closed)(void *));
+void marki_dialog_unwatch(void *watch);
+// Page and count are 1-based. Zero from either callback cancels the operation.
+typedef int (*KitPaginate)(void *owner, double width, double height, double x, double y, double w, double h);
+typedef int (*KitPrintPage)(void *owner, void *context, int page);
+// A non-null output is reserved for isolated file verification. Never opens a printer.
+int marki_print(void *window, void *owner, const char *title, int paper, int landscape, KitPaginate paginate,
+                KitPrintPage draw, int (*active)(void *), const char *progress, const char *cancel,
+                const char *output, char **error);
+void marki_title(void *window, const char *title);
+char *marki_languages(void);
 void marki_show_editor(void *window, int visible);
 void marki_select_all(void *window);
 char *marki_end_edit(void *window);
 int marki_copy(void *window, const char *value);
 char *marki_paste(void *window);
-char *marki_choose(void *window, const char *title, int directory);
+typedef struct {
+    const char *name, *pattern, *extension;
+} KitSaveType;
+char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
+                        int initial, const char *directory, int *selected_type,
+                        const char *cancel, const char *save, const char *overwrite, const char *replace);
+char *marki_choose(void *window, const char *title, int directory, const char *cancel, const char *open);
 int marki_confirm(void *window, const char *message, const char *accept, const char *cancel);
 void marki_dispose(char *value);
 
@@ -146,10 +166,13 @@ void marki_curve(void *canvas, double x, double y, double cx, double cy, double 
                double ex, double ey, double width, int argb);
 // Thread-local font revision for this context. Zero means input must be measured directly.
 unsigned long long marki_text_epoch(void *window, void *drawing);
+// Font bits preserve the original upright (0) and bold (1) C calls.
+#define MARKI_FONT_BOLD 1
+#define MARKI_FONT_ITALIC 2
 // Exactly one of window (pre-paint input) or canvas (drawing) is supplied. Negative on failure.
-double marki_measure(void *window, void *canvas, const char *text, double size, int strong, int fixed);
+double marki_measure(void *window, void *canvas, const char *text, double size, int face, int fixed);
 void marki_text(void *canvas, double x, double y, double w, double h, const char *words,
-              double size, int argb, int strong, int center, int fixed);
+              double size, int argb, int face, int center, int fixed);
 
 #ifdef __cplusplus
 }

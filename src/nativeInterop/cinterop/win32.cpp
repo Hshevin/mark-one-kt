@@ -73,6 +73,41 @@ struct Kit {
     WinTarget target;
 };
 
+void *marki_dialog_parent(void *window) { return ((Kit *)window)->window; }
+
+struct DialogWatch {
+    HWND parent;
+    void *owner;
+    void (*closed)(void *);
+};
+
+static LRESULT CALLBACK dialogParentMessage(HWND window, UINT message, WPARAM wp, LPARAM lp,
+                                            UINT_PTR, DWORD_PTR data) {
+    if (message == WM_DESTROY || message == WM_NCDESTROY) {
+        auto watch = (DialogWatch *)data;
+        watch->closed(watch->owner); // removes and frees the subclass
+    }
+    return DefSubclassProc(window, message, wp, lp);
+}
+
+void *marki_dialog_watch(void *parent, void *owner, void (*closed)(void *)) {
+    auto window = (HWND)parent;
+    if (GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId()) return nullptr;
+    auto watch = (DialogWatch *)malloc(sizeof(DialogWatch));
+    if (!watch) return nullptr;
+    *watch = {window, owner, closed};
+    if (SetWindowSubclass(window, dialogParentMessage, (UINT_PTR)watch, (DWORD_PTR)watch)) return watch;
+    free(watch);
+    return nullptr;
+}
+
+void marki_dialog_unwatch(void *monitor) {
+    auto watch = (DialogWatch *)monitor;
+    RemoveWindowSubclass(watch->parent, dialogParentMessage, (UINT_PTR)watch);
+    free(watch);
+}
+
+#include "winPrint.h"
 #include "winDesktop.h"
 #include "winChild.h"
 #include "winDamage.h"
@@ -249,11 +284,12 @@ void marki_curve(void *canvas, double x, double y, double cx, double cy, double 
     release(sink);
     release(path);
 }
-static IDWriteTextFormat *textFormat(WinCanvas *k, double size, int strong, int fixed) {
+static IDWriteTextFormat *textFormat(WinCanvas *k, double size, int face, int fixed) {
     IDWriteTextFormat *format = nullptr;
     if (FAILED(k->write->CreateTextFormat(fixed ? L"Consolas" : L"Segoe UI", nullptr,
-            strong ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, (float)size, k->locale, &format))) return nullptr;
+            face & MARKI_FONT_BOLD ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+            face & MARKI_FONT_ITALIC ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL, (float)size, k->locale, &format))) return nullptr;
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     return format;
 }
@@ -284,9 +320,9 @@ unsigned long long marki_text_epoch(void *window, void *canvas) {
     return last.epoch;
 }
 
-double marki_measure(void *window, void *canvas, const char *words, double size, int strong, int fixed) {
+double marki_measure(void *window, void *canvas, const char *words, double size, int face, int fixed) {
     WinCanvas *k = canvas ? (WinCanvas *)canvas : &((Kit *)window)->drawing;
-    IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
+    IDWriteTextFormat *format = textFormat(k, size, face, fixed);
     if (!format) return -1;
     IDWriteTextLayout *layout = nullptr;
     Wide text(words);
@@ -299,9 +335,9 @@ double marki_measure(void *window, void *canvas, const char *words, double size,
     return width;
 }
 void marki_text(void *canvas, double x, double y, double w, double h, const char *words,
-              double size, int color, int strong, int center, int fixed) {
+              double size, int color, int face, int center, int fixed) {
     WinCanvas *k = (WinCanvas *)canvas;
-    IDWriteTextFormat *format = textFormat(k, size, strong, fixed);
+    IDWriteTextFormat *format = textFormat(k, size, face, fixed);
     if (!format) return;
     format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     if (center) format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -515,6 +551,54 @@ static Edit *observeEditor(HWND window, const char *label) {
         cue.text = nullptr;
     }
     return edit;
+}
+
+void marki_title(void *window, const char *title) {
+    auto w = (Kit *)window;
+    if (w->window) SetWindowTextW(w->window, Wide(title).text);
+}
+
+char *marki_languages(void) {
+    ULONG count = 0, size = 0;
+    GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &size);
+    if (size >= 2) {
+        auto names = (wchar_t *)calloc(size, sizeof(wchar_t));
+        if (!names) return nullptr;
+        if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, names, &size) && size >= 2) {
+            for (ULONG i = 0; i < size - 2; i++) if (!names[i]) names[i] = L'\n';
+            char *result = utf8(names);
+            free(names);
+            return result;
+        }
+        free(names);
+    }
+    wchar_t name[LOCALE_NAME_MAX_LENGTH];
+    return GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) ? utf8(name) : nullptr;
+}
+
+void marki_win_label(void *handle, const char *label) {
+    auto window = (HWND)handle;
+    Edit *edit = window ? editor(window) : nullptr;
+    if (!edit) return;
+    Wide cue(label);
+    if (!(GetWindowLongW(window, GWL_STYLE) & ES_MULTILINE))
+        SendMessageW(window, EM_SETCUEBANNER, TRUE, (LPARAM)cue.text);
+    if (editor(window) != edit) return;
+    if (auto props = edit->properties) {
+        props->AddRef();
+        for (const auto &name : editorNames)
+            if (editor(window) == edit) props->SetHwndPropStr(window, OBJID_CLIENT, CHILDID_SELF, name, cue.text);
+        props->Release();
+    } else {
+        free(edit->label);
+        edit->label = cue.text;
+        cue.text = nullptr;
+    }
+    if (editor(window) == edit) NotifyWinEvent(EVENT_OBJECT_NAMECHANGE, window, OBJID_CLIENT, CHILDID_SELF);
+}
+
+void marki_editor_label(void *window, const char *label) {
+    marki_win_label(((Kit *)window)->editor, label);
 }
 
 int marki_win_observe_editor(void *handle, const char *label) {
@@ -1061,7 +1145,65 @@ char *marki_paste(void *window) {
     CloseClipboard();
     return result;
 }
-char *marki_choose(void *window, const char *title, int directory) {
+// The shell checks the final name, including any extension it supplied. Do not rewrite it after Show.
+char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
+                        int initial, const char *directory, int *selected_type,
+                        const char *, const char *, const char *, const char *) {
+    HWND parent = (HWND)window;
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IFileSaveDialog *dialog = nullptr;
+    char *result = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_IFileSaveDialog, (void **)&dialog))) {
+        DWORD flags = 0;
+        HRESULT hr = dialog->GetOptions(&flags);
+        if (SUCCEEDED(hr)) hr = dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR |
+            FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | (count ? FOS_STRICTFILETYPES : 0));
+        if (SUCCEEDED(hr)) hr = dialog->SetTitle(Wide(title).text);
+        if (directory && SUCCEEDED(hr)) {
+            IShellItem *folder = nullptr;
+            if (SUCCEEDED(SHCreateItemFromParsingName(Wide(directory).text, nullptr, IID_PPV_ARGS(&folder)))) {
+                dialog->SetFolder(folder); // a hint only, never change the process working directory
+                folder->Release();
+            }
+        }
+        if (SUCCEEDED(hr)) hr = dialog->SetFileName(Wide(name).text);
+        auto filters = (COMDLG_FILTERSPEC *)calloc(count, sizeof(COMDLG_FILTERSPEC));
+        if (count && !filters) hr = E_OUTOFMEMORY;
+        if (count && SUCCEEDED(hr)) {
+            for (int i = 0; i < count; ++i) {
+                Wide label(types[i].name), pattern(types[i].pattern);
+                filters[i] = {label.text, pattern.text};
+                label.text = pattern.text = nullptr;
+            }
+            hr = dialog->SetFileTypes(count, filters);
+            if (SUCCEEDED(hr)) hr = dialog->SetFileTypeIndex(initial + 1);
+            if (SUCCEEDED(hr)) hr = dialog->SetDefaultExtension(Wide(types[initial].extension).text);
+        }
+        IShellItem *item = nullptr;
+        if (SUCCEEDED(hr) && SUCCEEDED(dialog->Show(parent)) && SUCCEEDED(dialog->GetResult(&item))) {
+            UINT index = 0;
+            if (count && SUCCEEDED(dialog->GetFileTypeIndex(&index)) && index >= 1 && index <= (UINT)count)
+                *selected_type = (int)index - 1;
+            PWSTR path = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                result = utf8(path);
+                CoTaskMemFree(path);
+            }
+            item->Release();
+        }
+        dialog->Release();
+        for (int i = 0; filters && i < count; ++i) {
+            free((void *)filters[i].pszName);
+            free((void *)filters[i].pszSpec);
+        }
+        free(filters);
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    return result;
+}
+
+char *marki_choose(void *window, const char *title, int directory, const char *, const char *) {
     Kit *k = (Kit *)window;
     Wide caption(title);
     if (directory) {

@@ -19,6 +19,15 @@ interface Canvas {
     fun fixedWidth(words: String, size: Double): Double? = null
     /** Paint one vertically centred line, truncating the tail to fit [box]. */
     fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean)
+
+    /** Older hosts use their existing face for both measurement and drawing. */
+    fun labelWidth(words: String, size: Double, strong: Boolean, italic: Boolean): Double? =
+        labelWidth(words, size, strong)
+    fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean, italic: Boolean) =
+        text(words, box, size, color, strong, center)
+    fun fixedWidth(words: String, size: Double, strong: Boolean, italic: Boolean): Double? = fixedWidth(words, size)
+    fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean, strong: Boolean, italic: Boolean) =
+        fixed(words, box, size, color, center)
 }
 
 // A key or click can arrive after a model change but before the next native frame.

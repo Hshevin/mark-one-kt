@@ -499,19 +499,24 @@ open class Scene(
     }
 
     fun label(words: String, box: Rect, size: Double = 13.0, color: Rgba = colors.text,
-              strong: Boolean = false, center: Boolean = false) {
+              strong: Boolean = false, center: Boolean = false) =
+        label(words, box, size, color, strong, center, italic = false)
+
+    fun label(words: String, box: Rect, size: Double = 13.0, color: Rgba = colors.text,
+              strong: Boolean = false, center: Boolean = false, italic: Boolean) {
         if (words.isEmpty() || box.w < 4 || box.h < 1) return
         val line = words.substringBefore('\n')
-        if (line.isNotEmpty() && textVisible(line, box, size, color, PaintTrace.TEXT, strong, center))
-            canvas.text(line, box, size, color, strong, center)
+        if (line.isEmpty() || !textVisible(line, box, size, color, PaintTrace.TEXT, strong, center, italic)) return
+        if (italic) canvas.text(line, box, size, color, strong, center, true)
+        else canvas.text(line, box, size, color, strong, center)
     }
 
     private fun textVisible(line: String, box: Rect, size: Double, color: Rgba, kind: Int,
-                            strong: Boolean, center: Boolean): Boolean {
+                            strong: Boolean, center: Boolean, italic: Boolean): Boolean {
         val trace = paintTrace ?: return true
         // Retain the exact line box for comparisons. PaintTrace expands it for visibility.
         return trace.paint(absolute(box), limit, color,
-            kind + (if (strong) 2 else 0) + (if (center) 1 else 0), size, line)
+            kind + (if (italic) 4 else 0) + (if (strong) 2 else 0) + (if (center) 1 else 0), size, line)
     }
 
     fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, color: Rgba, width: Double = 1.5) {
@@ -534,17 +539,33 @@ open class Scene(
         return canvas.labelWidth(words.substringBefore('\n'), size, strong)
     }
 
+    fun labelWidth(words: String, size: Double = 13.0, strong: Boolean = false, italic: Boolean): Double? {
+        if (!italic) return labelWidth(words, size, strong)
+        paintTrace?.let { it.measurements++ }
+        return canvas.labelWidth(words.substringBefore('\n'), size, strong, true)
+    }
+
     fun fixedWidth(words: String, size: Double = 12.0): Double? {
         paintTrace?.let { it.measurements++ }
         return canvas.fixedWidth(words.substringBefore('\n'), size)
     }
 
-    fun fixed(words: String, box: Rect, size: Double = 12.0, color: Rgba = colors.text, center: Boolean = false) {
-        if (words.isNotEmpty() && box.w > 3 && box.h >= 1) {
-            val line = words.substringBefore('\n')
-            if (textVisible(line, box, size, color, PaintTrace.FIXED, false, center))
-                canvas.fixed(line, box, size, color, center)
-        }
+    fun fixedWidth(words: String, size: Double = 12.0, strong: Boolean = false, italic: Boolean = false): Double? {
+        if (!strong && !italic) return fixedWidth(words, size)
+        paintTrace?.let { it.measurements++ }
+        return canvas.fixedWidth(words.substringBefore('\n'), size, strong, italic)
+    }
+
+    fun fixed(words: String, box: Rect, size: Double = 12.0, color: Rgba = colors.text, center: Boolean = false) =
+        fixed(words, box, size, color, center, strong = false, italic = false)
+
+    fun fixed(words: String, box: Rect, size: Double = 12.0, color: Rgba = colors.text, center: Boolean = false,
+              strong: Boolean = false, italic: Boolean = false) {
+        if (words.isEmpty() || box.w <= 3 || box.h < 1) return
+        val line = words.substringBefore('\n')
+        if (!textVisible(line, box, size, color, PaintTrace.FIXED, strong, center, italic)) return
+        if (strong || italic) canvas.fixed(line, box, size, color, center, strong, italic)
+        else canvas.fixed(line, box, size, color, center)
     }
 
     fun button(id: String, title: String, at: Rect, on: Boolean = false, enabled: Boolean = true,

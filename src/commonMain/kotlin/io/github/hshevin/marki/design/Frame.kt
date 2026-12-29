@@ -137,10 +137,10 @@ internal class Frame(
         relativeTo: Pt = Pt.ZERO,
     ) {
         if (paintsLabel(at, style, relativeTo) || value.hasUnboundedInk()) {
-            scene.label(value, at, style.size, color, style.strong, center)
+            scene.label(value, at, style.size, color, style.strong, center, style.italic)
         }
         if (observer != null) {
-            val width = scene.labelWidth(value, style.size, style.strong)
+            val width = scene.labelWidth(value, style.size, style.strong, style.italic)
             observer.label(LabelMetrics(id, absolute(at.translate(relativeTo.x, relativeTo.y)), width, style, color,
                 background, overflow, enabled))
         }

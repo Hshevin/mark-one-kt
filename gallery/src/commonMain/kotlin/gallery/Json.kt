@@ -39,7 +39,7 @@ internal fun Snapshot.json(): String = json(mapOf(
     },
     "labels" to labels.map {
         mapOf("id" to it.id, "bounds" to it.bounds, "advance" to it.advance, "size" to it.style.size,
-            "lineHeight" to it.style.lineHeight, "weight" to it.style.weight, "enabled" to it.enabled,
+            "lineHeight" to it.style.lineHeight, "weight" to it.style.weight, "italic" to it.style.italic, "enabled" to it.enabled,
             "foreground" to it.foreground, "background" to it.background,
             "contrast" to contrastRatio(it.foreground, it.background), "overflow" to it.overflow)
     },

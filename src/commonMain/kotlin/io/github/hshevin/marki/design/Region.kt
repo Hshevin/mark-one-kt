@@ -84,6 +84,7 @@ internal data class RegionPlacement(val identity: Any, val bounds: Rect, val are
  * Scene, Canvas, registry, or the previous pass through the new one. */
 internal class RegionStore {
     var entries: Map<String, Region> = emptyMap()
+    var locale = MarkILocale.revision
     var environment: Any? = null
     var subject: String? = null
     var paintedTheme: Theme? = null
@@ -114,7 +115,7 @@ internal class RegionPass(
     val cancelled get() = revision != store.revision
 
     fun find(path: String, inputs: Any?, theme: Theme, size: Size, bounded: Boolean, type: KClass<*>): Region? {
-        if (!sameMount) return null
+        if (!sameMount || store.locale != MarkILocale.revision) return null
         val old = store.entries[path] ?: return null
         return old.takeIf {
             environment == store.environment && subject == store.subject && it.node.theme == theme && it.node.size == size &&
@@ -171,6 +172,7 @@ internal class RegionPass(
             if (stable) region.node.regionLayout?.changed = false else region.node.regionLayout = null
         }
         active.values.removeAll { it.policy != RegionPolicy.REUSE }
+        store.locale = MarkILocale.revision
         store.entries = active
         store.environment = if (active.isEmpty() || !stable) null else environment
         store.subject = if (active.isEmpty()) null else subject

@@ -157,7 +157,7 @@ internal fun Ui.control(
     draw: ControlDraw.() -> Unit,
 ) {
     val component = if (member == null) "Control" else "CollectionItem"
-    measuredControl(id, component, skin, role, enabled, selected, subject, size, measure, draw, member?.parent) { key, at ->
+    measuredControl(id, component, name, skin, role, enabled, selected, subject, size, measure, draw, member?.parent) { key, at ->
         val input = if (enabled && state.input.collecting && scene.acceptsInput && scene.nativeClip(at) != null)
             ControlInput(state, key, scene.scoped(subject), name, role, onPress, onKey, onWheel) else null
         if (input != null) bind(key, at, input, subject)
@@ -174,13 +174,13 @@ fun Ui.rangeControl(
     draw: ControlDraw.() -> Unit,
 ) {
     require(name.isNotBlank()) { "Give the control a readable name" }
-    measuredControl(id, "RangeControl", null, Role.DRAG_HANDLE, enabled, false, subject, size, measure, draw) { key, at ->
+    measuredControl(id, "RangeControl", name, null, Role.DRAG_HANDLE, enabled, false, subject, size, measure, draw) { key, at ->
         scene.rangeInput(key, name, at, input, enabled, subject, hint)
     }
 }
 
 private fun Ui.measuredControl(
-    id: String, type: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
+    id: String, type: String, name: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
     subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize, draw: ControlDraw.() -> Unit,
     listId: String? = null, register: Frame.(String, Rect) -> Unit,
 ) {
@@ -197,7 +197,10 @@ private fun Ui.measuredControl(
             val open = enabled && state.popup?.let {
                 it.surfaceAnchor == null && it.id == key && it.subject == scope
             } == true
-            if (open) anchorPopup(at)
+            if (open) {
+                anchorPopup(at)
+                state.popup?.name = name
+            }
             val status = control(key, enabled, selected, role, subject, listId)
             val painter = ControlDraw(this, key, at, style, background, status, open, clipped = skin == null)
             if (skin == null) scene.inside(at) { painter.run(draw) } else painter.run(draw)

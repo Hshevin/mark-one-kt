@@ -6,15 +6,24 @@ import io.github.hshevin.marki.system.*
 import kotlinx.cinterop.*
 
 private fun Boolean.flag() = if (this) 1 else 0
-private fun CPointer<ByteVar>?.takeString(): String? {
+internal fun CPointer<ByteVar>?.takeString(): String? {
     val data = this ?: return null
     try { return data.toKString() } finally { marki_dispose(data) }
 }
+
+internal actual fun preferredLanguages() = marki_languages().takeString()?.split('\n').orEmpty()
+
+private fun fontFlags(strong: Boolean, italic: Boolean) =
+    (if (strong) MARKI_FONT_BOLD else 0) or (if (italic) MARKI_FONT_ITALIC else 0)
 
 private open class SystemLayout(
     private val window: COpaquePointer? = null, private val drawing: COpaquePointer? = null,
 ) : Canvas by LayoutCanvas, TextMeasurementCanvas {
     override val textMeasurementKey get() = marki_text_epoch(window, drawing).takeIf { it != 0uL }
+    override fun labelWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        marki_measure(window, drawing, words, size, fontFlags(strong, italic), 0).takeIf { it >= 0.0 }
+    override fun fixedWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        marki_measure(window, drawing, words, size, fontFlags(strong, italic), 1).takeIf { it >= 0.0 }
     override fun labelWidth(words: String, size: Double, strong: Boolean) =
         marki_measure(window, drawing, words, size, strong.flag(), 0).takeIf { it >= 0.0 }
     override fun fixedWidth(words: String, size: Double) =
@@ -30,6 +39,7 @@ private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing =
     override fun concat(transform: Affine) = with(transform) { marki_concat(context, a, b, c, d, tx, ty) }
     override fun drawImage(image: RasterImage, region: ImageRegion) = context.image(image, region)
     override fun clipPath(path: VectorPath) = context.path(path, MARKI_PATH_CLIP)
+    override fun fillGradient(box: Rect, gradient: Gradient) = context.gradient(box, gradient)
     override fun fillPath(path: VectorPath, color: Rgba) = context.path(path, MARKI_PATH_FILL, color.toArgb())
     override fun strokePath(path: VectorPath, color: Rgba, width: Double) =
         context.path(path, MARKI_PATH_STROKE, color.toArgb(), width)
@@ -43,6 +53,10 @@ private class SystemCanvas(val context: COpaquePointer) : SystemLayout(drawing =
         marki_circle(context, center.x, center.y, radius, color.toArgb())
     override fun curve(from: Pt, c1: Pt, c2: Pt, to: Pt, width: Double, color: Rgba) =
         marki_curve(context, from.x, from.y, c1.x, c1.y, c2.x, c2.y, to.x, to.y, width, color.toArgb())
+    override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean, strong: Boolean, italic: Boolean) =
+        marki_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), fontFlags(strong, italic), center.flag(), 1)
+    override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean, italic: Boolean) =
+        marki_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), fontFlags(strong, italic), center.flag(), 0)
     override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean) =
         marki_text(context, box.x, box.y, box.w, box.h, words, size, color.toArgb(), 0, center.flag(), 1)
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
@@ -113,6 +127,7 @@ internal abstract class SystemSurface : SurfacePeer {
         place(box, style)
         return true
     }
+    override fun editorLabelChanged(label: String) = marki_editor_label(handle, label)
     override fun place(box: Rect, style: FieldStyle) = marki_place(handle, box.x, box.y, box.w, box.h,
         style.background.toArgb(), style.foreground.toArgb())
     override fun endEdit() = marki_end_edit(handle).takeString()
@@ -120,7 +135,7 @@ internal abstract class SystemSurface : SurfacePeer {
     override fun copy(text: String) = marki_copy(handle, text) != 0
 }
 
-internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowContent) : SystemSurface(), WindowPeer {
+internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowContent) : SystemSurface(), WindowPeer, SystemDialogPeer {
     override val nativeCallbacks get() = true
     override lateinit var handle: COpaquePointer
     override val layoutCanvas: Canvas by lazy { SystemLayout(window = handle) }
@@ -152,9 +167,13 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
     override fun redrawArea(area: Rect) {
         if (::handle.isInitialized && !disposed) marki_invalidate_area(handle, area.x, area.y, area.w, area.h)
     }
+    override val dialogOwner get() = checkNotNull(marki_dialog_parent(handle))
+    override fun updateTitle(title: String) { if (::handle.isInitialized && !disposed) marki_title(handle, title) }
     override fun paste() = marki_paste(handle).takeString()
-    override fun chooseFile(title: String) = marki_choose(handle, title, 0).takeString()
-    override fun chooseDirectory(title: String) = marki_choose(handle, title, 1).takeString()
+    override fun chooseFile(title: String) =
+        marki_choose(handle, title, 0, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
+    override fun chooseDirectory(title: String) =
+        marki_choose(handle, title, 1, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
     override fun confirm(message: String, accept: String, cancel: String) = marki_confirm(handle, message, accept, cancel) != 0
     override fun requestClose() = marki_close(handle)
 }

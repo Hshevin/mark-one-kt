@@ -23,6 +23,10 @@ int marki_bitmap_end(void *canvas, KitImage *image, int keep);
 
 int marki_draw_image(void *canvas, KitImage *image, double sx, double sy, double sw, double sh,
                      double x, double y, double w, double h, double opacity, int nearest);
+// Radius zero is a linear axis. Positive radii use a common center at x0,y0.
+int marki_gradient(void *canvas, double x, double y, double w, double h,
+                   double x0, double y0, double x1, double y1, double radius,
+                   const double *stops, const double *rgba, int count);
 void marki_concat(void *canvas, double a, double b, double c, double d, double tx, double ty);
 
 // VectorPath packs one opcode followed by zero, two or six coordinates.

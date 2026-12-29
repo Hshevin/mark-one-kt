@@ -17,10 +17,10 @@ kotlin {
         definitionFile.set(file("gtk/area.def"))
         if (sysroot.isNotEmpty()) {
             compilerOpts("--sysroot=$sysroot", "-I$sysroot/usr/lib/x86_64-linux-gnu/glib-2.0/include")
-            for (dir in listOf("gtk-3.0", "glib-2.0", "cairo", "pango-1.0", "harfbuzz", "gdk-pixbuf-2.0", "atk-1.0"))
+            for (dir in listOf("gtk-3.0", "gtk-3.0/unix-print", "glib-2.0", "cairo", "pango-1.0", "harfbuzz", "gdk-pixbuf-2.0", "atk-1.0"))
                 compilerOpts("-I$sysroot/usr/include/$dir")
         } else if (System.getProperty("os.name").startsWith("Linux")) {
-            val flags = providers.exec { commandLine("pkg-config", "--cflags", "gtk+-3.0") }.standardOutput.asText
+            val flags = providers.exec { commandLine("pkg-config", "--cflags", "gtk+-unix-print-3.0") }.standardOutput.asText
             compilerOpts(listOf("--sysroot=/") + flags.get().trim().split(Regex("\\s+")))
         }
     }
@@ -38,7 +38,6 @@ kotlin {
     }
     sourceSets {
         commonMain.dependencies { implementation("io.github.hshevin:mark-one-kt:0.1.0-SNAPSHOT") }
-        linuxX64Test.dependencies { implementation(kotlin("test")) }
-        mingwX64Test.dependencies { implementation(kotlin("test")) }
+        commonTest.dependencies { implementation(kotlin("test")) }
     }
 }

@@ -15,7 +15,7 @@ internal fun Rect.popupAnchorIn(area: Rect): Rect? {
 }
 
 internal class Popup(
-    val id: String, val name: String, val subject: String?, val menu: MenuState,
+    val id: String, var name: String, val subject: String?, val menu: MenuState,
     private val dismiss: () -> Unit, private val invalidate: () -> Unit,
     val surfaceAnchor: Rect? = null,
 ) : InputLayer {

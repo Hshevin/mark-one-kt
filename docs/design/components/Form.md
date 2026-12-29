@@ -5,7 +5,7 @@
 
 ```kotlin
 fun Ui.form(
-    id: String, title: String, submitLabel: String = "保存", enabled: Boolean = true, subject: String? = null,
+    id: String, title: String, submitLabel: String = MarkIStrings.save.text, enabled: Boolean = true, subject: String? = null,
     size: Size = Size.Natural, onSubmit: () -> Unit, content: FormScope.() -> Unit,
 )
 ```
@@ -14,7 +14,7 @@ fun Ui.form(
 | --- | --- | --- |
 | `id` | `String` | 必填 |
 | `title` | `String` | 必填 |
-| `submitLabel` | `String` | `"保存"` |
+| `submitLabel` | `String` | `MarkIStrings.save.text` |
 | `enabled` | `Boolean` | `true` |
 | `subject` | `String?` | `null` |
 | `size` | `Size` | `Size.Natural` |
@@ -28,6 +28,11 @@ import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
 fun Ui.exampleForm(id: String, name: TextField, save: (String, String) -> Unit) {
+    menuButton("language", "Language") {
+        MarkILocale.availableTags.map { lang ->
+            MenuEntry("locale.$lang", lang, checked = MarkILocale.tag == lang) { MarkILocale.use(lang) }
+        }
+    }
     form("profile", "个人资料", subject = id, onSubmit = { save(id, name.text) }) {
         field(name) { if (it.isBlank()) "请填写名称" else null }
     }

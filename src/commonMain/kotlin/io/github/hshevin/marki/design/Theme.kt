@@ -8,7 +8,16 @@ import kotlin.math.roundToInt
 enum class Density { COMPACT, COMFORTABLE }
 enum class Weight { REGULAR, BOLD }
 
-data class TextStyle(val size: Double, val lineHeight: Double, val weight: Weight = Weight.REGULAR) {
+data class TextStyle(
+    val size: Double, val lineHeight: Double, val weight: Weight = Weight.REGULAR, val italic: Boolean = false,
+) {
+    // Keep both original three-parameter KLIB symbols and their defaults for existing consumers.
+    constructor(size: Double, lineHeight: Double, weight: Weight = Weight.REGULAR) :
+        this(size, lineHeight, weight, false)
+
+    fun copy(size: Double = this.size, lineHeight: Double = this.lineHeight, weight: Weight = this.weight) =
+        TextStyle(size, lineHeight, weight, italic)
+
     init {
         require(size.isFinite() && size > 0 && lineHeight.isFinite() && lineHeight >= size)
     }

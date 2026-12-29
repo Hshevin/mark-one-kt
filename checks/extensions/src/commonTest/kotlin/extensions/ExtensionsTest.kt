@@ -95,6 +95,72 @@ class ExtensionsTest {
         }
     }
 
+    @Test fun changingLanguagePreservesCollectionFocusAndDistinguishesTheTwoMenuAnchors() {
+        val previous = MarkILocale.tag
+        try {
+            MarkILocale.use("ja")
+            Screen(1.25).use { s ->
+                s.height = 180.0
+                var focused = -1
+                var chosen = 0
+                val entry = MenuEntry("choice", "Save") { chosen++ }.withLabel { MarkIStrings.save.text }
+                s.body = {
+                    collection("actions", "Actions", 8) {
+                        repeat(8) { i ->
+                            val label = MarkIStrings.save.text
+                            val style = theme.type.label.copy(italic = true)
+                            collectionItem("tool-$i", label, i,
+                                measure = { ControlSize(textWidth(label, style) + 20.0, 40.0) },
+                                onPress = { openMenu(listOf(entry)) }) {
+                                if (state.focused) focused = i
+                                text(label, style = style, center = true)
+                            }
+                        }
+                    }
+                }
+                s.draw()
+                val id = "tool-5"
+                val serial = s.node(id).serial
+                assertTrue(s.surface.perform(serial, Act.REVEAL))
+                s.draw()
+                assertTrue(s.surface.perform(serial, Act.FOCUS))
+                s.draw()
+                assertEquals(5, focused)
+                focused = -1
+                MarkILocale.use("de")
+                s.draw()
+                assertEquals(60.0, s.ui.scroll.offset)
+                assertEquals(5, focused)
+                assertEquals(serial, s.node(id).serial)
+                assertEquals("Speichern", s.node(id).info.name)
+                assertTrue(s.surface.perform(serial, Act.PRESS))
+                s.draw()
+                assertEquals("Speichern", s.node("$id.menu").info.name)
+                MarkILocale.use("ja")
+                s.draw()
+                assertEquals("保存", s.node("$id.menu").info.name)
+                assertEquals("保存", s.node("choice").info.name)
+                s.press("escape")
+                s.draw()
+                // Deliberately reuse the trigger ID. A surface-anchored menu owns its
+                // title and position, even if a control with the same ID is remeasured.
+                val anchor = Rect(92.25, 40.5, 0.0, 0.0)
+                assertTrue(s.ui.showMenu(id, "Context", anchor, listOf(entry)))
+                s.draw()
+                val box = s.node("$id.menu").info.at
+                MarkILocale.use("de")
+                s.draw()
+                assertEquals("Context", s.node("$id.menu").info.name)
+                assertEquals(box, s.node("$id.menu").info.at)
+                assertEquals(anchor.x, box.x)
+                assertEquals("Speichern", s.node("choice").info.name)
+                assertTrue(s.surface.perform(s.node("choice").serial, Act.PRESS))
+                assertEquals(1, chosen)
+                assertFalse(s.ui.menuOpen)
+            }
+        } finally { MarkILocale.use(previous) }
+    }
+
     @Test fun gridReportsGlobalPositionsAndRevealsWithoutActivatingOrDrawingItsNeighbors() {
         for (scale in listOf(1.0, 1.25, 2.0)) Screen(scale).use { s ->
             s.height = 80.0

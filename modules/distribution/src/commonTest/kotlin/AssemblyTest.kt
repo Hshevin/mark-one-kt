@@ -15,6 +15,55 @@ class AssemblyTest {
         override fun copy(text: String) = false
     }
 
+    @Test fun languageReflowsAnOpenMenuAndKeepsItsKeyboardSelection() {
+        val theme = Theme(true)
+        val surface = Surface(Peer(), object : SurfaceContent {})
+        val ui = UiState(surface, animate = false)
+        val bounds = Rect(0.0, 0.0, 340.0, 260.0)
+        var selected = 0
+        fun paint() = offscreen(425, 325, 1.25) { canvas ->
+            surface.frame(1.25) { hits, over, down ->
+                val scene = Scene(canvas, theme.palette.colors(), 1.25, hits, over, down)
+                surface.describe(scene, bounds) {
+                    ui.paint(scene, bounds, theme) {
+                        region("commands", Unit) {
+                            row("bar") {
+                                menuButton("edit", MarkIStrings.edit.text) {
+                                    listOf(MenuEntry("save", MarkIStrings.save.text) { selected++ }
+                                        .withLabel { MarkIStrings.save.text })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.use { it.copyRgba() }
+        fun node(id: String) = surface.semantics.nodes.single { it.info.id == id }
+        try {
+            surface.enableSemantics()
+            paint()
+            val at = node("commands/edit").info.at.center
+            surface.press(at)
+            surface.release(at)
+            paint()
+            assertTrue(ui.key(Key("down")))
+            val before = paint()
+            val serial = node("save").serial
+            MarkILocale.use(MarkILanguage.FRENCH)
+            assertFalse(before.contentEquals(paint()))
+            assertEquals("Édition", node("commands/edit.menu").info.name)
+            assertEquals("Fermer le menu", node("commands/edit.menu-close").info.name)
+            assertEquals("Enregistrer", node("save").info.name)
+            assertEquals(serial, node("save").serial)
+            assertEquals(serial, surface.semantics.focus)
+            assertTrue(ui.key(Key("enter")))
+            assertEquals(1, selected)
+        } finally {
+            surface.close()
+            MarkILocale.use(MarkILanguage.SIMPLIFIED_CHINESE)
+        }
+    }
+
     @Test fun fixedPanelHostsARealDesignControlAndRetiresItsOldAction() {
         val theme = Theme(false)
         val bounds = Rect(0.0, 0.0, 530.0, 230.0)

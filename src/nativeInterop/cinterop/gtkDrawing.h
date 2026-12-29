@@ -163,6 +163,29 @@ int marki_draw_image(void *canvas, KitImage *image, double sx, double sy, double
     return cairo_status(cr) == CAIRO_STATUS_SUCCESS;
 }
 
+int marki_gradient(void *canvas, double x, double y, double w, double h,
+                   double x0, double y0, double x1, double y1, double radius,
+                   const double *stops, const double *rgba, int count) {
+    cairo_t *cr = canvas;
+    cairo_pattern_t *paint = radius > 0 ? cairo_pattern_create_radial(x0, y0, 0, x0, y0, radius)
+                                        : cairo_pattern_create_linear(x0, y0, x1, y1);
+    cairo_pattern_set_extend(paint, CAIRO_EXTEND_PAD);
+    for (int i = 0; i < count; ++i, rgba += 4)
+        cairo_pattern_add_color_stop_rgba(paint, stops[i], rgba[0], rgba[1], rgba[2], rgba[3]);
+    gboolean ok = cairo_pattern_status(paint) == CAIRO_STATUS_SUCCESS;
+    if (ok) {
+        cairo_path_t *pending = borrow_path(cr);
+        cairo_save(cr);
+        cairo_rectangle(cr, x, y, w, h);
+        cairo_set_source(cr, paint);
+        cairo_fill(cr);
+        cairo_restore(cr);
+        return_path(cr, pending);
+    }
+    cairo_pattern_destroy(paint);
+    return ok && cairo_status(cr) == CAIRO_STATUS_SUCCESS;
+}
+
 void marki_concat(void *canvas, double a, double b, double c, double d, double tx, double ty) {
     cairo_matrix_t matrix = {a, b, c, d, tx, ty};
     cairo_transform(canvas, &matrix);

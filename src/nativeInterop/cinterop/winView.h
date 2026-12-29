@@ -6,6 +6,8 @@
 extern "C" {
 #endif
 
+int marki_win_print_continue(void *context);
+int marki_win_print_bitmap(void *context, KitImage *image);
 void *marki_win_clip_png(KitImage *image, int limit, int *over);
 void *marki_win_clip_dib(KitImage *image);
 KitImage *marki_win_read_dib(const void *data, unsigned long long length, int side, int limit, int *over);
@@ -23,6 +25,7 @@ typedef void (*KitWinChange)(void *owner, int token, const char *text);
 int marki_win_observe_editor(void *editor, const char *label);
 void *marki_win_edit(void *parent, void *owner, KitWinChange change, int token, const char *label,
                    const char *value, int multiline, int select_all, int read_only, int password);
+void marki_win_label(void *editor, const char *label);
 void marki_win_place(void *editor, double x, double y, double w, double h, double scale, int background, int foreground);
 void marki_win_show(void *editor, int visible);
 int marki_win_composing(void *editor);

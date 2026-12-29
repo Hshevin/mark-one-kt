@@ -33,6 +33,43 @@ typedef struct {
 } Kit;
 
 #include "gtkAccess.h"
+void *marki_dialog_parent(void *window) { return ((Kit *)window)->window; }
+
+void *marki_gtk_toplevel(void *widget) {
+    GtkWidget *root = gtk_widget_get_toplevel(GTK_WIDGET(widget));
+    return GTK_IS_WINDOW(root) && !gtk_widget_in_destruction(root) ? root : NULL;
+}
+
+typedef struct {
+    GtkWidget *parent;
+    gulong signal;
+    void *owner;
+    void (*closed)(void *);
+} GtkDialogWatch;
+
+static void dialog_parent_destroyed(GtkWidget *parent, gpointer data) {
+    (void)parent;
+    GtkDialogWatch *watch = data;
+    watch->closed(watch->owner);
+}
+
+void *marki_dialog_watch(void *parent, void *owner, void (*closed)(void *)) {
+    if (marki_gtk_toplevel(parent) != parent) return NULL;
+    GtkDialogWatch *watch = g_new0(GtkDialogWatch, 1);
+    watch->parent = parent;
+    watch->owner = owner;
+    watch->closed = closed;
+    watch->signal = g_signal_connect(parent, "destroy", G_CALLBACK(dialog_parent_destroyed), watch);
+    return watch;
+}
+
+void marki_dialog_unwatch(void *monitor) {
+    GtkDialogWatch *watch = monitor;
+    g_signal_handler_disconnect(watch->parent, watch->signal);
+    g_free(watch);
+}
+
+#include "gtkPrint.h"
 #include "gtkDesktop.h"
 #include "gtkTool.h"
 #include "gtkFrame.h"
@@ -423,6 +460,26 @@ static void detached(GtkWidget *editor, gpointer data) {
     w->composing = w->placed = w->deferred = w->ending = 0;
 }
 
+void marki_title(void *window, const char *title) {
+    Kit *w = window;
+    if (w->window) gtk_window_set_title(GTK_WINDOW(w->window), title);
+}
+
+char *marki_languages(void) {
+    return g_strjoinv("\n", (char **)g_get_language_names());
+}
+
+void marki_editor_label(void *window, const char *label) {
+    Kit *w = window;
+    GtkWidget *editor = w->editor;
+    if (!editor) return;
+    g_object_ref(editor);
+    if (w->hosted && GTK_IS_ENTRY(editor))
+        gtk_entry_set_placeholder_text(GTK_ENTRY(editor), label);
+    atk_object_set_name(gtk_widget_get_accessible(editor), label);
+    g_object_unref(editor);
+}
+
 int marki_edit(void *window, int token, const char *label, const char *value, int multiline, int select_all,
              int read_only, int password) {
     Kit *w = window;
@@ -568,11 +625,107 @@ char *marki_paste(void *window) {
     return gtk_clipboard_wait_for_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
 }
 
-char *marki_choose(void *window, const char *title, int directory) {
+static gboolean save_matches(GtkFileFilter *filter, const char *suffix) {
+    if (!filter || !suffix || !*suffix) return FALSE;
+    char **patterns = g_object_get_data(G_OBJECT(filter), "marki-save-patterns");
+    for (int i = 0; patterns && patterns[i]; ++i)
+        if (!g_ascii_strcasecmp(suffix, patterns[i] + 2)) return TRUE;
+    return FALSE;
+}
+
+// The chooser does not add a suffix on GTK 3. Resolve the selected filter before checking
+// for an existing destination, both after switching types and after editing the name.
+static char *save_name(GtkFileChooser *chooser, const char *name) {
+    GtkFileFilter *filter = gtk_file_chooser_get_filter(chooser);
+    const char *ext = filter ? g_object_get_data(G_OBJECT(filter), "marki-save-extension") : NULL;
+    const char *dot = strrchr(name, '.');
+    if (!ext || (dot && save_matches(filter, dot + 1))) return g_strdup(name);
+    gboolean replace = dot && !dot[1];
+    GSList *filters = gtk_file_chooser_list_filters(chooser);
+    for (GSList *it = filters; dot && it; it = it->next)
+        if (save_matches(it->data, dot + 1)) replace = TRUE;
+    g_slist_free(filters);
+    return replace ? g_strdup_printf("%.*s.%s", (int)(dot - name), name, ext) : g_strconcat(name, ".", ext, NULL);
+}
+
+static void save_filter_changed(GtkFileChooser *chooser, GParamSpec *property, gpointer data) {
+    (void)property; (void)data;
+    char *name = gtk_file_chooser_get_current_name(chooser);
+    if (name && *name) {
+        char *updated = save_name(chooser, name);
+        if (strcmp(updated, name)) gtk_file_chooser_set_current_name(chooser, updated);
+        g_free(updated);
+    }
+    g_free(name);
+}
+
+char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
+                        int initial, const char *directory, int *selected_type,
+                        const char *cancel, const char *save, const char *overwrite, const char *replace) {
+    GtkWindow *parent = GTK_WINDOW(window);
+    GtkWidget *panel = gtk_file_chooser_dialog_new(title, parent, GTK_FILE_CHOOSER_ACTION_SAVE,
+        cancel, GTK_RESPONSE_CANCEL, save, GTK_RESPONSE_ACCEPT, NULL);
+    g_object_ref(panel);
+    gtk_window_set_destroy_with_parent(GTK_WINDOW(panel), TRUE);
+    GtkFileChooser *chooser = GTK_FILE_CHOOSER(panel);
+    marki_gtk_prepare_chooser(panel);
+    gtk_file_chooser_set_local_only(chooser, TRUE);
+    gtk_dialog_set_default_response(GTK_DIALOG(panel), GTK_RESPONSE_ACCEPT);
+    for (int i = 0; i < count; ++i) {
+        GtkFileFilter *filter = gtk_file_filter_new();
+        gtk_file_filter_set_name(filter, types[i].name);
+        g_object_set_data(G_OBJECT(filter), "marki-save-index", GINT_TO_POINTER(i + 1));
+        char **patterns = g_strsplit(types[i].pattern, ";", -1);
+        for (int p = 0; patterns[p]; ++p) gtk_file_filter_add_pattern(filter, patterns[p]);
+        g_object_set_data_full(G_OBJECT(filter), "marki-save-patterns", patterns, (GDestroyNotify)g_strfreev);
+        g_object_set_data_full(G_OBJECT(filter), "marki-save-extension", g_strdup(types[i].extension), g_free);
+        gtk_file_chooser_add_filter(chooser, filter);
+        if (i == initial) gtk_file_chooser_set_filter(chooser, filter);
+    }
+    if (directory) gtk_file_chooser_set_current_folder(chooser, directory);
+    gtk_file_chooser_set_current_name(chooser, name);
+    gulong changed = g_signal_connect(chooser, "notify::filter", G_CALLBACK(save_filter_changed), NULL);
+    char *path = NULL;
+    while (gtk_dialog_run(GTK_DIALOG(panel)) == GTK_RESPONSE_ACCEPT) {
+        char *selected = gtk_file_chooser_get_filename(chooser);
+        if (!selected) break;
+        char *dir = g_path_get_dirname(selected), *base = g_path_get_basename(selected);
+        // Only complete a missing extension. An explicitly entered suffix and the selected
+        // directory are never normalized according to the application's suggested title.
+        const char *dot = strrchr(base, '.');
+        char *final = dot && dot[1] ? g_strdup(base) : save_name(chooser, base);
+        path = !strcmp(final, base) ? g_strdup(selected) : g_build_filename(dir, final, NULL);
+        g_free(selected); g_free(dir); g_free(base); g_free(final);
+        if (g_file_test(path, G_FILE_TEST_IS_DIR)) { g_free(path); path = NULL; continue; }
+        if (!g_file_test(path, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK)) break;
+        GtkWidget *confirm = gtk_message_dialog_new(GTK_WINDOW(panel), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, GTK_MESSAGE_WARNING,
+            GTK_BUTTONS_NONE, "%s", overwrite);
+        g_object_ref(confirm);
+        gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(confirm), "%s", path);
+        gtk_dialog_add_buttons(GTK_DIALOG(confirm), cancel, GTK_RESPONSE_CANCEL, replace, GTK_RESPONSE_ACCEPT, NULL);
+        gboolean accepted = gtk_dialog_run(GTK_DIALOG(confirm)) == GTK_RESPONSE_ACCEPT;
+        gtk_widget_destroy(confirm);
+        g_object_unref(confirm);
+        if (!gtk_widget_get_visible(panel)) { g_free(path); path = NULL; break; }
+        if (accepted) break;
+        g_free(path);
+        path = NULL;
+    }
+    if (path) {
+        GtkFileFilter *filter = gtk_file_chooser_get_filter(chooser);
+        if (filter) *selected_type = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(filter), "marki-save-index")) - 1;
+    }
+    if (g_signal_handler_is_connected(chooser, changed)) g_signal_handler_disconnect(chooser, changed);
+    gtk_widget_destroy(panel);
+    g_object_unref(panel);
+    return path;
+}
+
+char *marki_choose(void *window, const char *title, int directory, const char *cancel, const char *open) {
     Kit *w = window;
     GtkWidget *panel = gtk_file_chooser_dialog_new(title, GTK_WINDOW(w->window),
         directory ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
-        "_Cancel", GTK_RESPONSE_CANCEL, "_Open", GTK_RESPONSE_ACCEPT, NULL);
+        cancel, GTK_RESPONSE_CANCEL, open, GTK_RESPONSE_ACCEPT, NULL);
     marki_gtk_prepare_chooser(panel);
     char *path = NULL;
     if (gtk_dialog_run(GTK_DIALOG(panel)) == GTK_RESPONSE_ACCEPT)
@@ -644,32 +797,33 @@ void marki_curve(void *cr, double x, double y, double cx, double cy, double dx, 
     cairo_stroke(cr);
     return_path(cr, pending);
 }
-static void text_line(PangoLayout *line, const char *words, double size, int strong, int fixed) {
+static void text_line(PangoLayout *line, const char *words, double size, int face, int fixed) {
     PangoFontDescription *font = pango_font_description_new();
     pango_font_description_set_family(font, fixed ? "Monospace" : "Sans");
     pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
-    pango_font_description_set_weight(font, strong ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    pango_font_description_set_weight(font, face & MARKI_FONT_BOLD ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    if (face & MARKI_FONT_ITALIC) pango_font_description_set_style(font, PANGO_STYLE_ITALIC);
     pango_layout_set_font_description(line, font);
     pango_font_description_free(font);
     pango_layout_set_text(line, words, -1);
     pango_layout_set_single_paragraph_mode(line, TRUE);
 }
 
-double marki_measure(void *window, void *cr, const char *words, double size, int strong, int fixed) {
+double marki_measure(void *window, void *cr, const char *words, double size, int face, int fixed) {
     Kit *w = window;
     if (!cr && (!w || !w->canvas)) return -1;
     PangoLayout *line = cr ? pango_cairo_create_layout(cr) : layout_current(w)
         ? pango_layout_new(w->measure) : gtk_widget_create_pango_layout(w->canvas, NULL);
-    text_line(line, words, size, strong, fixed);
+    text_line(line, words, size, face, fixed);
     int width;
     pango_layout_get_size(line, &width, NULL);
     g_object_unref(line);
     return (double)width / PANGO_SCALE;
 }
-void marki_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int strong, int center, int fixed) {
+void marki_text(void *cr, double x, double y, double w, double h, const char *words, double size, int argb, int face, int center, int fixed) {
     cairo_path_t *pending = borrow_path(cr);
     PangoLayout *line = pango_cairo_create_layout(cr);
-    text_line(line, words, size, strong, fixed);
+    text_line(line, words, size, face, fixed);
     pango_layout_set_width(line, (int)(w * PANGO_SCALE));
     pango_layout_set_ellipsize(line, PANGO_ELLIPSIZE_END);
     pango_layout_set_alignment(line, center ? PANGO_ALIGN_CENTER : PANGO_ALIGN_LEFT);

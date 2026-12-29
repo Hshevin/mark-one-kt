@@ -11,6 +11,7 @@ int marki_gtk_iteration(void);
 // A hosted view does not own the GtkWindow, its keyboard shortcuts or the main loop.
 void *marki_gtk_create(void *owner, void (*draw)(void *, void *, double, double, double, int),
                      KitPointer pointer, void (*change)(void *, int, const char *));
+void *marki_gtk_toplevel(void *widget);
 void *marki_gtk_widget(void *view);
 void marki_gtk_refresh_input(void *view);
 void marki_gtk_focus_canvas(void *view);

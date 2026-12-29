@@ -38,10 +38,10 @@ fun Ui.nativeView(
 }
 
 private fun NativeViewState.explanation() = when (this) {
-    NativeViewState.PREVIEW -> "预览不加载原生视图"
-    NativeViewState.TRANSFORMED -> "动效结束后显示原生视图"
-    NativeViewState.COVERED -> "原生视图已暂时隐藏"
-    NativeViewState.UNAVAILABLE -> "原生视图不可用"
-    NativeViewState.CLOSED -> "原生视图已关闭"
-    else -> "正在准备原生视图"
+    NativeViewState.PREVIEW -> DesignStrings.nativePreview.text
+    NativeViewState.TRANSFORMED -> DesignStrings.nativeTransformed.text
+    NativeViewState.COVERED -> DesignStrings.nativeCovered.text
+    NativeViewState.UNAVAILABLE -> DesignStrings.nativeUnavailable.text
+    NativeViewState.CLOSED -> DesignStrings.nativeClosed.text
+    else -> DesignStrings.nativePreparing.text
 }

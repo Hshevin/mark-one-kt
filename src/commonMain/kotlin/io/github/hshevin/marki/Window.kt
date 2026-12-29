@@ -4,13 +4,21 @@ import io.github.hshevin.marki.spi.*
 
 class WindowOptions(
     val id: String,
-    val title: String,
+    title: String,
     val width: Int = 840,
     val height: Int = 600,
     val minWidth: Int = 380,
     val minHeight: Int = 300,
     val colors: (dark: Boolean) -> Colors,
 ) {
+    private val originalTitle = title
+    internal var liveTitle: (() -> String)? = null
+        private set
+    val title: String get() = liveTitle?.invoke() ?: originalTitle
+
+    /** Set a pure title provider before opening the window. */
+    fun withTitle(name: () -> String) = apply { liveTitle = name }
+
     init {
         require(id.isNotBlank() && title.isNotBlank())
         require(minWidth in 1..width && minHeight in 1..height)
@@ -51,11 +59,12 @@ interface FileWindowContent : WindowContent {
 /** Call on the main thread. The system event loop runs until this window closes. */
 expect fun runWindow(options: WindowOptions, create: (Window) -> WindowContent)
 
-internal interface WindowPeer : SurfacePeer {
+internal interface WindowPeer : SurfacePeer, DialogPeer {
     val nativeCallbacks: Boolean get() = false
     val desktop: DesktopWindow? get() = null
     // A pre-paint input pass has no drawing context but must lay out the same hit targets.
     val layoutCanvas: Canvas get() = LayoutCanvas
+    fun updateTitle(title: String) {}
     fun paste(): String?
     fun chooseFile(title: String): String?
     fun chooseDirectory(title: String): String? = null
@@ -71,7 +80,7 @@ internal interface WindowPeer : SurfacePeer {
 /** Retain one instance per field across frames. [onChange] receives confirmed text with LF line endings. */
 class TextField(
     val id: String,
-    val label: String,
+    label: String,
     initial: String = "",
     val multiline: Boolean = false,
     val onEnd: () -> Unit = {},
@@ -81,6 +90,13 @@ class TextField(
     val onChange: (String) -> Unit = {},
 ) {
     init { require(!password || !multiline) { "Password fields must use a single line" } }
+
+    private val originalLabel = label
+    private var liveLabel: (() -> String)? = null
+    val label: String get() = liveLabel?.invoke() ?: originalLabel
+
+    /** Supply a pure, localized name for this persistent field. */
+    fun withLabel(name: () -> String) = apply { liveLabel = name }
 
     var text: String = normalizeFieldText(initial, multiline)
         private set
@@ -100,6 +116,7 @@ class Window internal constructor(
 ) {
     private enum class State { STARTING, OPEN, ASKING, ACCEPTED, CLOSED }
     private var state = State.STARTING
+    private val dialogs = NativeDialogs(peer) { open }
     private var lastBounds: Rect? = null
     private var scale = 1.0
     val isEditing get() = surface.editing != null
@@ -131,6 +148,7 @@ class Window internal constructor(
             throw failure
         }
         surface.attach(content)
+        if (options.liveTitle != null) surface.languageChanged = { peer.updateTitle(options.title) }
         surface.nativeCallbacks = peer.nativeCallbacks
         surface.relayout = { lastBounds?.let { render(peer.layoutCanvas, it, layoutOnly = true) } }
         state = State.OPEN
@@ -161,34 +179,33 @@ class Window internal constructor(
     fun invalidateArea(area: Rect) { if (open) surface.invalidateArea(area) }
     fun copy(text: String) = open && surface.copy(text)
     fun paste(): String? = if (open) peer.paste() else null
-    private var picking = false
 
     /** Synchronous entry points for callers outside system action callbacks. */
-    fun chooseFile(title: String): String? = pick { peer.chooseFile(title) }
-    fun chooseDirectory(title: String): String? = pick { peer.chooseDirectory(title) }
+    fun chooseFile(title: String): String? = dialogs.pick { peer.chooseFile(title) }
+    fun chooseSaveFile(options: SaveFileOptions): String? = chooseSaveDestination(options)?.path
+    fun chooseSaveDestination(options: SaveFileOptions): SaveFileSelection? =
+        dialogs.pick { peer.chooseSaveDestination(options) }
+    fun chooseDirectory(title: String): String? = dialogs.pick { peer.chooseDirectory(title) }
 
     /** Open after returning from the current input or screen-reader request.
      * False means the window is closed or already has a picker. Cancellation returns null.
      * Closing the window discards any pending request or result. */
-    fun chooseFile(title: String, result: (String?) -> Unit) = queuePicker({ peer.chooseFile(title) }, result)
-    fun chooseDirectory(title: String, result: (String?) -> Unit) = queuePicker({ peer.chooseDirectory(title) }, result)
+    fun chooseFile(title: String, result: (String?) -> Unit) =
+        dialogs.queue(result) { _, done -> done(peer.chooseFile(title)) }
+    fun chooseDirectory(title: String, result: (String?) -> Unit) =
+        dialogs.queue(result) { _, done -> done(peer.chooseDirectory(title)) }
 
-    private fun pick(show: () -> String?): String? {
-        if (!open || picking) return null
-        picking = true
-        return try { show().takeIf { open } } finally { picking = false }
-    }
+    /** Offer native format selection and overwrite confirmation. Never creates or writes a file. */
+    fun chooseSaveFile(options: SaveFileOptions, result: (String?) -> Unit) =
+        dialogs.chooseSaveFile(options, result)
 
-    private fun queuePicker(show: () -> String?, result: (String?) -> Unit): Boolean {
-        if (!open || picking) return false
-        picking = true
-        post {
-            picking = false
-            val path = pick(show)
-            if (open) result(path)
-        }
-        return true
-    }
+    /** Return the native format selection, including distinct formats with identical suffixes. */
+    fun chooseSaveDestination(options: SaveFileOptions, result: (SaveFileSelection?) -> Unit) =
+        dialogs.chooseSaveDestination(options, result)
+
+    /** Present the system print dialog after the current event. Like file selection,
+     * this returns false when busy or closed and drops results after the window closes. */
+    fun print(document: PrintDocument, result: (PrintResult) -> Unit) = dialogs.print(document, result)
 
     fun confirm(message: String, accept: String, cancel: String) =
         (open || state == State.ASKING) && peer.confirm(message, accept, cancel)
@@ -280,6 +297,7 @@ class Window internal constructor(
     internal fun closed() {
         if (state == State.CLOSED) return
         state = State.CLOSED
+        dialogs.parentClosed()
         surface.close()
         content.closed()
     }

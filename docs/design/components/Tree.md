@@ -6,7 +6,7 @@
 ```kotlin
 fun <T : Any> Ui.tree(
     id: String, name: String, model: DataModel<T>, size: Size = Size(minHeight = theme.sizes.row * 3, weight = 1.0),
-    showHeader: Boolean = model.columns.size != 1, emptyText: String = "暂无数据", onActivate: ((T) -> Unit)? = null,
+    showHeader: Boolean = model.columns.size != 1, emptyText: String = DesignStrings.noData.text, onActivate: ((T) -> Unit)? = null,
 )
 ```
 
@@ -17,7 +17,7 @@ fun <T : Any> Ui.tree(
 | `model` | `DataModel<T>` | 必填 |
 | `size` | `Size` | `Size(minHeight = theme.sizes.row * 3, weight = 1.0)` |
 | `showHeader` | `Boolean` | `model.columns.size != 1` |
-| `emptyText` | `String` | `"暂无数据"` |
+| `emptyText` | `String` | `DesignStrings.noData.text` |
 | `onActivate` | `((T) -> Unit)?` | `null` |
 
 [数据模型、原生编辑与大数据示例](../data.md)

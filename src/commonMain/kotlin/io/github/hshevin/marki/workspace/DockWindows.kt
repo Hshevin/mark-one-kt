@@ -95,7 +95,7 @@ internal class DockWindows(
         if (!at.validPlacement()) return null
         val next = session.base.move(session.group, DockDrop.Free(at, true))
         val badge = Rect(point.x - 76, point.y - 22, 152.0, 44.0).fit(from.bounds, Pt.ZERO)
-        return DockPreview(from.key, next, badge, "独立窗口")
+        return DockPreview(from.key, next, badge, DockStrings.separate)
     }
 
     /** A layout saved on a desktop can be opened by an embedded single-surface consumer. */
@@ -191,8 +191,10 @@ internal class DockWindows(
         val fit = root.screenAt(at.topLeft)?.fit(at) ?: at
         val width = ceil(fit.w).toInt().coerceAtLeast(1)
         val height = ceil(fit.h).toInt().coerceAtLeast(1)
-        val options = WindowOptions(root.contentOptions.id, "${root.contentOptions.title} · 面板 ${frame.key}",
+        fun title() = "${root.contentOptions.title} · ${DockStrings.panel(frame.key)}"
+        val options = WindowOptions(root.contentOptions.id, title(),
             width, height, minOf(width, ceil(min.x).toInt()), minOf(height, ceil(min.y).toInt()), root.contentOptions.colors)
+            .withTitle(::title)
         lateinit var view: DockView
         val child = root.createChild(options, fit) { win ->
             win.appearance = root.appearance

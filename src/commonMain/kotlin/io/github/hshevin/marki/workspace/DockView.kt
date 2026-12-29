@@ -105,7 +105,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
                     }
                 }
                 if (preview != null) preview(scene, preview)
-                menu?.paint(scene, "${prefix}menu", "工作区面板", anchor, bounds, ::dismiss, workspace::invalidate)
+                menu?.paint(scene, "${prefix}menu", DockStrings.panels.text, anchor, bounds, ::dismiss, workspace::invalidate)
             }
         }
         if (modalOwner != null && previousModal != modalOwner) {
@@ -140,9 +140,9 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         if (tabs.collapsed && box.w <= style.header + .1) {
             scene.fill(box, c.hover)
             scene.button("${prefix}expand/$active", "»", box.copy(h = minOf(box.h, style.header)),
-                name = "展开$title", hint = "展开$title") { workspace.show(active) }
+                name = DockStrings.expand(title), hint = DockStrings.expand(title)) { workspace.show(active) }
             handle(scene, "${prefix}rail/$active", Rect(box.x, box.y + style.header, box.w, box.h - style.header),
-                "移动$title 面板组", tabs, box)
+                DockStrings.moveGroup(title), tabs, box)
             for ((index, ch) in title.take(6).withIndex()) {
                 val y = box.y + style.header + 18 * index
                 if (y + 18 <= box.bottom) scene.label(ch.toString(), Rect(box.x, y, box.w, 18.0), center = true)
@@ -152,7 +152,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val strip = DockStrip(tabs, box, style)
         val bar = strip.header
         scene.fill(bar, c.hover)
-        val groupName = "移动$title 面板组"
+        val groupName = DockStrings.moveGroup(title)
         handle(scene, "${prefix}group/$active", strip.grip, groupName, tabs, box)
         val last = strip.items.last().second.right
         handle(scene, "${prefix}space/$active", Rect(last, bar.y, strip.menu.x - last, bar.h), groupName, tabs, box)
@@ -167,21 +167,21 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
             if (selected) scene.fill(tab.copy(h = 2.0), style.accent ?: c.strong)
             scene.label(name, tab.outset(-3.0), 12.0, if (selected) c.text else c.secondary, selected, center = true)
             // Separate semantic activation from pointer capture. The drag itself has no PRESS action.
-            scene.item("${prefix}tab/$id", tab, name, selected = selected, hint = "选择或拖动$name") { workspace.show(id) }
-            handle(scene, dragId, tab, "移动$name", DockTabs(listOf(id)), box)
+            scene.item("${prefix}tab/$id", tab, name, selected = selected, hint = DockStrings.selectDrag(name)) { workspace.show(id) }
+            handle(scene, dragId, tab, DockStrings.move(name), DockTabs(listOf(id)), box)
         }
-        scene.button("${prefix}actions/$active", "…", strip.menu, name = "${title}面板选项",
-            hint = "移动、合并或切换标签") { actions(tabs, strip.menu) }
-        val fold = if (tabs.collapsed) "展开" else "折叠"
+        scene.button("${prefix}actions/$active", "…", strip.menu, name = DockStrings.options(title),
+            hint = DockStrings.tabHint.text) { actions(tabs, strip.menu) }
+        val fold = (if (tabs.collapsed) DockStrings.expand else DockStrings.collapse)(title)
         scene.button("${prefix}fold/$active", "", strip.fold,
-            name = fold + title, hint = fold + title) { workspace.collapse(active, !tabs.collapsed) }
+            name = fold, hint = fold) { workspace.collapse(active, !tabs.collapsed) }
         if (strip.fold.w >= 10) {
             val p = strip.fold.center
             scene.fill(Rect(p.x - 4, p.y - .75, 8.0, 1.5), c.text)
             if (tabs.collapsed) scene.fill(Rect(p.x - .75, p.y - 4, 1.5, 8.0), c.text)
         }
         scene.button("${prefix}close/$active", "×", strip.close, danger = true,
-            name = "关闭$title", hint = "关闭$title · F2 重新打开") { workspace.close(active) }
+            name = MarkIStrings.closeNamed(title), hint = DockStrings.closeHint(title)) { workspace.close(active) }
         scene.line(box.x, bar.bottom - 1, box.w)
         if (!tabs.collapsed) content(scene, active, Rect(box.x, bar.bottom, box.w, box.h - bar.h))
     }
@@ -217,7 +217,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
                 val target = tabs.ids[(selected + step).mod(count)]
                 val at = bar.copy(x = bar.right - arrow * (if (step < 0) 2 else 1), w = arrow)
                 scene.button("${prefix}select/$step/${tabs.active}", if (step < 0) "‹" else "›", at,
-                    name = "选择" + workspace.panels.getValue(target).title) { workspace.show(target) }
+                    name = DockStrings.select(workspace.panels.getValue(target).title)) { workspace.show(target) }
             }
         }
         scene.line(bar.x, bar.bottom - 1, bar.w)
@@ -253,7 +253,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         if (!divider.adjustable || split.maximum <= split.minimum) return
         val options = workspace.docking ?: return
         val box = track(options.grip)
-        val title = "调整" + workspace.panels.getValue(owner).title + "分栏"
+        val title = DockStrings.resize(workspace.panels.getValue(owner).title)
         fun change(value: Double) = layout.replace(divider.node, divider.resized(value))
         if (scene.describing) {
             val range = ControlRange(split.minimum, split.maximum, split.position,
@@ -301,7 +301,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val grip = Rect(box.right - 15, box.bottom - 15, 15.0, 15.0)
         for (i in listOf(5, 9)) scene.segment(Pt(box.right - 3 - i, box.bottom - 3),
             Pt(box.right - 3, box.bottom - 3 - i), scene.colors.secondary, 1.0)
-        resizeDrag(scene, id, grip, "调整浮动面板大小", layout) { delta ->
+        resizeDrag(scene, id, grip, DockStrings.resizeFloating.text, layout) { delta ->
             val next = box.copy(
                 w = maxOf(area.minimum.x, box.w + delta.x).coerceAtMost(bounds.right - box.x),
                 h = maxOf(area.minimum.y, box.h + delta.y).coerceAtMost(bounds.bottom - box.y))
@@ -339,42 +339,47 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     fun showPanels() {
         if (workspace.docking == null || retired) return
         val entries = workspace.panels.values.map {
-            MenuEntry("${prefix}open/${it.id}", it.title, checked = workspace.isOpen(it.id),
-                detail = if (workspace.isOpen(it.id)) "显示" else "打开") { workspace.show(it.id) }
+            val shown = workspace.isOpen(it.id)
+            MenuEntry("${prefix}open/${it.id}", it.title, checked = shown) { workspace.show(it.id) }
+                .withDetail { if (shown) DockStrings.show.text else MarkIStrings.open.text }
         }
-        open(entries + MenuEntry("${prefix}reset", "恢复默认布局") { workspace.reset() },
+        open(entries + MenuEntry("${prefix}reset", DockStrings.reset.text) { workspace.reset() }
+            .withLabel { DockStrings.reset.text },
             Rect(bounds.centerX - 126, bounds.y + 8, 0.0, 0.0))
     }
 
     private fun actions(tabs: DockTabs, at: Rect) {
         val id = tabs.active
         val entries = mutableListOf<MenuEntry>()
-        fun action(key: String, title: String, run: () -> Unit) {
-            entries += MenuEntry("${prefix}move/$key", title, choose = run)
+        fun action(key: String, title: LocalizedString, target: String? = null, run: () -> Unit) {
+            fun label() = if (target == null) title.text else title(target)
+            val item = MenuEntry("${prefix}move/$key", label(), choose = run).withLabel(::label)
+            if (target != null) item.withNarrowLabel { DockStrings.merge.text to target }
+            entries += item
         }
         if (tabs.ids.size > 1) for (tab in tabs.ids) {
             entries += MenuEntry("${prefix}pick/$tab", workspace.panels.getValue(tab).title, checked = tab == id) {
                 workspace.show(tab)
             }
         }
-        action("left", "停靠到左侧") { workspace.dock(id, Dock.left()) }
-        action("right", "停靠到右侧") { workspace.dock(id, Dock.right()) }
-        action("top", "停靠到顶部") { workspace.dock(id, Dock.top()) }
-        action("bottom", "停靠到底部") { workspace.dock(id, Dock.bottom()) }
-        action("float", "在主窗口内浮动") {
+        action("left", DockStrings.left) { workspace.dock(id, Dock.left()) }
+        action("right", DockStrings.right) { workspace.dock(id, Dock.right()) }
+        action("top", DockStrings.top) { workspace.dock(id, Dock.top()) }
+        action("bottom", DockStrings.bottom) { workspace.dock(id, Dock.bottom()) }
+        action("float", DockStrings.floatPanel) {
             workspace.dock(id, Dock.Floating(Rect(40.0, 40.0, 260.0, 300.0)))
         }
         if (workspace.canDetach && (key == 0 || workspace.layout.frame(key)?.root?.panels()?.size != 1)) {
-            action("detach", "移至独立窗口") { workspace.detach(id) }
+            action("detach", DockStrings.detach) { workspace.detach(id) }
         }
         val adjust = adjustments(tabs)
-        if (adjust.isNotEmpty()) action("adjust", "排列与尺寸…") { open(adjust, at) }
+        if (adjust.isNotEmpty()) action("adjust", DockStrings.adjust) { open(adjust, at) }
         for (target in workspace.panels.values) {
             if (target.id !in tabs.ids && workspace.isSelected(target.id)) {
-                action("tab/${target.id}", "与「${target.title}」合并") { workspace.dock(id, Dock.Tab(target.id)) }
+                action("tab/${target.id}", DockStrings.mergeWith, target.title) { workspace.dock(id, Dock.Tab(target.id)) }
             }
         }
-        action("all", "全部面板…", ::showPanels)
+        action("all", DockStrings.all, run = ::showPanels)
         open(entries, at)
     }
 

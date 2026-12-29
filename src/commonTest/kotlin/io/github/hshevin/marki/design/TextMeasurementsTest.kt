@@ -11,6 +11,9 @@ class TextMeasurementsTest {
         var calls = 0
         var unavailable: String? = null
 
+        override fun labelWidth(words: String, size: Double, strong: Boolean, italic: Boolean): Double? =
+            labelWidth(words, size, strong)?.plus(if (italic) 4.0 else 0.0)
+
         override fun labelWidth(words: String, size: Double, strong: Boolean): Double? {
             calls++
             if (unavailable == words) return null
@@ -56,6 +59,36 @@ class TextMeasurementsTest {
         assertEquals(0, ui.textMeasurements.count)
         render()
         assertEquals(8, meter.calls)
+    }
+
+    @Test fun originalConstructorAndCopySignaturesRetainTheirDefaultsAndPreserveSlant() {
+        val constructor: (Double, Double, Weight) -> TextStyle = ::TextStyle
+        val upright = constructor(14.0, 22.0, Weight.REGULAR)
+        assertEquals(TextStyle(14.0, 22.0), upright.copy())
+        val slanted = upright.copy(italic = true)
+        val copy: (Double, Double, Weight) -> TextStyle = slanted::copy
+        assertTrue(copy(14.0, 24.0, Weight.BOLD).italic)
+        assertTrue(slanted.copy(lineHeight = 28.0).italic)
+        assertFalse(slanted.copy(italic = false).italic)
+    }
+
+    @Test fun slantAndWeightAreIndependentAcrossCachedMeasurementsAndLines() {
+        val drawing = scene()
+        val cache = ui.textMeasurements
+        cache.within(drawing, null) {
+            for (pass in 1..2) {
+                for (bold in listOf(false, true)) for (italic in listOf(false, true)) {
+                    val style = TextStyle(14.0, 18.0, if (bold) Weight.BOLD else Weight.REGULAR, italic)
+                    val expected = 14.0 + (if (bold) 2 else 0) + (if (italic) 4 else 0)
+                    assertEquals(expected, drawing.measure("ab", style))
+                    val result = assertNotNull(cache.lookup(drawing, "ab", style))
+                    if (pass == 1) result.remember(100.0, intArrayOf(expected.toInt()))
+                    else assertEquals(expected.toInt(), result.breaks(100.0)?.single())
+                }
+            }
+        }
+        assertEquals(4, meter.calls)
+        assertEquals(4, cache.count)
     }
 
     @Test fun exactKeysIncludeTextFaceScaleAndEnvironmentButNotLineSpacing() {

@@ -21,7 +21,7 @@ fun Ui.dialog(
             panel("panel") {
                 row("heading") {
                     title("title", title, style = theme.type.heading, size = Size.Grow)
-                    iconButton("dismiss", Icon.CLOSE, "关闭$title", action = action::dismiss)
+                    iconButton("dismiss", Icon.CLOSE, MarkIStrings.closeNamed(title), action = action::dismiss)
                 }
                 idScope("body", content)
             }

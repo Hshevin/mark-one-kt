@@ -55,11 +55,30 @@ private object MacFonts {
     private val regular = Face { NSFont.systemFontOfSize(it) }
     private val bold = Face { NSFont.boldSystemFontOfSize(it) }
     private val mono = Face { NSFont.monospacedSystemFontOfSize(it, NSFontWeightRegular) }
-    fun label(size: Double, strong: Boolean) = (if (strong) bold else regular).get(size)
-    fun fixed(size: Double) = mono.get(size)
+    private val monoBold = Face { NSFont.monospacedSystemFontOfSize(it, NSFontWeightBold) }
+    private fun slanted(base: Face) = Face {
+        NSFontManager.sharedFontManager.convertFont(base.get(it), toHaveTrait = NSItalicFontMask)
+    }
+    private val italic = slanted(regular)
+    private val boldItalic = slanted(bold)
+    private val monoItalic = slanted(mono)
+    private val monoBoldItalic = slanted(monoBold)
+
+    fun label(size: Double, strong: Boolean, italic: Boolean = false) = when {
+        italic -> if (strong) boldItalic else this.italic
+        else -> if (strong) bold else regular
+    }.get(size)
+    fun fixed(size: Double, strong: Boolean = false, italic: Boolean = false) = when {
+        italic -> if (strong) monoBoldItalic else monoItalic
+        else -> if (strong) monoBold else mono
+    }.get(size)
 }
 
 private object MacLayout : Canvas by LayoutCanvas, TextMeasurementCanvas by MacTextMeasurement {
+    override fun labelWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        width(words, MacFonts.label(size, strong, italic))
+    override fun fixedWidth(words: String, size: Double, strong: Boolean, italic: Boolean) =
+        width(words, MacFonts.fixed(size, strong, italic))
     override fun labelWidth(words: String, size: Double, strong: Boolean) = width(words, MacFonts.label(size, strong))
     override fun fixedWidth(words: String, size: Double) = width(words, MacFonts.fixed(size))
     private fun width(words: String, font: NSFont): Double =
@@ -111,6 +130,11 @@ internal class MacCanvas(private val context: CGContextRef) :
         if (path.fillRule == FillRule.EVEN_ODD) CGContextEOClip(context) else CGContextClip(context)
     }
 
+    override fun fillGradient(box: Rect, gradient: Gradient) = isolatedPath {
+        clip(box)
+        context.gradient(gradient)
+    }
+
     override fun fillPath(path: VectorPath, color: Rgba) = isolatedPath {
         path.replay(this)
         CGContextSetFillColorWithColor(context, color.native().CGColor)
@@ -146,6 +170,10 @@ internal class MacCanvas(private val context: CGContextRef) :
         CGContextSetStrokeColorWithColor(context, color.native().CGColor)
         CGContextStrokePath(context)
     }
+    override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean, italic: Boolean) =
+        glyphs(words, box, color, center, MacFonts.label(size, strong, italic))
+    override fun fixed(words: String, box: Rect, size: Double, color: Rgba, center: Boolean, strong: Boolean, italic: Boolean) =
+        glyphs(words, box, color, center, MacFonts.fixed(size, strong, italic))
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) =
         glyphs(words, box, color, center, MacFonts.label(size, strong))
 
@@ -174,11 +202,13 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     private var running = false
     private var launched = false
     internal val desktop = MacDesktop(this)
-    private val peer = object : WindowPeer, SurfacePeer by surface.peer {
+    private val peer = object : WindowPeer, MacDialogPeer, SurfacePeer by surface.peer {
+        override val dialogOwner get() = native
         override val nativeCallbacks get() = true
         override val desktop get() = this@MacWindow.desktop
         override val layoutCanvas: Canvas get() = MacLayout
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
+        override fun updateTitle(title: String) { native.title = title }
         override fun chooseFile(title: String) = choose(title, false)
         override fun chooseDirectory(title: String) = choose(title, true)
         private fun choose(title: String, directory: Boolean): String? {
@@ -282,18 +312,45 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         val app = NSApplication.sharedApplication
         app.delegate = this
         app.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyRegular)
-        val menu = NSMenu("")
-        fun group(title: String, vararg items: Triple<String, String, String>) {
-            val child = NSMenu(title)
-            for ((name, action, key) in items) child.addItem(NSMenuItem(name, NSSelectorFromString(action), key))
-            menu.addItem(NSMenuItem(title, null, "").apply { submenu = child })
+        fun localizedMenu(): NSMenu {
+            val menu = NSMenu("")
+            fun group(title: String, vararg items: Triple<String, String, String>) {
+                val child = NSMenu(title)
+                for ((name, action, key) in items) child.addItem(NSMenuItem(name, NSSelectorFromString(action), key))
+                menu.addItem(NSMenuItem(title, null, "").apply { submenu = child })
+            }
+            group(options.title, Triple(MarkIStrings.close.text, "performClose:", "w"), Triple(MarkIStrings.quit.text, "terminate:", "q"))
+            group(MarkIStrings.edit.text, Triple(MarkIStrings.undo.text, "undo:", "z"), Triple(MarkIStrings.redo.text, "redo:", "Z"),
+                Triple(MarkIStrings.cut.text, "cut:", "x"), Triple(MarkIStrings.copy.text, "copy:", "c"), Triple(MarkIStrings.paste.text, "paste:", "v"),
+                Triple(MarkIStrings.selectAll.text, "selectAll:", "a"))
+            return menu
         }
-        group(options.title, Triple("Close", "performClose:", "w"), Triple("Quit", "terminate:", "q"))
-        group("Edit", Triple("Undo", "undo:", "z"), Triple("Redo", "redo:", "Z"),
-            Triple("Cut", "cut:", "x"), Triple("Copy", "copy:", "c"), Triple("Paste", "paste:", "v"),
-            Triple("Select All", "selectAll:", "a"))
-        app.mainMenu = menu
-        try { app.run() } finally { app.delegate = null; app.mainMenu = null; running = false }
+        try {
+            app.withLocalizedMenu(::localizedMenu) { app.run() }
+        } finally {
+            app.delegate = null
+            running = false
+        }
+    }
+}
+
+/** The host may replace our menu at any point, including while a locale update is pending. */
+internal fun NSApplication.withLocalizedMenu(create: () -> NSMenu, run: () -> Unit) {
+    val previous = mainMenu
+    val previousUpdate = MarkILocale.menuChanged
+    var installed = create()
+    mainMenu = installed
+    MarkILocale.menuChanged = {
+        if (mainMenu == installed) {
+            installed = create()
+            mainMenu = installed
+        }
+    }
+    try {
+        run()
+    } finally {
+        MarkILocale.menuChanged = previousUpdate
+        if (mainMenu == installed) mainMenu = previous
     }
 }
 

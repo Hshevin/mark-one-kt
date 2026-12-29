@@ -433,6 +433,40 @@ class WinViewTest {
             }
         }
 
+    @Test fun automationKeepsTheSameButtonWhenTheLanguageChanges() = embedded(object : SurfaceContent {}) { view, window ->
+        val surface = view.surface
+        val area = Rect(20.0, 40.0, 320.0, 210.0)
+        fun draw() {
+            view.paint(LayoutCanvas, area, 1.0, null) {
+                surface.frame(1.0) { hits, over, down ->
+                    val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
+                    surface.describe(scene, area) {
+                        scene.button("save", MarkIStrings.save.text, Rect(30.0, 50.0, 128.0, 40.0)) {}
+                    }
+                }
+            }
+        }
+        try {
+            surface.enableSemantics()
+            MarkILocale.use("de-AT")
+            draw()
+            automation(window) {
+                val save = find("Speichern")
+                onWindow { MarkILocale.use("ja-JP"); draw() }
+                assertEquals("保存", name(save))
+                onWindow {
+                    MarkILocale.register("it", mapOf(MarkIStrings.save.key to "Salva"))
+                    MarkILocale.use("it-CH")
+                    draw()
+                }
+                assertEquals("Salva", name(save))
+            }
+        } finally {
+            MarkILocale.unregister("it")
+            MarkILocale.use(MarkILanguage.SIMPLIFIED_CHINESE)
+        }
+    }
+
     @Test fun automationUsesLiveBoundsPatternsAndTheCurrentTabOnly() = embedded(object : SurfaceContent {}) { view, window ->
         val surface = view.surface
         val area = Rect(20.0, 40.0, 320.0, 210.0)

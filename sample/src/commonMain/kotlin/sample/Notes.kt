@@ -193,6 +193,24 @@ private class Notes(private val window: Window) : WindowContent {
                     window.invalidate()
                 }
             },
+            MenuEntry("saveAs", "选择另存位置…", detail = "只看路径") {
+                window.chooseSaveFile(noteDestination()) { path ->
+                    if (current === note && path != null) {
+                        status = path
+                        window.invalidate()
+                    }
+                }
+            },
+            MenuEntry("print", "打印分页示例…", detail = "模拟数据") {
+                window.print(printExample()) { result ->
+                    status = when (result) {
+                        PrintResult.Submitted -> "系统已接收打印工作"
+                        PrintResult.Cancelled -> "已取消打印"
+                        is PrintResult.Failed -> "打印失败 · ${result.message}"
+                    }
+                    window.invalidate()
+                }
+            },
             MenuEntry("clear", "清除参考路径", enabled = note.file != null, danger = true) {
                 note.file = null
                 dirty()
@@ -329,4 +347,32 @@ private class Notes(private val window: Window) : WindowContent {
     }
 }
 
-fun main() = runWindow(sample, ::Notes)
+private fun noteDestination() = SaveFileOptions("MarkI Save", "Note 1",
+    listOf(SaveFileType("Text", "txt"), SaveFileType("Markdown", "md")))
+
+fun main(args: Array<String>) {
+    val directory = args.takeIf { it.size == 2 && it[0] == "--save-type-probe" }?.get(1)
+    if (directory == null && args.singleOrNull() != "--save-probe") return runWindow(sample, ::Notes)
+    runWindow(sample) { window ->
+        window.after(200) {
+            if (directory == null) {
+                check(window.chooseSaveFile(noteDestination()) { path ->
+                    println("MARKI_SAVE=${path ?: "<cancel>"}")
+                    window.requestClose()
+                })
+            } else {
+                val editable = SaveFileType("Editable", "pdf")
+                val flat = SaveFileType("Flattened", "pdf")
+                val request = SaveFileOptions("MarkI Save", suggestedFileName("Sample:2026"),
+                    listOf(editable, flat), initialDirectory = directory)
+                check(window.chooseSaveDestination(request) { choice ->
+                    println("MARKI_SAVE=${choice?.path} index=${choice?.typeIndex} flat=${choice?.type === flat}")
+                    window.requestClose()
+                })
+            }
+        }
+        object : WindowContent {
+            override fun paint(scene: Scene, bounds: Rect) = scene.fill(bounds, scene.colors.paper)
+        }
+    }
+}

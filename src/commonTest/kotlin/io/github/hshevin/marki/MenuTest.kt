@@ -38,6 +38,34 @@ class MenuTest {
         controls.release(point)
     }
 
+    @Test fun narrowDockCommandsKeepTheTargetVisibleAndTheFullAccessibleName() {
+        val previous = MarkILocale.tag
+        val canvas = io.github.hshevin.marki.design.MeasuredCanvas()
+        val targets = listOf("Calques", "Historique")
+        val state = MenuState(targets.map { title ->
+            MenuEntry(title, DockStrings.increaseHeight(title)) {}
+                .withLabel { DockStrings.increaseHeight(title) }
+                .withNarrowLabel { DockStrings.raisePane.text to title }
+        })
+        try {
+            MarkILocale.use("fr")
+            val narrow = bounds.copy(w = 176.0)
+            frame(state, area = narrow, canvas = canvas)
+            for (title in targets) {
+                assertEquals("Augmenter la hauteur du volet $title", node(title).info.name)
+                assertTrue(title in canvas.recording.labels)
+                assertTrue(canvas.labelWidth(title, 12.0, true) < node(title).info.at.w - 34)
+            }
+            assertEquals(2, canvas.recording.labels.count { it == "Hauteur +" })
+            canvas.recording.labels.clear()
+            MarkILocale.use("zh-Hans")
+            frame(state, canvas = canvas)
+            assertTrue(DockStrings.increaseHeight("Calques") in canvas.recording.labels)
+        } finally {
+            MarkILocale.use(previous)
+        }
+    }
+
     @Test fun measuringThePopupMatchesTheShieldAndMenuWithoutChangingScrollOrFocus() {
         val state = MenuState(List(30) { i -> MenuEntry("row-$i", "Row $i") { actions += "$i" } })
         val compact = Rect(22.5, 48.0, 188.0, 171.0)

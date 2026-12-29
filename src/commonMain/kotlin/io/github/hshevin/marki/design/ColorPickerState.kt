@@ -4,8 +4,10 @@ import io.github.hshevin.marki.*
 import io.github.hshevin.marki.spi.*
 
 /** The five editable values in a [ColorPickerState]. */
-enum class ColorInput(internal val title: String) {
-    HEX("十六进制颜色"), RED("红色"), GREEN("绿色"), BLUE("蓝色"), ALPHA("不透明度"),
+enum class ColorInput(private val resource: LocalizedString) {
+    HEX(DesignStrings.hex), RED(DesignStrings.red), GREEN(DesignStrings.green),
+    BLUE(DesignStrings.blue), ALPHA(DesignStrings.alpha);
+    internal val title get() = resource.text
 }
 
 /**
@@ -42,7 +44,7 @@ class ColorPickerState(
         TextField("picker.$token.$input", input.title, draft.display(input),
             onSubmit = { if (token == session) confirm() }) {
             if (!writing && token == session) changed(input, it)
-        }
+        }.withLabel { input.title }
     }
 
     /** Start a new edit, retiring callbacks of the previous subject without emitting events. */

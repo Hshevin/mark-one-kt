@@ -118,3 +118,81 @@ static void canvas_pointer(void *overlay, int kind, double x, double y) {
     gtk_widget_event(area, e);
     gdk_event_free(e);
 }
+
+// Private-display tests drive only this consumer's chooser, by native filter object.
+static gboolean choose_pdf(gpointer parent) {
+    GList *windows = gtk_window_list_toplevels();
+    gboolean found = FALSE;
+    for (GList *p = windows; p; p = p->next) {
+        if (!GTK_IS_FILE_CHOOSER_DIALOG(p->data) ||
+            gtk_window_get_transient_for(GTK_WINDOW(p->data)) != GTK_WINDOW(parent)) continue;
+        if (g_str_equal(gtk_window_get_title(GTK_WINDOW(p->data)), "Cancel PDF")) {
+            gtk_dialog_response(GTK_DIALOG(p->data), GTK_RESPONSE_CANCEL);
+            found = TRUE;
+            break;
+        }
+        GtkFileChooser *chooser = GTK_FILE_CHOOSER(p->data);
+        GSList *filters = gtk_file_chooser_list_filters(chooser);
+        g_assert_cmpint(g_slist_length(filters), ==, 2);
+        gtk_file_chooser_set_filter(chooser, filters->next->data);
+        g_slist_free(filters);
+        gtk_dialog_response(GTK_DIALOG(chooser), GTK_RESPONSE_ACCEPT);
+        found = TRUE;
+        break;
+    }
+    g_list_free(windows);
+    return !found;
+}
+static unsigned schedule_pdf(void *parent) { return g_timeout_add(500, choose_pdf, parent); }
+static void cancel_pdf(unsigned timer) {
+    if (g_main_context_find_source_by_id(NULL, timer)) g_source_remove(timer);
+}
+
+// Run only with a private display and a fresh scratch directory. The in-process file backend
+// is the only allowed backend. Never accept a physical printer, an existing file or a redirect.
+#include <gtk/gtkunixprint.h>
+static gboolean print_to_private_pdf(gpointer parent) {
+    GList *windows = gtk_window_list_toplevels();
+    GtkPrintUnixDialog *dialog = NULL;
+    for (GList *p = windows; p; p = p->next) {
+        if (GTK_IS_PRINT_UNIX_DIALOG(p->data) &&
+            gtk_window_get_transient_for(GTK_WINDOW(p->data)) == GTK_WINDOW(parent)) {
+            dialog = GTK_PRINT_UNIX_DIALOG(p->data);
+            break;
+        }
+    }
+    g_list_free(windows);
+    if (!dialog) return TRUE;
+    GtkPrinter *printer = gtk_print_unix_dialog_get_selected_printer(dialog);
+    char *file = g_build_filename(g_getenv("MARKI_TEST_PRINT_DIR"), "embedded.pdf", NULL);
+    char *uri = g_filename_to_uri(file, NULL, NULL);
+    gboolean safe = uri && !g_file_test(file, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK);
+    if (!printer && safe) {
+        GtkPrintSettings *settings = gtk_print_settings_new();
+        gtk_print_settings_set_printer(settings, "Print to File");
+        gtk_print_settings_set(settings, GTK_PRINT_SETTINGS_OUTPUT_URI, uri);
+        gtk_print_settings_set(settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
+        gtk_print_unix_dialog_set_settings(dialog, settings);
+        g_object_unref(settings);
+        g_free(uri);
+        g_free(file);
+        return TRUE;
+    }
+    if (safe && printer && gtk_printer_is_virtual(printer)) {
+        GtkPrintSettings *settings = gtk_print_unix_dialog_get_settings(dialog);
+        g_print("Virtual printer %s, URI %s, format %s\n", gtk_printer_get_name(printer),
+            gtk_print_settings_get(settings, GTK_PRINT_SETTINGS_OUTPUT_URI),
+            gtk_print_settings_get(settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT));
+        safe = !g_strcmp0(gtk_print_settings_get(settings, GTK_PRINT_SETTINGS_OUTPUT_URI), uri) &&
+            !g_strcmp0(gtk_print_settings_get(settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT), "pdf");
+        g_object_unref(settings);
+    } else safe = FALSE;
+    g_free(uri);
+    g_free(file);
+    gtk_dialog_response(GTK_DIALOG(dialog), safe ? GTK_RESPONSE_OK : GTK_RESPONSE_CANCEL);
+    return FALSE;
+}
+static unsigned schedule_private_print(void *parent) {
+    g_object_set(gtk_settings_get_default(), "gtk-print-backends", "file", NULL);
+    return g_timeout_add(200, print_to_private_pdf, parent);
+}
