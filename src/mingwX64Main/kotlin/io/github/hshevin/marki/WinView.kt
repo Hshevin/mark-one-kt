@@ -22,6 +22,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     private var origin = Pt.ZERO
     private var region: Rect? = null
     private var density = 1.0
+    private var painting = false
     private var cover: Rect? = null
     private var callback: StableRef<Surface>? = null
     /** Optional scheduler for a host that retains its client pixels. Areas include this view's
@@ -99,6 +100,19 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     private val frameClock = SystemFrameClock(hwnd = window)
 
     init {
+        surface.refreshForInput = {
+            // The shell owns BeginPaint and the drawing target. Dispatch its pending
+            // WM_PAINT only. A deferred or hidden tab cannot lend a stale canvas.
+            val owner = window
+            val area = region
+            val scale = density
+            if (!painting && area != null && cover == null && IsWindowVisible(owner) != 0 &&
+                IsIconic(owner) == 0 && GetWindowThreadProcessId(owner, null) == GetCurrentThreadId()) {
+                UpdateWindow(owner)
+                // The incoming press used the old client transform.
+                if (owner != window || area != region || scale != density) surface.invalidate()
+            }
+        }
         surface.installFrameClock(frameClock)
         surface.installNativeViews { systemNativeContainer(hwnd = window) { origin } }
     }
@@ -128,12 +142,16 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
         if (overlay == null) access.place(area, scale) else access.hide()
         surface.cover(cover)
         if (moved) surface.reposition()
-        canvas.save()
+        val previous = painting
+        painting = true
         try {
-            canvas.clip(area)
-            canvas.translate(area.x, area.y)
-            draw()
-        } finally { canvas.restore() }
+            canvas.save()
+            try {
+                canvas.clip(area)
+                canvas.translate(area.x, area.y)
+                draw()
+            } finally { canvas.restore() }
+        } finally { painting = previous }
     }
 
     /** Retained-target variant. [repaint] is the real update in logical client coordinates.

@@ -56,6 +56,7 @@ class GtkView(
     val surface = Surface(peer, content).also(peer::connect)
 
     init {
+        surface.refreshForInput = { if (!closing) handle?.let { marki_gtk_refresh_input(it) } }
         marki_context_bind(handle, staticCFunction { owner, x, y ->
             if (owner.view().surface.context(Pt(x, y))) 1 else 0
         })

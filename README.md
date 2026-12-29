@@ -272,6 +272,16 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 
 需要在用户明确操作时交换文本、HTML、本地文件列表和图片，参见[多格式剪贴板](docs/clipboard.md)。借用画布时也可直接放入[颜色选择器](docs/design/color-picker.md)。
 
+### 嵌入视图在两帧之间收到按下事件
+
+上一次操作使布局失效时，`Surface.refreshForInput` 允许宿主同步交付一帧新的绘制。只在需要复核按下位置时请求一次。宿主应重新取得绘图上下文、完成 `surface.frame` 并归还上下文，不保留上一帧回调，也不要递归派发输入。无法安全刷新时直接返回。上层可把此属性设为 `null` 禁用同步请求。
+
+- `MacView.attach` 请求 AppKit 显示当前视图，包含 IOSurface 路径。
+- `GtkView` 在 GTK 3 的已映射画布上请求一次同步曝光。这里限于 GTK 3 兼容路径，使用 [GDK 的同步曝光入口](https://docs.gtk.org/gdk3/method.Window.process_updates.html)，不轮询事件队列。
+- `WinView` 通过 [UpdateWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-updatewindow) 派发可见宿主已有的绘制请求。窗口仍由宿主绘制。隐藏、最小化、区域移动、缩放变化或等待宿主调度时不能确认新命中。自管渲染循环可覆盖 `surface.refreshForInput`，调用自己的同步出帧入口。
+
+只有新帧完成、界面仍挂载且按下位置的目标身份有效，才按新帧命中处理。旧控件消失、同名目标被替换、原空白处出现新控件或弹层时，按下和对应释放一起失效。可变目标仍需传稳定的 `subject`。没有刷新入口时，保留原手动嵌入视图对过期控件的保护。
+
 ### 右键菜单与窗口首击
 
 在 `WindowContent` 或 `SurfaceContent` 中覆盖 `context(at: Pt, hit: Hit?): Boolean`。应用用 `at` 定位菜单，用 `hit?.id` 或 `hit?.subject` 判断操作对象。命中取最上层控件或被动区域，空白处为 `null`。已处理时返回 `true`，默认返回 `false`。菜单动作执行前重新核实对象，不要保存整帧的 `Hit`。

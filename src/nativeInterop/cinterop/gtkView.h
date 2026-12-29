@@ -12,6 +12,7 @@ int marki_gtk_iteration(void);
 void *marki_gtk_create(void *owner, void (*draw)(void *, void *, double, double, double, int),
                      KitPointer pointer, void (*change)(void *, int, const char *));
 void *marki_gtk_widget(void *view);
+void marki_gtk_refresh_input(void *view);
 void marki_gtk_focus_canvas(void *view);
 void marki_gtk_show_editor(void *view, int visible);
 
