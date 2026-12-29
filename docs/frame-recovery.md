@@ -34,3 +34,12 @@ if (window.frameRecovery.failed) {
 ## 回归
 
 `FrameRecoveryTest` 覆盖直接调用、撤销和显式重试。`MacFrameRecoveryTest` 使用不接收鼠标事件的后台窗口和缓存绘制。`FrameLoopTest` 会启动独立应用，须在隔离的图形会话中单独运行。将 `MARKI_TEST_FRAME_LOOP=1` 传给原生测试程序并指定 `--ktest_filter=*FrameLoopTest*`。它在启动后 300 毫秒插入重复 ID，900 毫秒处检查事件循环仍在运行，修正后重试并核对新命中及读屏节点，再关闭窗口。
+
+macOS 上使用单独的新进程，在测试应用准备显示窗口前禁止应用激活。测试使用框架原有的 `runWindow` 主循环，检查 `becameActive=false`、只报告一次、恢复命中及读屏节点并正常关闭。
+
+```sh
+MARKI_TEST_BACKGROUND_LOOP=1 build/bin/macosArm64/debugTest/test.kexe \
+    '--ktest_filter=*MacBackgroundLoopTest*'
+```
+
+如果 AppKit 拒绝禁用激活，单独的测试进程以 77 退出，该项需另行复验。

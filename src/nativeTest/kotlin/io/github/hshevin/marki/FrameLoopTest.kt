@@ -10,7 +10,10 @@ import platform.posix.getenv
 /** Run alone in an isolated graphical session. This test starts and stops a native event loop. */
 class FrameLoopTest {
     @Test fun duplicateIdDuringAnEventLoopCanBeCorrectedAndTheWindowClosed() {
-        if (getenv("MARKI_TEST_FRAME_LOOP")?.toKString() != "1") return
+        if (getenv("MARKI_TEST_FRAME_LOOP")?.toKString() == "1") runCase()
+    }
+
+    internal fun runCase() {
         var errors = 0
         var bad = 0
         var message: String? = null
