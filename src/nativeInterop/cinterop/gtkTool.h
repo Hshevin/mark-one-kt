@@ -2,6 +2,7 @@
 
 // Retain only this realization. A later GtkWindow realization cannot inherit the binding.
 #define TOOL_OWNER "io.github.hshevin.marki.toolWindow"
+#define TOOL_INPUT "io.github.hshevin.marki.toolWindow.input"
 void *marki_gtk_tool_bind(void *source) {
     GdkWindow *window = NULL;
     if (GTK_IS_WINDOW(source))
@@ -23,6 +24,7 @@ int marki_gtk_tool_live(void *handle) {
 }
 
 void marki_gtk_tool_release(void *handle) {
+    g_object_set_data(G_OBJECT(handle), TOOL_INPUT, NULL);
     g_object_set_data(G_OBJECT(handle), TOOL_OWNER, NULL);
     g_object_unref(handle);
 }
@@ -84,4 +86,54 @@ int marki_gtk_tool_request(void *handle, int dx, int dy, int button, unsigned ti
     gdk_event_free(event);
     return accepted;
 }
+// GDK's pass-through flag changes GDK event routing but cannot by itself make a native
+// toplevel click through to another process. Use the native input shape. GTK 3 has no
+// input-region getter, so the host must explicitly supply the region to restore.
+typedef struct {
+    cairo_region_t *normal, *empty;
+    gboolean enabled;
+} ToolInput;
+
+static void free_tool_input(gpointer data) {
+    ToolInput *input = data;
+    if (input->normal) cairo_region_destroy(input->normal);
+    cairo_region_destroy(input->empty);
+    g_free(input);
+}
+
+void marki_gtk_tool_input(void *handle, const void *normal) {
+    GdkWindow *window = handle;
+    if (!marki_gtk_tool_mode(window) || !gdk_display_supports_input_shapes(gdk_window_get_display(window)) ||
+        gdk_window_get_pass_through(window)) return;
+    if (normal && (cairo_region_status(normal) || cairo_region_is_empty(normal))) return;
+    ToolInput *input = g_try_new0(ToolInput, 1);
+    if (!input) return;
+    input->empty = cairo_region_create();
+    input->normal = normal ? cairo_region_copy(normal) : NULL;
+    if (cairo_region_status(input->empty) || (input->normal && cairo_region_status(input->normal))) {
+        free_tool_input(input);
+        return;
+    }
+    g_object_set_data_full(G_OBJECT(window), TOOL_INPUT, input, free_tool_input);
+}
+
+int marki_gtk_tool_passthrough(void *handle) {
+    ToolInput *input = g_object_get_data(G_OBJECT(handle), TOOL_INPUT);
+    return input ? input->enabled : -1;
+}
+
+void marki_gtk_tool_set_passthrough(void *handle, int enabled) {
+    GdkWindow *window = handle;
+    ToolInput *input = g_object_get_data(G_OBJECT(window), TOOL_INPUT);
+    if (!input) return;
+    gdk_window_input_shape_combine_region(window, enabled ? input->empty : input->normal, 0, 0);
+    input->enabled = enabled != 0;
+    // On Wayland GDK sends the pending input region on the next surface commit. Without
+    // damage an idle panel can swallow the click locally while the window below gets nothing.
+    if (marki_gtk_tool_mode(window) == 2) {
+        const GdkRectangle pixel = {0, 0, 1, 1};
+        gdk_window_invalidate_rect(window, &pixel, TRUE);
+    }
+}
+#undef TOOL_INPUT
 #undef TOOL_OWNER

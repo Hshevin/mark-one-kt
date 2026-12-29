@@ -26,6 +26,8 @@ class GtkToolWindowTest {
             val tool = assertNotNull(gtkToolWindow(window))
             try {
                 assertNull(gtkToolWindow(native))
+                assertNull(tool.mousePassthrough)
+                assertFalse(tool.setMousePassthrough(true))
                 awaitPanel("initial size") { tool.size == Pt(240.0, 120.0) }
                 assertEquals(ResizeEdge.TOP_LEFT, tool.hit(Pt(2.0, 1.0), 4.0))
                 if (tool.resizeMode == ResizeMode.HOST) {
@@ -53,6 +55,97 @@ class GtkToolWindowTest {
                 assertFalse(borrowed.resizeBy(Pt.ZERO))
             } finally { borrowed.close() }
         } finally { if (!destroyed) unmount_area(window) }
+    }
+
+    @Test fun inputRegionControlIsOptInAndOutlivesTheBorrowedCairoRegion() {
+        assertNotEquals(0, start_gtk())
+        val window = assertNotNull(tool_panel())
+        try {
+            show_panel(window)
+            val region = assertNotNull(panel_input(window, 165))
+            val tool = try { assertNotNull(gtkToolWindow(window, normalInputRegion = region)) }
+                finally { free_panel_input(region) }
+            tool.use {
+                assertEquals(false, tool.mousePassthrough)
+                assertTrue(tool.setMousePassthrough(true))
+                assertEquals(true, tool.mousePassthrough)
+                assertTrue(tool.restoreMousePassthrough())
+                assertEquals(false, tool.mousePassthrough)
+                assertTrue(tool.setMousePassthrough(true))
+            }
+            assertFalse(tool.live)
+            assertNotNull(gtkToolWindow(window, normalInputRegion = null)).use {
+                assertEquals(false, it.mousePassthrough)
+            }
+        } finally { unmount_area(window) }
+    }
+
+    /** Opt in on a dedicated display. Press the left half, then the same point with the upper
+     * window transparent, then the right and left halves after the original shape is restored. */
+    @Test fun pointerEventsFollowTheToolInputShapeAndItsRestoration() {
+        if (getenv("MARKI_TOOL_POINTER")?.toKString() != "1") return
+        assertNotEquals(0, start_gtk())
+        val lower = assertNotNull(tool_panel())
+        val upper = assertNotNull(tool_panel())
+        try {
+            watch_panel(lower, 0)
+            watch_panel(upper, 1)
+            show_panel(lower)
+            repeat(25) { panel_step() }
+            show_panel(upper)
+            repeat(35) { panel_step() }
+            val region = assertNotNull(panel_input(upper, 155))
+            val tool = try { assertNotNull(gtkToolWindow(upper, normalInputRegion = region)) }
+                finally { free_panel_input(region) }
+            tool.use {
+                assertEquals(ResizeMode.HOST, tool.resizeMode)
+                assertNotNull(gtkToolWindow(lower)).use { assertEquals(tool.bounds, it.bounds) }
+                fun clicks(above: Int, below: Int) {
+                    awaitPanel("expected upper=$above, lower=$below") {
+                        panel_presses(upper) == above && panel_presses(lower) == below
+                    }
+                }
+                println("Press left ${tool.bounds}")
+                clicks(1, 0)
+                assertTrue(tool.setMousePassthrough(true))
+                clicks(1, 1)
+                tool.close()
+                clicks(1, 2)
+                clicks(2, 2)
+            }
+        } finally { unmount_area(upper); unmount_area(lower) }
+    }
+
+    /** Count both windows. Just suppressing the click inside GDK would leave the second
+     * window with zero presses even when the tool claims to have enabled passthrough. */
+    @Test fun waylandDeliversTheSecondClickBehindAnIdlePanel() {
+        if (getenv("MARKI_WAYLAND_POINTER")?.toKString() != "1") return
+        assertNotEquals(0, start_gtk())
+        val lower = assertNotNull(tool_panel())
+        val upper = assertNotNull(tool_panel())
+        try {
+            watch_panel(lower, 0)
+            watch_panel(upper, 1)
+            arrange_tool_panels(lower, upper)
+            show_panel(lower)
+            repeat(50) { panel_step() }
+            show_panel(upper)
+            assertNotNull(gtkToolWindow(upper, normalInputRegion = null)).use { tool ->
+                assertEquals(ResizeMode.SYSTEM, tool.resizeMode)
+                fun clicks(above: Int, below: Int) {
+                    repeat(1200) {
+                        panel_step()
+                        if (panel_presses(upper) == above && panel_presses(lower) == below) return
+                    }
+                    fail("Expected $above/$below clicks, got ${panel_presses(upper)}/${panel_presses(lower)}")
+                }
+                clicks(1, 0)
+                assertTrue(tool.setMousePassthrough(true))
+                clicks(1, 1)
+                assertTrue(tool.restoreMousePassthrough())
+                clicks(2, 1)
+            }
+        } finally { unmount_area(upper); unmount_area(lower) }
     }
 
     private class Probe(val tool: ToolWindow) {

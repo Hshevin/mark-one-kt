@@ -40,6 +40,19 @@ private class WinToolPeer(private val window: HWND, private val tag: COpaquePoin
             (SWP_NOACTIVATE or SWP_NOZORDER or SWP_NOOWNERZORDER).toUInt()) != 0 && live
     }
 
+    private fun layeredStyle(): Int? =
+        GetWindowLongW(window, GWL_EXSTYLE).takeIf { it and WS_EX_LAYERED != 0 }
+
+    override val mousePassthrough get() = layeredStyle()?.let { it and WS_EX_TRANSPARENT != 0 }
+
+    override fun applyMousePassthrough(enabled: Boolean) {
+        val style = layeredStyle() ?: return
+        // Preserve other flags as they are now, including changes since the initial toggle.
+        // Never convert a window to layered mode or change UpdateLayeredWindow's alpha policy.
+        val flags = if (enabled) style or WS_EX_TRANSPARENT else style and WS_EX_TRANSPARENT.inv()
+        SetWindowLongW(window, GWL_EXSTYLE, flags)
+    }
+
     override fun close() {
         if (live) RemovePropW(window, TOOL_TAG)
     }

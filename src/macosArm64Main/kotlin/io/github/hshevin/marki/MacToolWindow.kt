@@ -18,17 +18,22 @@ private val key get() = interpretCPointer<CPointed>(bindingKey.objcPtr())
  */
 fun macToolWindow(window: NSWindow): ToolWindow? {
     if (!NSThread.isMainThread || objc_getAssociatedObject(window, key) != null) return null
-    return ToolWindow(MacToolPeer(window))
+    val peer = MacToolPeer(window)
+    val binding = ToolWindow(peer)
+    peer.observeClose(binding::close)
+    return binding
 }
 
 private class MacToolPeer(private var window: NSWindow?) : ToolPeer {
     private val tag = NSObject()
     private var observer: NSObjectProtocol? = null
-    init {
+
+    fun observeClose(release: () -> Unit) {
         val target = checkNotNull(window)
         objc_setAssociatedObject(target, key, tag, OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         observer = NSNotificationCenter.defaultCenter.addObserverForName(NSWindowWillCloseNotification, target, null) {
-            close()
+            // A panel can remain allocated after close and be presented again.
+            release()
         }
     }
 
@@ -42,6 +47,12 @@ private class MacToolPeer(private var window: NSWindow?) : ToolPeer {
         val target = window ?: return false
         target.setFrame(NSMakeRect(frame.x, -frame.bottom, frame.w, frame.h), display = true)
         return live
+    }
+
+    override val mousePassthrough get() = window?.ignoresMouseEvents
+
+    override fun applyMousePassthrough(enabled: Boolean) {
+        window?.ignoresMouseEvents = enabled
     }
 
     override fun close() {

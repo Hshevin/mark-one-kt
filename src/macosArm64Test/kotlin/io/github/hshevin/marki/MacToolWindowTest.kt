@@ -18,6 +18,54 @@ class MacToolWindowTest {
         }
     }
 
+    @Test fun panelRestoresItsOwnIgnoreBitWithoutChangingOpacityOrOrdering() {
+        val first = panel()
+        val second = panel()
+        try {
+            first.ignoresMouseEvents = true
+            second.ignoresMouseEvents = false
+            second.alphaValue = 0.72
+            assertNotNull(macToolWindow(first)).use { a ->
+                assertNotNull(macToolWindow(second)).use { b ->
+                    assertEquals(true, a.mousePassthrough)
+                    assertEquals(false, b.mousePassthrough)
+                    assertTrue(a.setMousePassthrough(false))
+                    assertFalse(first.ignoresMouseEvents)
+                    assertTrue(b.setMousePassthrough(true))
+                    assertTrue(second.ignoresMouseEvents)
+                    assertTrue(b.restoreMousePassthrough())
+                    assertFalse(second.ignoresMouseEvents)
+                    assertTrue(b.setMousePassthrough(true))
+                    second.alphaValue = 0.45
+                }
+                assertFalse(first.ignoresMouseEvents)
+                assertFalse(second.ignoresMouseEvents)
+                assertEquals(0.45, second.alphaValue, 0.001)
+                assertEquals(NSFloatingWindowLevel, second.level)
+                assertFalse(second.visible)
+            }
+            assertTrue(first.ignoresMouseEvents)
+            assertNotNull(macToolWindow(second)).use { assertEquals(false, it.mousePassthrough) }
+        } finally { first.close(); second.close() }
+    }
+
+    @Test fun aNativeCloseRestoresInputBeforeTheSamePanelCanBeRebound() {
+        val native = panel()
+        val old = assertNotNull(macToolWindow(native))
+        try {
+            assertTrue(old.setMousePassthrough(true))
+            native.close()
+            assertFalse(old.live)
+            assertFalse(native.ignoresMouseEvents)
+            assertNotNull(macToolWindow(native)).use { next ->
+                assertTrue(next.setMousePassthrough(true))
+                old.close()
+                assertTrue(native.ignoresMouseEvents)
+            }
+            assertFalse(native.ignoresMouseEvents)
+        } finally { old.close(); native.close() }
+    }
+
     @Test fun nativePanelRetainsOwnershipAndUsesTopLeftScreenPoints() {
         val native = panel()
         try {

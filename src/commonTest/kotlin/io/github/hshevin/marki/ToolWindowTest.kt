@@ -74,6 +74,13 @@ class ToolWindowTest {
 
     private class Host(var frame: Rect, override val resizeMode: ResizeMode = ResizeMode.HOST) : ToolPeer {
         var onPlace: () -> Unit = {}
+        var onToggle: (Boolean) -> Unit = { mousePassthrough = it }
+        var changes = 0
+        override var mousePassthrough: Boolean? = null
+        override fun applyMousePassthrough(enabled: Boolean) {
+            changes++
+            onToggle(enabled)
+        }
         var requests = 0
         var releases = 0
         var moves = 0
@@ -120,6 +127,72 @@ class ToolWindowTest {
         assertNull(tool.bounds)
         assertNull(tool.hit(press, 6.0))
         assertEquals(ResizeMode.UNAVAILABLE, tool.beginResize(edge, press))
+    }
+
+    @Test fun passthroughIsOptionalScopedAndCanBeRestoredWithoutDetaching() {
+        val unsupported = Host(start)
+        ToolWindow(unsupported).use { tool ->
+            assertNull(tool.mousePassthrough)
+            assertFalse(tool.setMousePassthrough(true))
+            assertFalse(tool.restoreMousePassthrough())
+            assertEquals(0, unsupported.changes)
+        }
+        for (initial in listOf(false, true)) {
+            val host = Host(start).apply { mousePassthrough = initial }
+            val tool = ToolWindow(host)
+            assertEquals(initial, tool.mousePassthrough)
+            assertTrue(tool.setMousePassthrough(initial))
+            assertEquals(0, host.changes)
+            assertTrue(tool.setMousePassthrough(!initial))
+            assertTrue(tool.setMousePassthrough(!initial))
+            assertEquals(1, host.changes)
+            assertEquals(!initial, tool.mousePassthrough)
+            assertTrue(tool.restoreMousePassthrough())
+            assertTrue(tool.restoreMousePassthrough())
+            assertEquals(2, host.changes)
+            assertEquals(initial, tool.mousePassthrough)
+            assertTrue(tool.setMousePassthrough(!initial))
+            tool.close()
+            tool.close()
+            assertEquals(initial, host.mousePassthrough)
+            assertEquals(4, host.changes)
+            assertNull(tool.mousePassthrough)
+            assertFalse(tool.setMousePassthrough(initial))
+            assertFalse(tool.restoreMousePassthrough())
+        }
+    }
+
+    @Test fun failedWritesAreObservableAndNativeReentryCannotLeaveTheWindowTransparent() {
+        val host = Host(start).apply { mousePassthrough = false }
+        val tool = ToolWindow(host)
+        host.onToggle = {}
+        assertFalse(tool.setMousePassthrough(true))
+        assertFalse(assertNotNull(tool.mousePassthrough))
+        host.onToggle = { enabled ->
+            assertFalse(tool.setMousePassthrough(!enabled))
+            tool.close()
+            host.mousePassthrough = enabled
+        }
+        assertFalse(tool.setMousePassthrough(true))
+        assertFalse(tool.live)
+        assertEquals(false, host.mousePassthrough)
+        assertEquals(3, host.changes)
+        assertEquals(1, host.releases)
+    }
+
+    @Test fun switchingDuringADragAndRestoringOnADeadPeerAreRejected() {
+        val host = Host(start).apply { mousePassthrough = false }
+        val tool = ToolWindow(host)
+        assertEquals(ResizeMode.HOST, tool.beginResize(ResizeEdge.TOP, Pt.ZERO))
+        assertFalse(tool.setMousePassthrough(true))
+        assertTrue(tool.endResize(cancel = true))
+        assertTrue(tool.setMousePassthrough(true))
+        assertEquals(ResizeMode.UNAVAILABLE, tool.beginResize(ResizeEdge.TOP, Pt.ZERO))
+        host.live = false
+        assertNull(tool.mousePassthrough)
+        assertFalse(tool.restoreMousePassthrough())
+        tool.close()
+        assertEquals(1, host.changes)
     }
 
     @Test fun aNativeResizeOwnsTheRestOfTheDragAndReportsOnlyObservedSizes() {

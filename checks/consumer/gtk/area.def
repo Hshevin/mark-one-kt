@@ -41,8 +41,9 @@ static int defunct(void *child) {
 
 // A plain GTK toplevel. The optional Wayland probe accepts a real pointer press.
 static int paint_probe(GtkWidget *widget, cairo_t *cr, void *data) {
-    (void)widget; (void)data;
-    cairo_set_source_rgb(cr, 0.125, 0.875, 0.375);
+    (void)data;
+    if (g_object_get_data(G_OBJECT(widget), "background")) cairo_set_source_rgb(cr, 0.2, 0.3, 0.6);
+    else cairo_set_source_rgb(cr, 0.125, 0.875, 0.375);
     cairo_paint(cr);
     return TRUE;
 }
@@ -71,4 +72,29 @@ static void panel_listen(void *window, void *context, ToolPress press) {
     *handler = (ToolHandler){press, context};
     g_object_set_data_full(G_OBJECT(window), "probe", handler, g_free);
     g_signal_connect(window, "button-press-event", G_CALLBACK(tool_event), handler);
+}
+
+static void *panel_input(void *window, int width) {
+    cairo_rectangle_int_t box = {0, 0, width, 120};
+    cairo_region_t *region = cairo_region_create_rectangle(&box);
+    gdk_window_input_shape_combine_region(tool_surface(window), region, 0, 0);
+    return region;
+}
+static void free_panel_input(void *region) { cairo_region_destroy(region); }
+static int panel_presses(void *window) {
+    return GPOINTER_TO_INT(g_object_get_data(G_OBJECT(window), "press-count"));
+}
+static gboolean count_press(GtkWidget *widget, GdkEventButton *event, gpointer context) {
+    (void)widget; (void)event;
+    g_object_set_data(G_OBJECT(context), "press-count", GINT_TO_POINTER(panel_presses(context) + 1));
+    return TRUE;
+}
+static void watch_panel(void *window, int above) {
+    if (!above) g_object_set_data(G_OBJECT(window), "background", GINT_TO_POINTER(1));
+    gtk_window_set_keep_above(GTK_WINDOW(window), above);
+    g_signal_connect(window, "button-press-event", G_CALLBACK(count_press), window);
+}
+static void arrange_tool_panels(void *lower, void *upper) {
+    gtk_window_maximize(GTK_WINDOW(lower));
+    gtk_window_set_transient_for(GTK_WINDOW(upper), GTK_WINDOW(lower));
 }
