@@ -67,6 +67,7 @@ internal interface WindowPeer : SurfacePeer {
     fun updateTitle(title: String) {}
     fun paste(): String?
     fun chooseFile(title: String): String?
+    fun chooseSaveFile(options: SaveFileOptions): String? = null
     fun chooseDirectory(title: String): String? = null
     fun confirm(message: String, accept: String, cancel: String): Boolean
     fun requestClose()
@@ -182,6 +183,7 @@ class Window internal constructor(
 
     /** Synchronous entry points for callers outside system action callbacks. */
     fun chooseFile(title: String): String? = pick { peer.chooseFile(title) }
+    fun chooseSaveFile(options: SaveFileOptions): String? = pick { peer.chooseSaveFile(options) }
     fun chooseDirectory(title: String): String? = pick { peer.chooseDirectory(title) }
 
     /** Open after returning from the current input or screen-reader request.
@@ -189,6 +191,10 @@ class Window internal constructor(
      * Closing the window discards any pending request or result. */
     fun chooseFile(title: String, result: (String?) -> Unit) = queuePicker({ peer.chooseFile(title) }, result)
     fun chooseDirectory(title: String, result: (String?) -> Unit) = queuePicker({ peer.chooseDirectory(title) }, result)
+
+    /** Offer native format selection and overwrite confirmation. Never creates or writes a file. */
+    fun chooseSaveFile(options: SaveFileOptions, result: (String?) -> Unit) =
+        queuePicker({ peer.chooseSaveFile(options) }, result)
 
     private fun pick(show: () -> String?): String? {
         if (!open || picking) return null

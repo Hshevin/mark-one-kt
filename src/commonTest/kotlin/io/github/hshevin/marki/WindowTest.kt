@@ -43,6 +43,7 @@ class WindowTest {
         }
         override fun copy(text: String) = error("unexpected copy")
         override fun paste() = error("unexpected paste")
+        override fun chooseSaveFile(options: SaveFileOptions) = select(options.suggestedName, false)
         override fun chooseFile(title: String) = select(title, false)
         override fun chooseDirectory(title: String) = select(title, true)
         override fun confirm(message: String, accept: String, cancel: String) = error("unexpected dialog")
@@ -122,13 +123,55 @@ class WindowTest {
         assertTrue(win.chooseFile("cancel") { events += "result $it" })
         pump { events.size > 2 }
         assertEquals(listOf("file cancel", "result null"), events.takeLast(2))
+        val save = SaveFileOptions("Save", "文档 1", listOf(SaveFileType("Text", "txt")))
+        assertTrue(win.chooseSaveFile(save) { events += "save $it" })
+        assertFalse(win.chooseFile("nested") { fail() })
+        assertNull(win.chooseSaveFile(save))
+        pump { events.size > 4 }
+        assertEquals(listOf("file 文档 1.txt", "save null"), events.takeLast(2))
+        assertFalse(nested)
         assertTrue(win.chooseDirectory("after close") { events += "stale" })
         win.closed()
         assertFalse(win.chooseFile("closed") { events += "unexpected" })
         var done = false
         MainLoop.post { done = true }
         pump { done }
-        assertEquals(4, events.size)
+        assertEquals(6, events.size)
+
+        val closing = WindowTest()
+        closing.select = { _, _ -> closing.win.closed(); "expired" }
+        assertTrue(closing.win.chooseSaveFile(save) { fail("Save result after close") })
+        done = false
+        MainLoop.post { done = true }
+        pump { done }
+        assertFalse(closing.win.chooseSaveFile(save) { fail() })
+    }
+
+    @Test fun saveFileProtectsTheChosenNameAcrossNestedModalClose() {
+        val file = SaveFileOptions("Save", "a.b", listOf(SaveFileType("Image", "jpg", "jpeg")))
+        select = { name, _ ->
+            assertEquals("a.b.jpg", name)
+            assertNull(win.chooseFile("busy"))
+            assertNull(win.chooseSaveFile(file))
+            "/tmp/选择.JPEG"
+        }
+        assertEquals("/tmp/选择.JPEG", win.chooseSaveFile(file))
+        select = { _, _ -> win.closed(); "expired" }
+        assertNull(win.chooseSaveFile(file))
+    }
+
+    @Test fun saveTypesSelectAnAliasAndRejectNonBasenamesAndPatterns() {
+        val types = mutableListOf(SaveFileType("PNG", "png"), SaveFileType("JPEG", "JPG", "jpeg"))
+        val file = SaveFileOptions("Export", "文稿 2.JPEG", types)
+        types.clear()
+        assertEquals(1, file.initialType)
+        assertEquals("文稿 2.JPEG", file.suggestedName)
+        assertEquals("文稿 2.png", file.nameFor(file.suggestedName, 0))
+        assertEquals("Untitled", SaveFileOptions("Save", "Untitled").suggestedName)
+        for (name in listOf("", "..", "dir/file", "C:\\x", "a\u0000b"))
+            assertFailsWith<IllegalArgumentException> { SaveFileOptions("Save", name) }
+        for (ext in listOf("", ".jpg", "txt;*", "a/b", "foo\u0000"))
+            assertFailsWith<IllegalArgumentException> { SaveFileType("Type", ext) }
     }
 
     private fun paint(scale: Double = 1.0) = win.paint(TestCanvas(), Rect(0.0, 0.0, 500.0, 400.0), scale, false)

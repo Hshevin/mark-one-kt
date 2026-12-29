@@ -150,6 +150,18 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
     override fun paste() = marki_paste(handle).takeString()
     override fun chooseFile(title: String) =
         marki_choose(handle, title, 0, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
+    override fun chooseSaveFile(options: SaveFileOptions): String? = memScoped {
+        val types = options.types
+        val filters = if (types.isEmpty()) null else allocArray<KitSaveType>(types.size) { index ->
+            val type = types[index]
+            name = type.name.cstr.ptr
+            pattern = type.extensions.joinToString(";") { "*.$it" }.cstr.ptr
+            extension = type.extensions.first().cstr.ptr
+        }
+        marki_choose_save(handle, options.title, options.suggestedName, filters, types.size, options.initialType,
+            MarkIStrings.cancel.text, MarkIStrings.save.text, MarkIStrings.overwrite.text, MarkIStrings.replace.text)
+            .takeString()
+    }
     override fun chooseDirectory(title: String) =
         marki_choose(handle, title, 1, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
     override fun confirm(message: String, accept: String, cancel: String) = marki_confirm(handle, message, accept, cancel) != 0

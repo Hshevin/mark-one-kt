@@ -558,6 +558,86 @@ char *marki_paste(void *window) {
     return gtk_clipboard_wait_for_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
 }
 
+static gboolean save_matches(GtkFileFilter *filter, const char *suffix) {
+    if (!filter || !suffix || !*suffix) return FALSE;
+    char **patterns = g_object_get_data(G_OBJECT(filter), "marki-save-patterns");
+    for (int i = 0; patterns && patterns[i]; ++i)
+        if (!g_ascii_strcasecmp(suffix, patterns[i] + 2)) return TRUE;
+    return FALSE;
+}
+
+// The chooser does not add a suffix on GTK 3. Resolve the selected filter before checking
+// for an existing destination, both after switching types and after editing the name.
+static char *save_name(GtkFileChooser *chooser, const char *name) {
+    GtkFileFilter *filter = gtk_file_chooser_get_filter(chooser);
+    const char *ext = filter ? g_object_get_data(G_OBJECT(filter), "marki-save-extension") : NULL;
+    const char *dot = strrchr(name, '.');
+    if (!ext || (dot && save_matches(filter, dot + 1))) return g_strdup(name);
+    gboolean replace = dot && !dot[1];
+    GSList *filters = gtk_file_chooser_list_filters(chooser);
+    for (GSList *it = filters; dot && it; it = it->next)
+        if (save_matches(it->data, dot + 1)) replace = TRUE;
+    g_slist_free(filters);
+    return replace ? g_strdup_printf("%.*s.%s", (int)(dot - name), name, ext) : g_strconcat(name, ".", ext, NULL);
+}
+
+static void save_filter_changed(GtkFileChooser *chooser, GParamSpec *property, gpointer data) {
+    (void)property; (void)data;
+    char *name = gtk_file_chooser_get_current_name(chooser);
+    if (name && *name) {
+        char *updated = save_name(chooser, name);
+        if (strcmp(updated, name)) gtk_file_chooser_set_current_name(chooser, updated);
+        g_free(updated);
+    }
+    g_free(name);
+}
+
+char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
+                        int initial, const char *cancel, const char *save, const char *overwrite, const char *replace) {
+    GtkWindow *parent = GTK_WINDOW(((Kit *)window)->window);
+    GtkWidget *panel = gtk_file_chooser_dialog_new(title, parent, GTK_FILE_CHOOSER_ACTION_SAVE,
+        cancel, GTK_RESPONSE_CANCEL, save, GTK_RESPONSE_ACCEPT, NULL);
+    GtkFileChooser *chooser = GTK_FILE_CHOOSER(panel);
+    marki_gtk_prepare_chooser(panel);
+    gtk_file_chooser_set_local_only(chooser, TRUE);
+    gtk_dialog_set_default_response(GTK_DIALOG(panel), GTK_RESPONSE_ACCEPT);
+    for (int i = 0; i < count; ++i) {
+        GtkFileFilter *filter = gtk_file_filter_new();
+        gtk_file_filter_set_name(filter, types[i].name);
+        char **patterns = g_strsplit(types[i].pattern, ";", -1);
+        for (int p = 0; patterns[p]; ++p) gtk_file_filter_add_pattern(filter, patterns[p]);
+        g_object_set_data_full(G_OBJECT(filter), "marki-save-patterns", patterns, (GDestroyNotify)g_strfreev);
+        g_object_set_data_full(G_OBJECT(filter), "marki-save-extension", g_strdup(types[i].extension), g_free);
+        gtk_file_chooser_add_filter(chooser, filter);
+        if (i == initial) gtk_file_chooser_set_filter(chooser, filter);
+    }
+    gtk_file_chooser_set_current_name(chooser, name);
+    gulong changed = g_signal_connect(chooser, "notify::filter", G_CALLBACK(save_filter_changed), NULL);
+    char *path = NULL;
+    while (gtk_dialog_run(GTK_DIALOG(panel)) == GTK_RESPONSE_ACCEPT) {
+        char *selected = gtk_file_chooser_get_filename(chooser);
+        if (!selected) break;
+        char *dir = g_path_get_dirname(selected), *base = g_path_get_basename(selected);
+        char *final = save_name(chooser, base);
+        path = g_build_filename(dir, final, NULL);
+        g_free(selected); g_free(dir); g_free(base); g_free(final);
+        if (g_file_test(path, G_FILE_TEST_IS_DIR)) { g_free(path); path = NULL; continue; }
+        if (!g_file_test(path, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK)) break;
+        GtkWidget *confirm = gtk_message_dialog_new(GTK_WINDOW(panel), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING,
+            GTK_BUTTONS_NONE, "%s", overwrite);
+        gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(confirm), "%s", path);
+        gtk_dialog_add_buttons(GTK_DIALOG(confirm), cancel, GTK_RESPONSE_CANCEL, replace, GTK_RESPONSE_ACCEPT, NULL);
+        gboolean accepted = gtk_dialog_run(GTK_DIALOG(confirm)) == GTK_RESPONSE_ACCEPT;
+        gtk_widget_destroy(confirm);
+        if (accepted) break;
+        g_free(path);
+        path = NULL;
+    }
+    g_signal_handler_disconnect(chooser, changed);
+    gtk_widget_destroy(panel);
+    return path;
+}
+
 char *marki_choose(void *window, const char *title, int directory, const char *cancel, const char *open) {
     Kit *w = window;
     GtkWidget *panel = gtk_file_chooser_dialog_new(title, GTK_WINDOW(w->window),

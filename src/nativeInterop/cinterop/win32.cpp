@@ -1078,6 +1078,53 @@ char *marki_paste(void *window) {
     CloseClipboard();
     return result;
 }
+// The shell checks the final name, including any extension it supplied. Do not rewrite it after Show.
+char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
+                        int initial, const char *, const char *, const char *, const char *) {
+    HWND parent = ((Kit *)window)->window;
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IFileSaveDialog *dialog = nullptr;
+    char *result = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_IFileSaveDialog, (void **)&dialog))) {
+        DWORD flags = 0;
+        HRESULT hr = dialog->GetOptions(&flags);
+        if (SUCCEEDED(hr)) hr = dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR |
+            FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | (count ? FOS_STRICTFILETYPES : 0));
+        if (SUCCEEDED(hr)) hr = dialog->SetTitle(Wide(title).text);
+        if (SUCCEEDED(hr)) hr = dialog->SetFileName(Wide(name).text);
+        auto filters = (COMDLG_FILTERSPEC *)calloc(count, sizeof(COMDLG_FILTERSPEC));
+        if (count && !filters) hr = E_OUTOFMEMORY;
+        if (count && SUCCEEDED(hr)) {
+            for (int i = 0; i < count; ++i) {
+                Wide label(types[i].name), pattern(types[i].pattern);
+                filters[i] = {label.text, pattern.text};
+                label.text = pattern.text = nullptr;
+            }
+            hr = dialog->SetFileTypes(count, filters);
+            if (SUCCEEDED(hr)) hr = dialog->SetFileTypeIndex(initial + 1);
+            if (SUCCEEDED(hr)) hr = dialog->SetDefaultExtension(Wide(types[initial].extension).text);
+        }
+        IShellItem *item = nullptr;
+        if (SUCCEEDED(hr) && SUCCEEDED(dialog->Show(parent)) && SUCCEEDED(dialog->GetResult(&item))) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                result = utf8(path);
+                CoTaskMemFree(path);
+            }
+            item->Release();
+        }
+        dialog->Release();
+        for (int i = 0; filters && i < count; ++i) {
+            free((void *)filters[i].pszName);
+            free((void *)filters[i].pszSpec);
+        }
+        free(filters);
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    return result;
+}
+
 char *marki_choose(void *window, const char *title, int directory, const char *, const char *) {
     Kit *k = (Kit *)window;
     Wide caption(title);

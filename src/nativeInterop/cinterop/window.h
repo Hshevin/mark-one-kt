@@ -130,6 +130,11 @@ void marki_select_all(void *window);
 char *marki_end_edit(void *window);
 int marki_copy(void *window, const char *value);
 char *marki_paste(void *window);
+typedef struct {
+    const char *name, *pattern, *extension;
+} KitSaveType;
+char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
+                        int initial, const char *cancel, const char *save, const char *overwrite, const char *replace);
 char *marki_choose(void *window, const char *title, int directory, const char *cancel, const char *open);
 int marki_confirm(void *window, const char *message, const char *accept, const char *cancel);
 void marki_dispose(char *value);

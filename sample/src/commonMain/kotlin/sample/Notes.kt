@@ -193,6 +193,14 @@ private class Notes(private val window: Window) : WindowContent {
                     window.invalidate()
                 }
             },
+            MenuEntry("saveAs", "选择另存位置…", detail = "只看路径") {
+                window.chooseSaveFile(noteDestination()) { path ->
+                    if (current === note && path != null) {
+                        status = path
+                        window.invalidate()
+                    }
+                }
+            },
             MenuEntry("clear", "清除参考路径", enabled = note.file != null, danger = true) {
                 note.file = null
                 dirty()
@@ -329,4 +337,20 @@ private class Notes(private val window: Window) : WindowContent {
     }
 }
 
-fun main() = runWindow(sample, ::Notes)
+private fun noteDestination() = SaveFileOptions("MarkI Save", "Note 1",
+    listOf(SaveFileType("Text", "txt"), SaveFileType("Markdown", "md")))
+
+fun main(args: Array<String>) {
+    if (args.singleOrNull() != "--save-probe") return runWindow(sample, ::Notes)
+    runWindow(sample) { window ->
+        window.after(200) {
+            check(window.chooseSaveFile(noteDestination()) { path ->
+                println("MARKI_SAVE=${path ?: "<cancel>"}")
+                window.requestClose()
+            })
+        }
+        object : WindowContent {
+            override fun paint(scene: Scene, bounds: Rect) = scene.fill(bounds, scene.colors.paper)
+        }
+    }
+}

@@ -181,6 +181,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
         override fun updateTitle(title: String) { native.title = title }
         override fun chooseFile(title: String) = choose(title, false)
+        override fun chooseSaveFile(options: SaveFileOptions) = MacSaveFile(options).show()
         override fun chooseDirectory(title: String) = choose(title, true)
         private fun choose(title: String, directory: Boolean): String? {
             val panel = NSOpenPanel.openPanel()

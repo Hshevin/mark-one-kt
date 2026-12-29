@@ -128,6 +128,8 @@ fun main() = runWindow(sample) { window ->
 
 ## 绘制、文本测量与分栏
 
+[原生另存为](docs/save-file.md) 通过 `window.chooseSaveFile(options) { path -> … }` 选择导出位置和文件类型，确认覆盖后只返回路径。
+
 按钮或菜单中使用回调版 `chooseDirectory` 与 `chooseFile`。窗口先返回当前按键、指针或读屏请求，再打开系统面板，避免让读屏客户端卡在模态对话框中。操作排队成功时返回 `true`，已有面板请求或窗口已关闭时返回 `false`。用户取消会回调 `null`，关闭窗口会丢弃尚未送达的结果。收到结果时还要核对最初的操作对象。
 
 ```kotlin
