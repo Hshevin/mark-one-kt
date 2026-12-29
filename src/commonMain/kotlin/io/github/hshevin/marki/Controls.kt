@@ -1,5 +1,9 @@
 package io.github.hshevin.marki
 
+internal fun Hit.matchesButton(next: Hit) = id == next.id && role == next.role &&
+    subject == next.subject && owner === next.owner && owner?.live != false &&
+    editor === next.editor && next.track == null && !next.passive
+
 /** One independent pointer capture and hit list per surface. Host callbacks run on the UI thread. */
 class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect) -> Unit)?) : AccessibilitySource {
     constructor(invalidate: () -> Unit) : this(invalidate, null)
@@ -161,12 +165,10 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         return draw(targets, over, pressedId)
     }
 
-    private fun Hit.matchesButton(next: Hit) = id == next.id && role == next.role &&
-        subject == next.subject && next.track == null && !next.passive
-
     // Keep the drag's initial coordinates, but a hidden layer cannot receive move or finish.
     private fun missingLayerDrag(first: Hit) = first.inLayer && first.track != null && targets.none {
-        it.inLayer && it.id == first.id && it.role == first.role && it.subject == first.subject && it.track != null
+        it.inLayer && it.id == first.id && it.role == first.role && it.subject == first.subject &&
+            it.owner === first.owner && it.track != null
     }
 
     private fun highlight(previous: String?, next: Hit?) {
@@ -227,7 +229,10 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         invalidate()
         // Keep the drag's initial coordinate system, but use the current button's action.
         if (first.track != null) {
-            if (!valid || targets.none { it.id == first.id && it.role == first.role && it.subject == first.subject && !it.passive }) {
+            if (!valid || targets.none {
+                    it.id == first.id && it.role == first.role && it.subject == first.subject &&
+                        it.owner === first.owner && it.track != null && !it.passive
+                }) {
                 first.cancel()
                 return
             }

@@ -103,6 +103,10 @@ class Window internal constructor(
     val isEditing get() = surface.editing != null
     /** Recover from a rejected native display or input-layout callback on this window. */
     val frameRecovery get() = surface.frameRecovery
+    /** Disable to reserve F6 and initial Tab traversal for an application command. */
+    var keyboardNavigation: Boolean
+        get() = surface.keyboardNavigation
+        set(value) { surface.keyboardNavigation = value }
     var dark = false
         private set
     var appearance = Appearance.SYSTEM
@@ -125,12 +129,8 @@ class Window internal constructor(
             throw failure
         }
         surface.attach(content)
-        surface.relayout = {
-            lastBounds?.let { bounds ->
-                if (peer.nativeCallbacks) frameRecovery.guard { render(peer.layoutCanvas, bounds, layoutOnly = true) }
-                else render(peer.layoutCanvas, bounds, layoutOnly = true)
-            }
-        }
+        surface.nativeCallbacks = peer.nativeCallbacks
+        surface.relayout = { lastBounds?.let { render(peer.layoutCanvas, it, layoutOnly = true) } }
         state = State.OPEN
     }
 

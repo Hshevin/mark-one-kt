@@ -11,10 +11,12 @@ internal class DataBinding<T : Any>(
     private class Draft(val key: String, val column: String, val version: Long, val field: TextField)
     override fun owns(field: TextField) = draft?.field === field
     override val keyboard get() = true
+    override var activation: Pair<String?, String>? = null
+        private set
     override val whenAlone get() = true
     override val scrollable get() = true
     private var draft: Draft? = null
-    private var activation: ((T) -> Unit)? = null
+    private var onActivate: ((T) -> Unit)? = null
     private var followed = -1L
     private var ordered = -1L
     private var previousIndex = -1
@@ -25,14 +27,16 @@ internal class DataBinding<T : Any>(
 
     /** A draft editor keeps this binding's identity even if a later declaration aborts. */
     fun checkpoint(): () -> Unit {
-        val oldActivation = activation
+        val oldSelection = activation
+        val oldActivation = onActivate
         val oldFollowed = followed
         val oldOrdered = ordered
         val oldIndex = previousIndex
         val oldCursor = cursor
         val restore = viewport.checkpoint()
         return {
-            activation = oldActivation
+            activation = oldSelection
+            onActivate = oldActivation
             followed = oldFollowed
             ordered = oldOrdered
             previousIndex = oldIndex
@@ -58,7 +62,8 @@ internal class DataBinding<T : Any>(
     }
 
     fun layout(area: Rect, height: Double, heading: Double, onActivate: ((T) -> Unit)?) {
-        activation = onActivate
+        this.onActivate = onActivate
+        activation = model.selectedKey to model.selectedColumn
         val previousHeight = viewport.rowHeight
         val offset = viewport.vertical.offset
         val inView = previousIndex >= 0 && (previousIndex + 1.0) * previousHeight > offset &&
@@ -157,6 +162,7 @@ internal class DataBinding<T : Any>(
             owner.invalidate()
             return false
         }
+        activation = key to target
         owner.input.activate(id)
         cursor = null
         reveal(model.selectedIndex, column)
@@ -196,7 +202,7 @@ internal class DataBinding<T : Any>(
             host.focus(field, selectAll = true)
             if (host.focused !== field) draft = null
         } else if (!editOnly) {
-            val action = activation
+            val action = onActivate
             if (action != null) action(row) else if (tree) toggle(key)
         }
     }
@@ -213,10 +219,10 @@ internal class DataBinding<T : Any>(
     private fun move(index: Int, column: Int) {
         val key = model.keyAt(index)
         if (!select(key, column)) return
-        // Keep the native accessibility cursor on the cell reached by the keyboard. A window
-        // can refresh the action list now. An embedded host publishes selection on its next frame.
+        // Keep the native cursor on the cell reached by the keyboard when the host
+        // can refresh its action list. Deferred hosts publish selection on the next frame.
         val host = owner.host ?: return
-        if (host.relayout == null || host.semantics.nodes.isEmpty() || !host.refreshActions() || !live) return
+        if (host.semantics.nodes.isEmpty() || !host.refreshActions() || !live) return
         val target = cellId(key, column)
         val serial = host.semantics.nodes.firstOrNull { it.info.id == target }?.serial ?: return
         host.perform(serial, Act.FOCUS)

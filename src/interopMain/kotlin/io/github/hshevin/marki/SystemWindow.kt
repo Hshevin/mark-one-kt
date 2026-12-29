@@ -79,6 +79,7 @@ internal abstract class SystemSurface : SurfacePeer {
 
     fun connect(surface: Surface) {
         check(link == null)
+        surface.nativeCallbacks = true
         surface.installFrameClock(SystemFrameClock(handle))
         surface.installNativeViews { systemNativeContainer(window = handle) }
         val access = AccessLink(surface)

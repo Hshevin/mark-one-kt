@@ -66,16 +66,25 @@ private class ListBinding(
     override val whenAlone get() = true
     override val scrollable get() = true
 
-    fun choose(action: () -> Unit) {
+    override var activation: Pair<String, String?>? = null
+        private set
+
+    fun trackSelection(entry: ListRow) { activation = entry.id to entry.subject }
+
+    fun choose(entry: ListRow) {
         if (state.input[id] !== this) return
         state.input.activate(id)
-        action()
+        trackSelection(entry)
+        entry.choose()
         state.invalidate()
     }
 
     override fun key(event: Key, focus: KeyFocus): Boolean {
         if (!focus.focused && focus.paging(event)) return false
-        if (!view.key(event, count, height, selected, row)) return false
+        val handled = view.key(event, count, height, selected) { index ->
+            row(index).also { if (it.enabled) trackSelection(it) }
+        }
+        if (!handled) return false
         if (state.input[id] === this) {
             if (state.scroll.maximum > 0) state.input.reveal(bounds.y, bounds.bottom)
             state.invalidate()
@@ -115,6 +124,7 @@ fun Ui.list(
         val seen = itemIds?.let { mutableMapOf<String, Int>() }
         view.paint(scene, listId, name, at, count, rowHeight, selected, row = { index ->
             val raw = row(index)
+            if (index == selected) binding.trackSelection(raw)
             val entry = if (itemIds == null) raw else {
                 val qualified = itemIds[raw.id]
                 val first = seen?.put(qualified, index)
@@ -123,7 +133,7 @@ fun Ui.list(
             }
             current = entry
             ListRow(entry.id, entry.name, entry.enabled, entry.hint ?: entry.name, entry.subject) {
-                binding.choose(entry.choose)
+                binding.choose(raw)
             }
         }, invalidate = owner::invalidate) { index, box ->
             val entry = checkNotNull(current)

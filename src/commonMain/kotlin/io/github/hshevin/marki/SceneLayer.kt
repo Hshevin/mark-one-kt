@@ -44,6 +44,7 @@ internal class SceneLayer(
             if (track == null) null else { point -> track(unmap(point)) },
             source.cancel, source.passive, source.hint, source.subject)
         result.keepsEditor = source.keepsEditor
+        result.editor = source.editor
         val box = source.at
         result.precise = { point -> inside(point, box) }
         return result

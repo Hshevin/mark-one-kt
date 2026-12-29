@@ -100,6 +100,7 @@ class WinView(private var window: HWND, content: SurfaceContent, private val red
     private val frameClock = SystemFrameClock(hwnd = window)
 
     init {
+        surface.nativeCallbacks = true
         surface.refreshForInput = {
             // The shell owns BeginPaint and the drawing target. Dispatch its pending
             // WM_PAINT only. A deferred or hidden tab cannot lend a stale canvas.

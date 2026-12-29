@@ -62,7 +62,7 @@ internal class FormAction(
         if (host?.focused != null) host.finishText()
         // A field's onEnd may replace the entire form or open a different dialog.
         if (host?.closed == true || host?.focused != null || host?.staleModel == true) return
-        if (host?.relayout != null) host.refreshActions()
+        host?.refreshActions()
         // A synchronous input layout may have committed a different set of form actions.
         val current = state.input[id] as? FormAction ?: return
         if (current.enabled && current.compatible(this) && state.popup == null &&

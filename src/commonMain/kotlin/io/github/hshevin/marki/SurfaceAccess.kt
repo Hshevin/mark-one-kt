@@ -126,6 +126,12 @@ internal class SurfaceAccess(
         send()
     }
 
+    fun stopNavigation() {
+        if (!navigating) return
+        leave()
+        surface.redraw()
+    }
+
     fun leave() {
         cancelPending()
         navigating = false
@@ -142,7 +148,7 @@ internal class SurfaceAccess(
 
     fun cancelPending() { pending = null }
 
-    /** A dirty embedded view cannot be laid out on demand. Keep just the request, never its target.
+    /** When a fresh layout was unavailable keep only the request, never its target.
      * Recheck on a later turn so actions cannot start a modal loop inside the native paint callback. */
     fun frameReady() {
         if (pending == null || posted || surface.needsFrame) return
@@ -157,7 +163,7 @@ internal class SurfaceAccess(
     }
 
     private fun defer(serial: Long, act: Act, text: String?, active: (() -> Boolean)?): Boolean {
-        if (surface.relayout != null || !surface.canAct || controls.target(serial, act) == null) return false
+        if (!surface.canAct || controls.target(serial, act) == null) return false
         if (act == Act.SET_TEXT && text == null || active?.invoke() == false) return false
         pending = Request(serial, act, text, active)
         surface.redraw()
@@ -194,16 +200,18 @@ internal class SurfaceAccess(
             }
             // Moving the accessibility cursor must not detach an editor. A Done button can
             // disappear as soon as the edit ends, so only PRESS commits the current text.
-            return controls.dispatch(serial, act, text, active) { hit ->
-                surface.finishText()
-                if (active?.invoke() != false) surface.activate(hit)
+            var valid = true
+            val dispatched = controls.dispatch(serial, act, text, active) { hit ->
+                val next = surface.afterEditing(hit) { controls.target(serial, act)?.hit }
+                if (next != null && active?.invoke() != false) surface.activate(next) else valid = false
             }
+            return dispatched && valid
         } finally { dispatching = false }
     }
 
     /** Standalone windows keep their ordinary field-only Tab order until F6 is pressed. */
     fun key(event: Key): Boolean {
-        if (event.command || event.alt || event.control || surface.pressed || surface.relayout == null) return false
+        if (event.command || event.alt || event.control || surface.pressed || !surface.keyboardNavigation) return false
         if (event.name == "f6") {
             if (navigating) {
                 leave()

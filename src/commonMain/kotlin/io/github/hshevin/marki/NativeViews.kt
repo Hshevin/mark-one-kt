@@ -230,16 +230,16 @@ internal class NativeAttachment(
         if (visible != wasVisible) {
             container.show(visible)
             view?.visibility(visible)
-            invalidate()
+            if (live) surface.repaintNativeChild()
         }
     }
 
     fun focus(): Boolean {
         if (!live || state != NativeViewState.VISIBLE || view?.focusable != true || !registry.canFocus(this)) return false
-        if (surface.relayout != null) surface.refreshActions()
+        if (surface.needsFrame && !surface.refreshActions() && surface.staleModel) return false
         if (!live || !registry.canFocus(this)) return false
         surface.finishText()
-        if (surface.relayout != null) surface.refreshActions()
+        if (surface.needsFrame && !surface.refreshActions() && surface.staleModel) return false
         if (!live || !registry.canFocus(this) || surface.focused != null) return false
         val result = view?.focus() == true
         if (result) didFocus()

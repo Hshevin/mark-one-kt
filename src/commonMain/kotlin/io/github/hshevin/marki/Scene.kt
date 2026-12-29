@@ -26,6 +26,7 @@ open class Hit(
 ) {
     // A layout handle can move a live native field without ending its editing session.
     internal var keepsEditor = false
+    internal var editor: TextField? = null
     internal var previewTrack = false
     internal var owner: InputOwner? = null
     internal var precise: ((Pt) -> Boolean)? = null
@@ -290,7 +291,7 @@ open class Scene(
     }
 
     internal fun fieldHit(field: TextField, at: Rect, id: String = field.id, action: () -> Unit) {
-        addHit(Hit(id, at, field.label, Role.FIELD, action, subject = scope))
+        addHit(Hit(id, at, field.label, Role.FIELD, action, subject = scope).also { it.editor = field })
     }
 
     /** Keep the logical origin and collection hooks while replacing just this group's drawing sink. */

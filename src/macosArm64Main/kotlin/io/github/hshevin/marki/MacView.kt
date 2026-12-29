@@ -131,6 +131,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     internal fun attach(surface: Surface, draw: MacPaint) {
         check(host == null)
         host = surface
+        surface.nativeCallbacks = true
         surface.installFrameClock(MacFrameClock(this))
         surface.installNativeViews { MacNativeContainer(this) }
         access = MacAccess(this, surface)

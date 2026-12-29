@@ -153,7 +153,7 @@ internal class Dialogs(private val state: UiState) : InputLayer {
         val ticket = generation
         host.post {
             if (ticket != generation || host.focused != null) return@post
-            if (host.relayout != null) host.refreshActions()
+            host.refreshActions()
             if (ticket != generation || present || host.focused != null) return@post
             if (field != null && host.declares(field)) host.focus(field)
             else if (control != null) {
@@ -170,7 +170,7 @@ internal class Dialogs(private val state: UiState) : InputLayer {
         val host = state.host
         val ticket = generation
         host?.finishText()
-        if (host?.relayout != null) host.refreshActions()
+        host?.refreshActions()
         val current = active ?: return false
         if (host?.closed == true || ticket != generation || !current.open || current.key != action.key) return false
         current.onDismiss()

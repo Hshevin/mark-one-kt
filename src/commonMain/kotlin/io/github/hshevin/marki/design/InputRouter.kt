@@ -6,6 +6,8 @@ import io.github.hshevin.marki.*
 internal interface InputTarget {
     /** Reuse keyboard ownership only across declarations of the same logical object. */
     val identity: Any get() = this
+    /** Mounted selection, updated by deliberate navigation but never by a fresh provider lookup. */
+    val activation: Any? get() = null
     val keyboard: Boolean get() = false
     val whenAlone: Boolean get() = false
     val scrollable: Boolean get() = false
@@ -46,7 +48,7 @@ internal class InputRoute(
 ) : WheelArea {
     override val owner get() = this
     override fun contains(point: Pt) = area != null && (mapping?.inside(point, area) ?: area.contains(point))
-    fun replaces(old: InputRoute) = scope == old.scope && target.identity === old.target.identity
+    fun replaces(old: InputRoute) = id == old.id && scope == old.scope && target.identity === old.target.identity
 }
 
 private class Routes {
@@ -153,10 +155,21 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         }
     }
 
+    private fun atKeyboard(serial: Long?) = if (serial != null) keyboardFocus(serial)
+        else active ?: current.entries.values.singleOrNull { it.target.whenAlone }
+
     fun key(event: Key): Boolean {
         if (collecting || !state.liveInputs) return false
-        if (host?.relayout != null) host?.refreshActions()
-        if (!state.liveInputs) return false
+        val serial = host?.keyFocus?.takeUnless { wheelFocus == host?.keyFocusVersion }
+        val overlay = priority()
+        val pending = host?.needsFrame == true
+        val activate = pending && !event.command && !event.alt && !event.control &&
+            (event.name == "space" || event.name == "enter" || event.name == "f2")
+        val prior = if (activate) atKeyboard(serial) else null
+        val selection = prior?.target?.activation
+        if (pending) host?.refreshActions()
+        if (overlay != null && priority() !== overlay) return true
+        if (!state.liveInputs) return activate && prior != null
         priority()?.let {
             if (host?.staleModel != true) return it.key(event)
             if (event.name == "escape") it.escape()
@@ -173,10 +186,11 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         }
         if (event.name == "escape" && layer != null) return layer.escape()
         if (layer?.exiting == true) return true
-        val serial = host?.keyFocus?.takeUnless { wheelFocus == host?.keyFocusVersion }
-        val focus = serial?.let(::keyboardFocus)
+        var route = atKeyboard(serial)
+        if (activate && route !== prior && (route == null || prior == null ||
+                !route.replaces(prior) || selection != route.target.activation)) return true
+        val focus = route.takeIf { serial != null }
         if (serial != null) active = focus
-        var route = if (serial != null) focus else active ?: current.entries.values.singleOrNull { it.target.whenAlone }
         val ticket = revision
         while (route != null) {
             if (route.target.keyboard) {
@@ -210,7 +224,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
 
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
         if (collecting || zoom || !state.liveInputs || region?.contains(at) != true) return
-        if (host?.relayout != null && host?.needsFrame == true) host?.refreshActions()
+        if (host?.needsFrame == true) host?.refreshActions()
         if (!state.liveInputs || region?.contains(at) != true || host?.staleModel == true) return
         priority()?.let { it.wheel(dy); return }
         val layer = current.layer
