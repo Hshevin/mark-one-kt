@@ -4,7 +4,7 @@
 
 ## 选择依赖
 
-已有应用只需原坐标。精简宿主也可以单独依赖下表中的库，组名和版本与原坐标相同。使用多个功能时要锁定同一个 MarkI 提交。不要把不同工作树发布的同版本快照放进同一缓存。
+**应用推荐统一依赖 `io.github.hshevin:mark-one-kt`。** 固定完整 Git 提交，组合构建始终指向同一份源码。下表列出维护和独立验证用的模块，不建议给应用中的不同功能单独升级版本。
 
 | 构件 | 直接依赖 | 职责 |
 | --- | --- | --- |
@@ -16,7 +16,16 @@
 
 `Workspace` 默认保持固定结构。引入工作区或主题映射不会自动开启 `DockOptions`。PDFium 和 WebView 各自维护独立构建，只有应用显式引入才会参与编译和链接。默认构建不下载 WebView2 SDK。
 
-每个模块都编译为独立的 Kotlin/Native 库。为了保留包名和文档入口，共用 `src/<目标>Main/kotlin/io/github/hshevin/marki` 目录。`design`、`workspace`、`documents`、`integration` 子目录分别交给对应项目，其余归 Core。工作区、文档窗口和 Core 仍可在同一 Kotlin 包下声明类型。编译器按模块区分 `internal`。检查任务核对生产源码的归属，重复或遗漏都会失败。
+每个模块都编译为独立的 Kotlin/Native 库。为了保留包名和文档入口，共用 `src/<目标>Main/kotlin/io/github/hshevin/marki` 目录。`design`、`workspace`、`documents`、`integration` 子目录分别交给对应项目。Core 只包含包根、`drawing` 和 `spi` 下直接放置的 Kotlin 文件。增加目录时先在对应模块声明归属。工作区、文档窗口和 Core 仍可在同一 Kotlin 包下声明类型。编译器按模块区分 `internal`。检查任务核对生产源码的归属，重复或遗漏都会失败。
+
+## 发布版本
+
+发布的 Gradle Module Metadata 对其他 MarkI 库声明相同版本的严格约束。约束不引入额外模块。应用的传递依赖要求互不兼容的版本时，Gradle 会在解析依赖时拒绝组合。保留 `.module` 文件和常规的 Maven 元数据解析方式。直接拼装 KLIB、只读取 POM、强制替换版本或把同一版本号的不同快照放进同一缓存，都可能绕过约束。每份快照使用隔离的仓库，正式发布使用唯一版本。
+
+```sh
+./gradlew -Dmaven.repo.local="$PWD/tmp/maven" :publishToMavenLocal
+python3 -B tools/validation/layers.py macosArm64 --repository "$PWD/tmp/maven"
+```
 
 ## 模块之间传递什么
 
@@ -39,6 +48,6 @@ python3 -B tools/validation/layers.py macosArm64
 [编译探针](../../tools/validation/layers.py) 核对实际 KLIB 的目标、版本与依赖，先确认正常调用可编译，再逐项检查相反依赖、同包越层引用、未声明的内部协议和访问内部对象确实在预期位置被拒绝。可用 `--konanc` 指定对应版本的编译器。工具链失败不算验证成功。
 
 - `build/bin/<目标>/debugTest/test` 是原有白盒套件。它使用实际 Core 主库，在标准测试编译范围内加入功能源码，能检查跨层的内部状态。该配置不参与任何生产库的发布。
-- `build/bin/<目标>/assemblyTest/test` 运行[组装测试](../../modules/distribution/src/commonTest/kotlin/AssemblyTest.kt)。它只依赖实际分层构件，测试工作区和控件协作、旧动作撤销、跨窗文档归属和关闭否决。以上两个程序在 macOS 和 Linux 的后缀为 `.kexe`，Windows 为 `.exe`。
+- `build/bin/<目标>/assemblyTest/test` 运行[组装测试](../../modules/distribution/src/commonTest/kotlin/AssemblyTest.kt)。它只依赖实际分层构件，测试工作区和控件协作、旧动作撤销、跨窗文档归属和关闭否决。它还直接对照两个区域以相反顺序绘制菜单时的像素、命中和读屏，注入重复 ID，核对失败时撤销旧动作及重试后的交互。以上两个程序在 macOS 和 Linux 的后缀为 `.kexe`，Windows 为 `.exe`。
 - [独立消费端](../../checks/consumer)、[扩展控件](../../checks/extensions)、Gallery、样例及性能对照都从独立编译的库链接。按[协作指南](../../CONTRIBUTING.md#验证)再次从隔离的 Maven 目录构建旧应用，确保发布的依赖和原生绑定完整。`:publishToMavenLocal` 同时发布各功能库和兼容坐标。
 - [三端验证](../validation.md)对旧单库和新分层构件分别导出源码，汇总全部库的公开契约。对新构建单独校验并运行组装测试，保留旧基线的结果格式。

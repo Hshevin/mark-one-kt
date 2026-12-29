@@ -15,6 +15,22 @@ allprojects {
 val linuxRoot = providers.gradleProperty("linuxSysroot").map { file(it).absolutePath }.orElse("").get()
 val framework = listOf("core", "design", "workspace", "documents", "integration")
 
+// Sibling KLIBs use a shared implementation protocol. Reject mixed releases at
+// resolution time, including when an application brings a second module transitively.
+// Constraints never introduce a dependency on an otherwise unused feature.
+val family = framework.map { "marki-$it" } + name
+for (member in listOf(project) + framework.map { project(":marki-$it") }) {
+    member.plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        val revision = member.version.toString()
+        for (sibling in family) if (sibling != member.name) {
+            member.dependencies.constraints.add("commonMainApi", "${member.group}:$sibling") {
+                version { strictly(revision) }
+                because("MarkI modules share a versioned implementation protocol")
+            }
+        }
+    }
+}
+
 // Keep the original project and Maven coordinate as the distribution. Its own
 // tests use only the same published Kotlin contracts as an application.
 kotlin {

@@ -1,6 +1,7 @@
 """Check the compiled MarkI graph, with both positive and rejected native consumers."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -64,6 +65,27 @@ def verify_graph(artifacts, target):
             raise ValueError(f"{layer}: expected {sorted(expected)}, found {sorted(deps)}")
         print(f"{layer} -> {', '.join(DEPENDENCIES[layer]) or 'platform'}")
     return compiler, artifacts["core"].parents[1] / "cinterop" / bridge
+
+
+def verify_publication(repository, version):
+    """Check both the multiplatform entry and the resolved platform variants."""
+    group = COORDINATE.rstrip(":")
+    family = {artifact(layer) for layer in DEPENDENCIES}
+    for name in sorted(family):
+        for suffix in ("", *("-" + target.lower() for target in TARGETS)):
+            module = name + suffix
+            folder = repository / group.replace(".", "/") / module / version
+            data = json.loads((folder / f"{module}-{version}.module").read_text(encoding="utf-8"))
+            variants = [v for v in data["variants"] if v.get("files") and "ApiElements" in v["name"]]
+            if not variants:
+                raise ValueError(f"No published API for {module}")
+            for variant in variants:
+                pinned = {c["module"] for c in variant.get("dependencyConstraints", [])
+                          if c["group"] == group and c["version"].get("strictly") == version}
+                missing = family - {name} - pinned
+                if missing:
+                    raise ValueError(f"Missing strict MarkI versions in {module}: {sorted(missing)}")
+    print(f"{len(family)} MarkI modules aligned at {version} for metadata and all native targets")
 
 
 def compiler_path(version):
@@ -131,5 +153,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("--konanc", help="Matching Kotlin/Native compiler")
+    parser.add_argument("--repository", type=Path, help="Also check a local Maven publication")
+    parser.add_argument("--version", default="0.1.0-SNAPSHOT")
     args = parser.parse_args()
+    if args.repository is not None:
+        verify_publication(args.repository, args.version)
     verify_compiler(ROOT, args.target, args.konanc)

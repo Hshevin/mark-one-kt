@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from api import abi_lines, compare_api, public_types, source_lines
 from contracts import combine_snapshots
-from layers import DEPENDENCIES, libraries, artifact as coordinate, verify_graph
+from layers import DEPENDENCIES, libraries, artifact as coordinate, verify_graph, verify_publication
 from measure import artifact, message, parse_tests, runtime, tile_sample, window_sample
 from results import compare_metrics, difference, matrix, metrics, p95, review, strip_vs_full, summarize
 from support import BASE, TARGETS, digest, read, write
@@ -168,6 +168,29 @@ class LayerTest(unittest.TestCase):
             source.write_text(source.read_text().rstrip() + " io.github.hshevin:marki-workspace")
             with self.assertRaisesRegex(ValueError, "design: expected"):
                 verify_graph(libs, "macosArm64")
+
+    def test_publication_requires_strict_constraints_on_each_native_variant(self):
+        family = [coordinate(dep) for dep in DEPENDENCIES]
+        for name in family:
+            pins = [{"group": "io.github.hshevin", "module": other, "version": {"strictly": "1"}}
+                    for other in family if other != name]
+            api = {"name": "releaseApiElements", "files": [{}], "dependencyConstraints": pins}
+            for suffix in ("", *("-" + target.lower() for target in TARGETS)):
+                module = name + suffix
+                path = self.root / "io/github/hshevin" / module / "1" / f"{module}-1.module"
+                path.parent.mkdir(parents=True)
+                write(path, {"variants": [api]})
+        with patch("builtins.print"):
+            verify_publication(self.root, "1")
+        module = "marki-design-linuxx64"
+        path = self.root / "io/github/hshevin" / module / "1" / f"{module}-1.module"
+        data = read(path)
+        for pin in data["variants"][0]["dependencyConstraints"]:
+            if pin["module"] == "marki-core":
+                pin["version"] = {"requires": "1"}
+        write(path, data)
+        with self.assertRaisesRegex(ValueError, f"{module}.*marki-core"):
+            verify_publication(self.root, "1")
 
     def test_api_is_combined_even_when_only_a_feature_owns_public_types(self):
         root, core = self.root / "umbrella", self.root / "core"

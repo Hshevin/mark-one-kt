@@ -71,6 +71,72 @@ class AssemblyTest {
         assertEquals(listOf("first", "other"), released)
     }
 
+    @Test fun overlayKeepsPriorityAcrossPaintOrderAndAFailedSiblingCannotLeaveLiveActions() {
+        val surface = Surface(Peer(), object : SurfaceContent {})
+        val bar = UiState(surface, "bar", animate = false)
+        val body = UiState(surface, "page", animate = false)
+        val theme = Theme(false)
+        val area = Rect(0.0, 0.0, 400.0, 300.0)
+        var first = true
+        var invalid = false
+        var selected = 0
+        var leaked = 0
+        val failures = mutableListOf<Exception>()
+        surface.frameRecovery.onFailure = { failures += it }
+        fun Scene.toolbar() = bar.paintOverlay(this, area.copy(h = 40.0), area, theme) {
+            menuButton("zoom", "Zoom") { listOf(MenuEntry("fit", "Fit") { selected++ }) }
+        }
+        fun pixels() = offscreen(500, 375, 1.25) { canvas ->
+            surface.frame(1.25) { hits, over, down ->
+                val scene = Scene(canvas, theme.palette.colors(), 1.25, hits, over, down)
+                surface.describe(scene, area) {
+                    if (first) scene.toolbar()
+                    body.paint(scene, area.copy(y = 40.0, h = 260.0), theme) {
+                        button("under", "Under", size = Size.Grow) { leaked++ }
+                        if (invalid) button("under", "Duplicate") {}
+                    }
+                    if (!first) scene.toolbar()
+                }
+            }
+        }.use { it.copyRgba() }
+        fun press(id: String) {
+            val point = surface.targets.single { it.id == id }.at.center
+            surface.press(point)
+            surface.release(point)
+        }
+        try {
+            surface.enableSemantics()
+            surface.refreshForInput = { pixels() }
+            pixels()
+            press("zoom")
+            val early = pixels()
+            first = false
+            assertTrue(early.contentEquals(pixels()))
+            assertTrue(bar.menuOpen)
+            assertTrue(surface.semantics.nodes.none { it.info.id == "under" })
+            val old = surface.semantics.nodes.single { it.info.id == "fit" }.serial
+            press("fit")
+            assertEquals(1, selected)
+            first = true
+            pixels()
+            press("zoom")
+            invalid = true
+            assertFalse(surface.frameRecovery.guard { pixels() })
+            assertEquals(1, failures.size)
+            assertFalse(bar.menuOpen)
+            assertTrue(surface.targets.isEmpty() && surface.semantics.nodes.isEmpty())
+            assertFalse(surface.perform(old, Act.PRESS))
+            invalid = false
+            assertTrue(surface.frameRecovery.retry())
+            assertTrue(surface.frameRecovery.guard { pixels() })
+            assertFalse(bar.menuOpen)
+            assertEquals(0, leaked)
+            assertEquals(1, selected)
+            press("under")
+            assertEquals(1, leaked)
+        } finally { surface.close() }
+    }
+
     @Test fun everyResourceGetsAReleaseAttemptEvenIfTheFirstDetachThrows() {
         val pages = mutableListOf("a", "b")
         val windows = mutableSetOf(1, 2)

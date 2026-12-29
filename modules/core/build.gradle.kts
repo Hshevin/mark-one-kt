@@ -59,7 +59,8 @@ kotlin {
             languageSettings.optIn("io.github.hshevin.marki.spi.FrameworkApi")
             kotlin.srcDir(rootProject.file("src/$name/kotlin"))
             if (name.endsWith("Main")) {
-                for (feature in features) kotlin.exclude("$base/$feature/**")
+                // New feature directories need an explicit owner, even in Core's package.
+                kotlin.include("$base/*.kt", "$base/drawing/*.kt", "$base/spi/*.kt")
             } else if (name.endsWith("Test")) {
                 // White-box regression suite. Test code observes input, paint and native
                 // lifetimes across layers. Compile the feature sources only into this
