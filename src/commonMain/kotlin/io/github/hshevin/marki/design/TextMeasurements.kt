@@ -27,7 +27,7 @@ private object Measuring {
 }
 
 internal val Scene.textMeasurements: TextMeasurements?
-    get() = if (canvas === Measuring.canvas) Measuring.cache else null
+    get() = if (measuringCanvas === Measuring.canvas) Measuring.cache else null
 
 /** Store the two reflows with and without a scrollbar. Only offsets survive a pass. */
 internal class MeasuredLabel(words: String, private val size: Double, private val strong: Boolean, val advance: Double) {
@@ -79,7 +79,7 @@ internal class TextMeasurements {
         }
         active = true
         Measuring.cache = if (next == null) null else this
-        Measuring.canvas = scene.canvas
+        Measuring.canvas = scene.measuringCanvas
         var complete = false
         try {
             draw()

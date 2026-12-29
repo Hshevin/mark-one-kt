@@ -102,14 +102,12 @@ private class ControlInput(
     }
 
     fun press() {
-        dispatch {
-            owner.input.activate(id)
-            onPress()
-            true
-        }
+        dispatch { onPress(); true }
     }
 
     override fun key(event: Key, focus: KeyFocus): Boolean {
+        // Pointer activation or wheel ownership is not keyboard focus.
+        if (!focus.focused) return false
         if ((event.name == "space" || event.name == "enter") && !event.command && !event.control &&
             !event.alt && !event.shift) {
             press()

@@ -117,6 +117,10 @@ class UiState(
         collecting = true
         input.begin()
         try {
+            // Reserve the parent before children paint. Registration rollback also withdraws
+            // a failed subtree, and the table is published only after the entire layout.
+            if (host != null && scene.nativeSurface === host && !scene.delegatedInput)
+                host.regions.mount(current, input, opaque = popupBounds == null)
             contents(scene, bounds, popupBounds, theme, observer, body, registry)
             effects?.end()
             if (host?.closed == true || pass.cancelled) return clear()
@@ -130,8 +134,6 @@ class UiState(
             published = true
             val previous = inputOwner
             inputOwner = current
-            if (host != null && scene.nativeSurface === host && !scene.delegatedInput)
-                host.regions.mount(current, input, opaque = popupBounds == null)
             generation = host?.frameRecovery?.generation
             if (previous !== current) previous?.retire()
         } catch (failure: Throwable) {

@@ -12,6 +12,7 @@ class SurfaceRegionsTest {
         var wheels = 0
         var gestures = 0
         var shortcuts = 0
+        var pageKeys = false
         var editor = 0
         val surface = Surface(object : SurfacePeer {
             override fun redraw() {}
@@ -31,6 +32,7 @@ class SurfaceRegionsTest {
         override fun key(event: Key): Boolean {
             if (event.command && event.name == "s") { shortcuts++; return true }
             keys++
+            if (pageKeys && event.name == "down") return true
             return forward && (left.key(event) || right.key(event))
         }
         override fun fieldKey(field: TextField, event: Key): Boolean =
@@ -42,7 +44,7 @@ class SurfaceRegionsTest {
                 right.wheel(at, dx, dy, zoom)
             }
         }
-        private fun render(canvas: Canvas, scale: Double) = surface.frame(scale) { hits, over, held ->
+        fun render(canvas: Canvas, scale: Double) = surface.frame(scale) { hits, over, held ->
             val scene = Scene(canvas, theme.palette.colors(), scale, hits, over, held)
             surface.describe(scene, area) { scene.frame() }
         }
@@ -54,6 +56,145 @@ class SurfaceRegionsTest {
         fun node(id: String) = surface.semantics.nodes.single { it.info.id == id }
         fun click(point: Pt) { surface.press(point); surface.release(point) }
         override fun close() { surface.close() }
+    }
+
+    @Test fun pressingWithThePointerNeverMakesReturnOrSpaceRepeatAnActionWithoutFocus() {
+        for (forward in listOf(true, false)) Host(forward).use { h ->
+            var actions = 0
+            h.frame = {
+                h.left.paint(this, h.area, h.theme) {
+                    control("delete", "Delete", measure = { ControlSize(110.0, 42.0) },
+                        onPress = { actions++ }) { text("Delete") }
+                    button("ordinary", "Ordinary") { actions++ }
+                    switch("option", "Option", false) { actions++ }
+                }
+            }
+            for (id in listOf("delete", "ordinary", "option")) {
+                h.draw()
+                assertTrue(h.surface.perform(h.node(id).serial, Act.FOCUS))
+                h.draw()
+                assertTrue(h.node(id).info.focused)
+                h.click(h.point(id))
+                h.draw()
+                assertFalse(h.node(id).info.focused)
+                h.surface.key(Key("enter"))
+                h.surface.key(Key("space"))
+                assertEquals(1, actions, id)
+                actions = 0
+            }
+        }
+    }
+
+    @Test fun explicitNavigationStaysWithTheActiveListWhileShortcutsStayWithTheHost() {
+        for (forward in listOf(true, false)) Host(forward).use { h ->
+            h.pageKeys = true
+            var index = 0
+            h.frame = {
+                h.left.paint(this, h.area, h.theme) {
+                    list("items", "Items", 20, index) { i -> ListRow("row$i", "Row $i") { index = i } }
+                }
+            }
+            h.draw()
+            assertTrue(h.surface.key(Key("down")))
+            assertEquals(1, h.keys, "No list has been selected yet")
+            h.click(h.point("row1"))
+            assertEquals(1, index)
+            assertTrue(h.surface.key(Key("down")))
+            assertEquals(2, index)
+            assertEquals(1, h.keys)
+            assertTrue(h.surface.key(Key("s", command = true)))
+            assertEquals(1, h.shortcuts)
+            h.draw()
+            assertTrue(h.surface.perform(h.node("row2").serial, Act.FOCUS))
+            assertTrue(h.surface.key(Key("down")))
+            assertEquals(3, index)
+            assertTrue(h.surface.key(Key("down", alt = true)))
+            assertEquals(2, h.keys)
+            assertEquals(3, index)
+        }
+    }
+
+    @Test fun nestedRegionReceivesTheWheelBeforeItsScrollableParentAndBubblesAtTheEdge() {
+        for (forward in listOf(true, false)) Host(forward).use { h ->
+            h.frame = {
+                h.left.paint(this, h.area, h.theme) {
+                    text("title", "Title", size = Size(height = 34.0))
+                    custom("nested", Size(height = 122.0)) { box ->
+                        h.right.paint(this, box, h.theme) {
+                            list("items", "Items", 40, 0, Size(height = 115.0)) { i -> ListRow("row$i", "$i") {} }
+                        }
+                    }
+                    text("long", "Outside", size = Size(height = 780.0))
+                }
+            }
+            h.draw()
+            val p = h.point("row0")
+            h.surface.wheel(p, 0.0, 61.5)
+            h.draw()
+            assertEquals(0.0, h.left.scroll.offset)
+            assertEquals(61.5, h.node("items-scroll").info.range!!.current)
+            h.surface.wheel(p, 0.0, 9000.0)
+            h.draw()
+            val end = h.node("items-scroll").info.range!!
+            assertEquals(end.maximum, end.current)
+            h.surface.wheel(p, 0.0, 8.5)
+            assertEquals(8.5, h.left.scroll.offset)
+            assertEquals(0, h.wheels)
+            h.draw()
+            h.surface.wheel(Pt(p.x, 214.0), 0.0, 11.0)
+            assertEquals(19.5, h.left.scroll.offset)
+        }
+    }
+
+    @Test fun laterHitInOuterContentCoversAnEarlierNestedRegion() = Host().use { h ->
+        h.frame = {
+            h.left.paint(this, h.area, h.theme) {
+                custom("nested", Size(height = 132.0)) { box ->
+                    h.right.paint(this, box, h.theme) {
+                        text("child", "Inner", size = Size(height = 800.0))
+                    }
+                    button("over", "Above", Rect(6.5, 8.5, 150.0, 42.0)) {}
+                }
+                text("long", "Outer", size = Size(height = 720.0))
+            }
+        }
+        h.draw()
+        h.surface.wheel(h.point("over"), 0.0, 12.5)
+        assertEquals(0.0, h.right.scroll.offset)
+        assertEquals(12.5, h.left.scroll.offset)
+    }
+
+    @Test fun deferredDialogUsesTheOriginalTextMeasurementEnvironment() = Host().use { h ->
+        val meter = object : Canvas by TestCanvas(), TextMeasurementCanvas {
+            var calls = 0
+            override var textMeasurementKey: Any? = "one"
+            override fun labelWidth(words: String, size: Double, strong: Boolean): Double {
+                calls++
+                return words.length * size * .6
+            }
+        }
+        val rows = List(20) { "Line $it" }
+        h.frame = {
+            h.left.paint(this, h.area, h.theme) {
+                dialog("dialog", true, "Details", onDismiss = {}) {
+                    for ((i, words) in rows.withIndex()) text("t$i", words)
+                }
+            }
+        }
+        h.render(meter, 1.25)
+        assertTrue(meter.calls >= 20)
+        meter.calls = 0
+        h.render(meter, 1.25)
+        assertEquals(0, meter.calls, "warm dialog")
+        meter.textMeasurementKey = "two"
+        h.render(meter, 1.25)
+        assertTrue(meter.calls >= 20)
+        meter.textMeasurementKey = null
+        repeat(2) {
+            meter.calls = 0
+            h.render(meter, 1.25)
+            assertTrue(meter.calls >= 20)
+        }
     }
 
     @Test fun dialogExcludesSiblingControlsEditorsAndRawClicksInEitherOrder() {
@@ -93,6 +234,41 @@ class SurfaceRegionsTest {
             assertTrue(h.surface.declares(editor))
             h.click(h.point("row2"))
             assertEquals(1, leaks)
+        }
+    }
+
+    @Test fun nativeHostPainterFollowsTheDialogBackgroundInEitherDeclarationOrder() {
+        for (scale in listOf(1.0, 1.25, 2.0)) Host().use { h ->
+            val marker = Rgba(23, 37, 81)
+            var seen = 0
+            fun paint(first: Boolean): ByteArray = offscreen((h.area.w * scale).toInt(), (h.area.h * scale).toInt(), scale) { raw ->
+                h.frame = {
+                    fun Scene.ask() = h.left.paintOverlay(this, h.area, h.area, h.theme) {
+                        dialog("ask", true, "Example", onDismiss = {}) {
+                            custom("host", Size(height = 72.0)) { box ->
+                                drawNative {
+                                    seen++
+                                    raw.fill(box, marker)
+                                }
+                            }
+                        }
+                    }
+                    if (first) ask()
+                    h.right.paint(this, h.area, h.theme) { text("title", "Body") }
+                    if (!first) ask()
+                }
+                h.render(raw, scale)
+            }.use { image ->
+                val pixels = image.copyRgba()
+                assertTrue(pixels.indices.step(4).count { i ->
+                    pixels[i] == marker.r.toByte() && pixels[i + 1] == marker.g.toByte() &&
+                        pixels[i + 2] == marker.b.toByte() && pixels[i + 3] == 255.toByte()
+                } > 2000)
+                pixels
+            }
+            val last = paint(false)
+            assertTrue(last.contentEquals(paint(true)))
+            assertEquals(2, seen)
         }
     }
 

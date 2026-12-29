@@ -1,7 +1,12 @@
 package io.github.hshevin.marki
 
+internal interface ModalCommands : TextMeasurementCanvas {
+    val measuringCanvas: Canvas
+    fun native(draw: () -> Unit)
+}
+
 /**
- * A modal publishes its hits and runs all Kotlin callbacks at the declaration site.
+ * A modal publishes its hits and invokes declarations at the original site.
  * Queue only drawing operations until the end of this same Scene.collect. This keeps
  * a later sibling's background under the modal, without a second declaration or a
  * full-window bitmap. Replay is in the original clip and local coordinate system.
@@ -15,7 +20,10 @@ internal class ModalCanvas(
     private val context get() = checkNotNull(measuring) { "The modal drawing pass has finished" }
 
     // Preserve the drawing capabilities of the original host, including measurement-only peers.
-    private open inner class Commands : Canvas {
+    private open inner class Commands : Canvas, ModalCommands {
+        override val measuringCanvas get() = context
+        override val textMeasurementKey get() = (context as? TextMeasurementCanvas)?.textMeasurementKey
+        override fun native(draw: () -> Unit) = record { nativeDrawing(draw) }
         override fun save() = record { save(); depth++ }
         override fun restore() = record { check(depth > 0); depth--; restore() }
         override fun clip(box: Rect) = record { clip(box) }
@@ -47,7 +55,10 @@ internal class ModalCanvas(
     }
 
     val sink: Canvas = if (measuring is DrawingCanvas) Graphics() else Commands()
-    private fun record(operation: Canvas.() -> Unit) { operations += operation }
+    private fun record(operation: Canvas.() -> Unit) {
+        check(measuring != null) { "The modal drawing pass has finished" }
+        operations += operation
+    }
     fun seal() { measuring = null }
 
     fun submit(canvas: Canvas) {
@@ -68,4 +79,9 @@ internal class ModalCanvas(
         images?.forEach { it.close() }
         images = null
     }
+}
+
+internal fun Canvas.nativeDrawing(draw: () -> Unit) {
+    save()
+    try { draw() } finally { restore() }
 }

@@ -29,6 +29,54 @@ class ModalCanvasTest {
         override fun concat(transform: Affine) {}
     }
 
+    @Test fun hostDrawingKeepsItsClipOrderAndLifetimeThroughTheModal() {
+        val host = TestCanvas()
+        val colors = mutableListOf<Rgba>()
+        val origins = mutableListOf<Pt>()
+        val target = object : Canvas by host {
+            override fun fill(box: Rect, color: Rgba) { colors += color; origins += host.origin }
+        }
+        val scene = Scene(target, palette, 1.0, mutableListOf(), null, null)
+        val box = Rect(0.0, 0.0, 320.0, 240.0)
+        val red = Rgba(230, 0, 0)
+        val blue = Rgba(0, 10, 200)
+        val paper = Rgba(220, 220, 220)
+        val green = Rgba(0, 200, 80)
+        val local = Rect(63.5, 44.25, 110.0, 96.0)
+        for (mode in listOf("normal", "cancelled", "failure", "measure")) {
+            colors.clear()
+            origins.clear()
+            scene.layoutOnly = mode == "measure"
+            fun paint() = scene.collect(box, null) {
+                val reg = scene.Registration(InputOwner(null, null))
+                scene.inside(local) {
+                    scene.foreground {
+                        scene.fill(box, red)
+                        scene.drawNative {
+                            assertEquals(listOf(blue, red), colors)
+                            assertTrue(local in host.clips)
+                            target.fill(box, green)
+                            target.translate(40.0, 40.0)
+                            if (mode == "failure") error("native")
+                        }
+                        scene.fill(box, paper)
+                    }
+                }
+                reg.finish(mode != "cancelled")
+                scene.fill(box, blue)
+            }
+            if (mode == "failure") assertFailsWith<IllegalStateException> { paint() } else paint()
+            if (mode == "normal") {
+                assertEquals(listOf(blue, red, green, paper), colors)
+                assertEquals(listOf(Pt.ZERO, local.topLeft, local.topLeft, local.topLeft), origins)
+            }
+            if (mode == "failure") assertEquals(listOf(blue, red, green), colors)
+            if (mode == "cancelled" || mode == "measure") assertFalse(green in colors)
+            assertEquals(Pt.ZERO, host.origin)
+            assertEquals(0, host.depth)
+        }
+    }
+
     @Test fun theProducerMayCloseTheImageDuringDrawEvenWhenReplayFails() {
         for (mode in listOf("ok", "replay", "cancel", "sibling")) {
             val target = Target()

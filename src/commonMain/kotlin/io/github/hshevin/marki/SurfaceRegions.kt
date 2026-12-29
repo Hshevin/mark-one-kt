@@ -4,6 +4,7 @@ package io.github.hshevin.marki
 internal interface RegionReceiver {
     val hasPriority: Boolean
     val keyCandidate: Boolean
+    val hasSelection: Boolean
     fun key(event: Key): Boolean
     fun fieldKey(field: TextField, event: Key): Boolean
     fun contains(at: Pt): Boolean
@@ -16,7 +17,9 @@ internal interface RegionReceiver {
  * Only a completed layout can withdraw an absent region. An explicit clear is immediate.
  * No view, native canvas, declaration, or reader tree is copied into this table. */
 internal class SurfaceRegions(private val surface: Surface) {
-    private class Slot(val owner: InputOwner, val receiver: RegionReceiver, val opaque: Boolean)
+    private class Slot(
+        val owner: InputOwner, val receiver: RegionReceiver, val opaque: Boolean, val firstHit: Int,
+    )
     private class Dispatch(val slot: Slot?) { var offered = false }
     private var current = mutableListOf<Slot>()
     private var next = mutableListOf<Slot>()
@@ -33,7 +36,7 @@ internal class SurfaceRegions(private val surface: Surface) {
 
     fun mount(owner: InputOwner, receiver: RegionReceiver, opaque: Boolean) {
         if (!collecting || surface.closed) return
-        next += Slot(owner, receiver, opaque)
+        next += Slot(owner, receiver, opaque, surface.targets.size)
     }
 
     fun finish(success: Boolean) {
@@ -108,11 +111,15 @@ internal class SurfaceRegions(private val surface: Surface) {
         val modal = priority()
         val slot = modal ?: keyboard()
         return delivering(slot) { attempt ->
-            // Menus get the first key, even before the opening frame. A modified shortcut
-            // that dismisses the menu can then go to the host. Ordinary bindings are host-first.
+            // Modal keys win before the first paint. Reserve shortcuts for the application;
+            // only an explicit selection gets first refusal on plain navigation keys.
             if (modal != null) {
                 attempt.offered = true
                 if (modal.receiver.key(event) || !event.command && !event.alt && !event.control) return@delivering true
+            } else if (slot != null && !event.command && !event.control && !event.alt && !event.shift &&
+                (surface.keyFocus != null || slot.receiver.hasSelection) && event.name in navigation) {
+                attempt.offered = true
+                if (slot.receiver.key(event)) return@delivering true
             }
             if (!surface.open) return@delivering true
             if (host.key(event)) return@delivering true
@@ -138,17 +145,30 @@ internal class SurfaceRegions(private val surface: Surface) {
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean, host: SurfaceContent) {
         if (current.isEmpty()) return host.wheel(at, dx, dy, zoom)
         val modal = priority()
-        val hit = surface.targets.hitAt(at)
+        val hits = surface.targets
+        val hitIndex = hits.indexOfLast { it.at.contains(at) && it.precise?.invoke(at) != false }
+        val hit = hits.getOrNull(hitIndex)
         val slot = modal ?: if (surface.inputCovered || surface.hasModal || zoom) null else
-            current.lastOrNull { it.owner.live && (it.opaque || hit == null || hit.owner === it.owner) &&
-                it.receiver.contains(at) }
+            current.lastOrNull { it.owner.live && (hit == null || hit.owner === it.owner ||
+                it.opaque && hitIndex < it.firstHit) && it.receiver.contains(at) }
         delivering(slot) { attempt ->
             if (slot != null) {
                 attempt.offered = true
-                if (modal != null && zoom || slot.receiver.scroll(at, dx, dy) || modal != null) return@delivering
+                if (modal != null && zoom) return@delivering
+                var next: Slot? = slot
+                while (next != null) {
+                    if (next.receiver.scroll(at, dx, dy) || modal != null ||
+                        !next.owner.live || !surface.open || priority() != null) return@delivering
+                    // A child at its limit can only hand off to an actual ancestor.
+                    next = find(next.owner.parent)?.takeIf { it.receiver.contains(at) }
+                }
             }
             if (surface.open) host.wheel(at, dx, dy, zoom)
         }
+    }
+
+    private companion object {
+        val navigation = setOf("up", "down", "left", "right", "home", "end", "pageUp", "pageDown", "enter", "space")
     }
 
     fun blur() {

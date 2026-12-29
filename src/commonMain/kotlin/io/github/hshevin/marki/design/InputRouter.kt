@@ -71,6 +71,7 @@ private class Routes {
 /** Double-buffer registration, not the handlers' mutable models. A synchronous callback
  * can replace or clear this page. In that case never bubble into the old parent. */
 internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionReceiver {
+    override val hasSelection get() = active != null
     override val hasPriority get() = priority() != null || current.layer != null
     override val keyCandidate get() = hasPriority || state.scroll.maximum > 0 || current.entries.values.any { it.target.keyboard }
     override fun blur() = state.blur()

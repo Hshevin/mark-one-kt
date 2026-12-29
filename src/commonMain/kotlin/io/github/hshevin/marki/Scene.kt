@@ -4,7 +4,7 @@ import kotlin.native.ref.WeakReference
 
 /** Shared by inputs of a mounted declaration. Never retain the declaration or its drawing scene. */
 @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
-internal class InputOwner(private val parent: InputOwner?, surface: Surface?) {
+internal class InputOwner(val parent: InputOwner?, surface: Surface?) {
     private val host = surface?.let { WeakReference(it) }
     private var retired = false
     val live: Boolean get() = !retired && parent?.live != false
@@ -42,6 +42,7 @@ open class Scene(
 ) {
     internal var canvas = canvas
         private set
+    internal val measuringCanvas get() = (canvas as? ModalCommands)?.measuringCanvas ?: canvas
     internal var layer: SceneLayer? = null
         private set
     internal var layoutOnly = false
@@ -441,6 +442,17 @@ open class Scene(
         val before = targets.size
         drag(id, area, name, cancel, finish, accessible = false, move)
         if (targets.size > before) targets.last().previewTrack = true
+    }
+
+    /** Draw into the host's already borrowed native context in the same order as Scene
+     * primitives. A modal may defer the block until this draw ends. Capture only values and
+     * a context valid for the whole host draw. Never register input or modify state here.
+     * Measurement-only passes skip the block. */
+    fun drawNative(draw: () -> Unit) {
+        if (layoutOnly) return
+        paintTrace?.complex()
+        val sink = canvas
+        if (sink is ModalCommands) sink.native(draw) else sink.nativeDrawing(draw)
     }
 
     fun fill(box: Rect, color: Rgba) {
