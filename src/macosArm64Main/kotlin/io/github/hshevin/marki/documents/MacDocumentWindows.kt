@@ -36,11 +36,18 @@ class MacDocumentWindows<T : Any>(
                 NSWindowStyleMaskMiniaturizable, NSBackingStoreBuffered, false)
         native.title = title
         native.releasedWhenClosed = false
-        if (!register(tab, native, allowsTabs)) {
-            native.close()
-            error("Unable to register a document window")
+        try {
+            check(register(tab, native, allowsTabs)) { "Unable to register a document window" }
+            return native
+        } catch (failure: Throwable) {
+            // No caller received this freshly created window. Unregister the exact
+            // instance even if the add notification already committed its model.
+            val cleanup = DocumentCleanup(failure)
+            if (window(tab) === native) cleanup.attempt { willClose(tab) }
+            cleanup.attempt { native.close() }
+            cleanup.finish()
+            throw failure
         }
-        return native
     }
 
     /** Register an existing window. Windows such as a launcher can opt out of tabbing. */
@@ -126,7 +133,9 @@ class MacDocumentWindows<T : Any>(
             closed.clear()
             if (!snapshot(NSApplication.sharedApplication.keyWindow, removed = removed)) {
                 // A native group can still be changing. Retire only confirmed closes.
-                removed.forEach { documents.remove(it) }
+                val cleanup = DocumentCleanup()
+                for (page in removed) cleanup.attempt { documents.remove(page) }
+                cleanup.finish()
             }
         }
         return approved

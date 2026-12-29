@@ -71,6 +71,25 @@ class AssemblyTest {
         assertEquals(listOf("first", "other"), released)
     }
 
+    @Test fun everyResourceGetsAReleaseAttemptEvenIfTheFirstDetachThrows() {
+        val pages = mutableListOf("a", "b")
+        val windows = mutableSetOf(1, 2)
+        val failure = IllegalArgumentException("detach")
+        val model = DocumentWindows<Int, String> { change ->
+            change.dispatch(
+                detach = { window, _ -> if (window == 1) throw failure },
+                release = { pages.remove(it) },
+                retire = { windows.remove(it) },
+            )
+        }
+        for (key in windows) {
+            model.register(key)
+            model.add(key, pages[key - 1])
+        }
+        assertSame(failure, assertFailsWith<IllegalArgumentException> { model.closeAll() })
+        assertTrue(model.tabs.isEmpty() && pages.isEmpty() && windows.isEmpty())
+    }
+
     @Test fun documentTransferKeepsTheSameEditorAndCloseCanStillBeVetoed() {
         var ready = false
         val models = DocumentWindows<String, TextField>(mayClose = { ready })

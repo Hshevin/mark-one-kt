@@ -8,7 +8,16 @@ data class DocumentGroup<W : Any, T : Any>(val window: W, val tabs: List<T>, val
 class DocumentChange<W : Any, T : Any> internal constructor(
     val before: List<DocumentGroup<W, T>>, val after: List<DocumentGroup<W, T>>,
     val previousActive: W?, val active: W?, val added: List<T>, val removed: List<T>, val native: Boolean,
-)
+) {
+    private var available = true
+
+    internal fun claim() {
+        check(available) { "Dispatch a change only once, inside its changed callback" }
+        available = false
+    }
+
+    internal fun end() { available = false }
+}
 
 /** An approval is bound to the exact model that was checked and can be spent only once. */
 class DocumentClose internal constructor(private var apply: (() -> Boolean)?) {
@@ -50,10 +59,22 @@ class DocumentWindows<W : Any, T : Any>(
         if (busy) pendingSnapshot = sync else sync()
     }
 
-    private fun reconcilePending() {
-        val sync = pendingSnapshot ?: return
-        pendingSnapshot = null
-        sync()
+    private inline fun <R> withReconciliation(notify: Boolean, action: () -> R): R {
+        if (notify) notifying = true else checking = true
+        var failure: Throwable? = null
+        try { return action() } catch (error: Throwable) {
+            failure = error
+            throw error
+        } finally {
+            if (notify) notifying = false else checking = false
+            val sync = pendingSnapshot
+            pendingSnapshot = null
+            if (sync != null) {
+                val cleanup = DocumentCleanup(failure)
+                cleanup.attempt(sync)
+                cleanup.finish()
+            }
+        }
     }
 
     var notifying = false
@@ -193,12 +214,8 @@ class DocumentWindows<W : Any, T : Any>(
     private fun approve(items: List<T>, apply: () -> Boolean): DocumentClose? {
         if (busy) return null
         val token = revision
-        checking = true
-        try {
+        withReconciliation(notify = false) {
             for (tab in items) if (!mayClose(tab) || pendingSnapshot != null) return null
-        } finally {
-            checking = false
-            reconcilePending()
         }
         return DocumentClose { revision == token && apply() }
     }
@@ -236,10 +253,8 @@ class DocumentWindows<W : Any, T : Any>(
         groups = next
         active = focus
         revision++
-        notifying = true
-        try { changed(event) } finally {
-            notifying = false
-            reconcilePending()
+        withReconciliation(notify = true) {
+            try { changed(event) } finally { event.end() }
         }
         return true
     }

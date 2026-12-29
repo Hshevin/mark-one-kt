@@ -112,6 +112,64 @@ class MacDocumentWindowsTest {
         }
     }
 
+    @Test fun bothNativeShellsCloseWhenTheFirstViewCannotFinishEditing() {
+        NSApplication.sharedApplication
+        val left = Page("left")
+        val right = Page("right")
+        val size = platform.Foundation.NSMakeRect(0.0, 0.0, 240.0, 170.0)
+        fun shell() = NSWindow(size, NSWindowStyleMaskBorderless, NSBackingStoreBuffered, false)
+            .apply { releasedWhenClosed = false }
+        val first = shell()
+        val second = shell()
+        val retired = mutableListOf<NSWindow>()
+        val released = mutableListOf<Page>()
+        val failure = IllegalStateException("editor")
+        val model = DocumentWindows<NSWindow, Page> { change ->
+            change.dispatch(
+                detach = { _, tab -> if (tab === left) throw failure },
+                release = { released += it },
+                retire = { it.close(); retired += it },
+            )
+        }
+        try {
+            model.register(first)
+            model.add(first, left)
+            model.register(second)
+            model.add(second, right)
+            assertSame(failure, assertFailsWith<IllegalStateException> { model.closeAll() })
+            assertEquals(listOf(first, second), retired)
+            assertEquals(listOf(left, right), released)
+            assertTrue(model.windows.isEmpty())
+        } finally {
+            if (first !in retired) first.close()
+            if (second !in retired) second.close()
+        }
+    }
+
+    @Test fun aThrowingAddNeverLeavesAnUnreturnedWindowMounted() {
+        NSApplication.sharedApplication
+        val page = Page("Failure")
+        val primary = IllegalStateException("add")
+        val secondary = IllegalStateException("cleanup")
+        lateinit var created: NSWindow
+        val host = MacDocumentWindows<Page>(changed = { change ->
+            if (change.added.isNotEmpty()) {
+                created = change.after.single().window
+                throw primary
+            }
+            change.dispatch(release = { throw secondary })
+        })
+        val error = assertFailsWith<IllegalStateException> {
+            host.create(page, page.title, Rect(10.0, 10.0, 250.0, 180.0), allowsTabs = false)
+        }
+        assertSame(primary, error)
+        assertSame(secondary, primary.suppressedExceptions.single())
+        assertTrue(host.documents.windows.isEmpty())
+        assertNull(host.window(page))
+        assertNull(host.tab(created))
+        assertFalse(created.visible)
+    }
+
     @Test fun appKitTabOrderSelectionTearOffAndCloseInAnInactiveProcess() {
         if (getenv("MARKI_TEST_DOCUMENT_TABS")?.toKString() != "1") return
         val app = NSApplication.sharedApplication
