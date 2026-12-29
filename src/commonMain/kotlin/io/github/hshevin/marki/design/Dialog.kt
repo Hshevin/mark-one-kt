@@ -47,7 +47,7 @@ internal class DialogAction(
 }
 
 /** Retain routing and a scroll offset, never a layout node or scene. */
-internal class Dialogs(private val state: UiState) {
+internal class Dialogs(private val state: UiState) : InputLayer {
     private var active: DialogAction? = null
     private var generation = 0
     private var pending: TextField? = null
@@ -55,7 +55,7 @@ internal class Dialogs(private val state: UiState) {
     private var previousAction: ControlInfo? = null
     private val scroll = ScrollState()
     val present get() = active != null
-    val exiting get() = active?.open == false
+    override val exiting get() = active?.open == false
 
     fun checkpoint(): () -> Unit {
         val old = active
@@ -178,12 +178,12 @@ internal class Dialogs(private val state: UiState) {
         return true
     }
 
-    fun escape(): Boolean {
+    override fun escape(): Boolean {
         active?.dismiss()
         return true
     }
 
-    fun key(event: Key): Boolean {
+    override fun key(event: Key): Boolean {
         val delta = when (event.name) {
             "pageDown" -> scroll.viewport * .85
             "pageUp" -> -scroll.viewport * .85
@@ -197,7 +197,7 @@ internal class Dialogs(private val state: UiState) {
         return true
     }
 
-    fun wheel(delta: Double) {
+    override fun wheel(delta: Double) {
         if (!exiting && scroll.scroll(delta)) state.invalidate()
     }
 

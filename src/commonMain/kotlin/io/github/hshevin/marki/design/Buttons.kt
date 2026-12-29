@@ -2,6 +2,20 @@ package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
 
+internal class Popup(
+    val id: String, val name: String, val subject: String?, val menu: MenuState,
+    private val dismiss: () -> Unit, private val invalidate: () -> Unit,
+) : InputLayer {
+    var anchor: Rect? = null
+    override fun escape(): Boolean {
+        dismiss()
+        invalidate()
+        return true
+    }
+    override fun key(event: Key) = menu.key(event, dismiss, invalidate)
+    override fun wheel(delta: Double) { if (menu.scroll(delta)) invalidate() }
+}
+
 /** 普通操作默认次按钮。主要操作用 PRIMARY，破坏性操作用 DANGER 并传 subject 绑定目标。 */
 fun Ui.button(
     id: String, label: String, style: ButtonStyle = ButtonStyle.SECONDARY, enabled: Boolean = true,
@@ -41,7 +55,8 @@ private fun Ui.actionButton(
             maxOf(theme.sizes.control, face.lineHeight, glyph))
     }, draw = { _, at, background ->
         val owner = state
-        val open = menu != null && owner.popup?.id == id
+        val menuScope = if (menu == null) null else scene.scoped(subject)
+        val open = menu != null && owner.popup?.let { it.id == id && it.subject == menuScope } == true
         if (open && enabled) {
             val projection = scene.layer
             owner.popup?.anchor = if (projection == null) at
@@ -74,7 +89,7 @@ private fun Ui.actionButton(
             }
         }
         scene.item(id, at, name, selected, enabled, role = Role.BUTTON, hint = hint, subject = subject) {
-            if (menu != null) owner.open(id, name, menu())
+            if (menu != null) owner.open(id, name, menuScope, menu())
             else {
                 action()
                 owner.invalidate()

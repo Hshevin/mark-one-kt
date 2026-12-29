@@ -57,6 +57,59 @@ class FocusIdentityTest {
         assertEquals(if (focused == null) 0 else 2, focusFills, "Design ring and published focus disagree")
     }
 
+    @Test fun f6NavigationHandsOffToTheFocusedCollectionAndNoOther() {
+        val selected = mutableListOf<String>()
+        content = {
+            for (group in listOf("x", "y")) {
+                list(group, "Items $group", 2, 0, Size(height = 96.0)) { i ->
+                    ListRow("$group$i", "Item $i") { selected += "$group$i" }
+                }
+            }
+        }
+        surface.enableSemantics()
+        paint(null)
+        assertTrue(surface.key(Key("f6")))
+        assertTrue(surface.key(Key("tab")))
+        assertTrue(surface.key(Key("tab")))
+        assertEquals("y0", surface.focusedControlId)
+        assertTrue(surface.key(Key("down")))
+        assertEquals(listOf("y1"), selected)
+        assertTrue(surface.key(Key("home")))
+        assertEquals(listOf("y1", "y0"), selected)
+    }
+
+    @Test fun wheelKeepsTheReaderCursorAndAnExplicitRefocusRetakesTheKeys() {
+        val chosen = mutableListOf<String>()
+        content = {
+            for (group in listOf("x", "y")) {
+                list(group, "Entries $group", 30, 0, Size(height = 116.0)) { i ->
+                    ListRow("$group$i", "Item $i") { chosen += "$group$i" }
+                }
+            }
+        }
+        val serial = focus("x0")
+        surface.wheel(node("y0").info.at.center, 0.0, 61.5)
+        paint("x0")
+        assertTrue(surface.key(Key("down")))
+        assertEquals(listOf("y1"), chosen)
+        assertTrue(surface.perform(serial, Act.FOCUS))
+        assertTrue(surface.key(Key("down")))
+        assertEquals(listOf("y1", "x1"), chosen)
+    }
+
+    @Test fun anUnrelatedReaderFocusCannotRunTheOnlyListAction() {
+        var pressed = false
+        content = {
+            list("results", "Results", 1, 0, Size(height = 48.0)) {
+                ListRow("first", "First") { pressed = true }
+            }
+            button("more", "More") {}
+        }
+        focus("more")
+        assertFalse(surface.key(Key("enter")))
+        assertFalse(pressed)
+    }
+
     private fun focus(id: String): Long {
         surface.enableSemantics()
         paint(null)

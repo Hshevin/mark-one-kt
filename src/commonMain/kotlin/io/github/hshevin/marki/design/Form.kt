@@ -26,44 +26,35 @@ class FormScope internal constructor() {
 
 internal class FormAction(
     val id: String, val inputs: List<FormInput>, val enabled: Boolean, val submit: () -> Unit,
-) {
-    var scope: String? = null
-    var owner: UiState? = null
-    fun compatible(other: FormAction) = scope == other.scope && inputs.size == other.inputs.size &&
+) : InputTarget {
+    private var scope: String? = null
+    private var owner: UiState? = null
+
+    fun register(frame: Frame, box: Rect) {
+        val state = frame.state
+        frame.bind(id, box, this)
+        owner = state
+        scope = frame.scene.scoped(null)
+        for (input in inputs) state.input.field(input.editor, this)
+    }
+
+    private fun compatible(other: FormAction) = scope == other.scope && inputs.size == other.inputs.size &&
         inputs.indices.all { inputs[it].editor === other.inputs[it].editor }
-    fun invoke() { owner?.forms?.submit(this) }
-}
 
-internal class Forms(private val state: UiState) {
-    private val actions = mutableMapOf<String, FormAction>()
-    val present get() = actions.isNotEmpty()
+    override fun detach() { owner = null }
 
-    fun bind(action: FormAction, scope: String?) {
-        actions[action.id] = action
-        action.scope = scope
-        action.owner = state
-    }
-
-    fun clear() {
-        if (actions.isEmpty()) return
-        for (action in actions.values) action.owner = null
-        actions.clear()
-    }
-
-    private fun owner(field: TextField) = actions.values.firstOrNull { form -> form.inputs.any { it.editor === field } }
-
-    fun contains(field: TextField) = owner(field) != null
-
-    fun enter(field: TextField): Boolean {
-        val action = owner(field) ?: return false
-        submit(action)
+    override fun fieldKey(field: TextField, event: Key): Boolean {
+        if (event.name != "enter" || event.alt || event.shift) return false
+        invoke()
         return true
     }
 
-    fun submit(action: FormAction) {
+    fun invoke() {
+        val state = owner ?: return
+        if (state.input[id] !== this) return
         val host = state.host
-        if (host?.closed == true || host?.staleModel == true || !action.enabled || state.popup != null) return
-        val invalid = action.inputs.firstOrNull { it.error() != null }
+        if (host?.closed == true || host?.staleModel == true || !enabled || state.popup != null) return
+        val invalid = inputs.firstOrNull { it.error() != null }
         if (invalid != null) {
             host?.focus(invalid.editor, selectAll = true)
             return
@@ -73,8 +64,8 @@ internal class Forms(private val state: UiState) {
         if (host?.closed == true || host?.focused != null || host?.staleModel == true) return
         if (host?.relayout != null) host.refreshActions()
         // A synchronous input layout may have committed a different set of form actions.
-        val current = state.forms.actions[action.id] ?: return
-        if (current.enabled && current.compatible(action) && state.popup == null &&
+        val current = state.input[id] as? FormAction ?: return
+        if (current.enabled && current.compatible(this) && state.popup == null &&
             current.inputs.none { it.error() != null }) {
             current.submit()
             state.invalidate()
@@ -93,7 +84,7 @@ fun Ui.form(
     val action = FormAction(ids[id], form.inputs, enabled, onSubmit)
     val node = Node(action.id, "Form", theme, size,
         Group(Axis.VERTICAL, Align.STRETCH, theme.space.sm, theme.space.md, panel = true))
-    node.form = action
+    node.register = { _, box -> action.register(this, box) }
     if (subject != null) node.layer = GroupLayer(MotionPose.Identity, subject = subject)
     add(node)
     child(node).idScope(id) {

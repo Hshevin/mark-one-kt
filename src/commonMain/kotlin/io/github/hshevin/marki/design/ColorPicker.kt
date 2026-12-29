@@ -9,6 +9,11 @@ private val channels = ColorInput.entries.drop(1)
 private val white = Rgba(255, 255, 255)
 private val shade = Rgba(190, 195, 201)
 
+private class PickerCommands(private val host: Surface, private val picker: ColorPickerState) : InputTarget {
+    override fun fieldKey(field: TextField, event: Key) = picker.fieldKey(host, field, event)
+    override fun owns(field: TextField) = ColorInput.entries.any { picker.field(it) === field }
+}
+
 /** 可嵌入的 RGBA 选择器。状态保存在声明块外，确认后读取 value，取消还原草稿。 */
 fun Ui.colorPicker(id: String, picker: ColorPickerState, size: Size = Size.Natural) {
     val key = ids[id]
@@ -22,7 +27,11 @@ fun Ui.colorPicker(id: String, picker: ColorPickerState, size: Size = Size.Natur
     add(Node(key, "ColorPicker", theme, size, measure = {
         Extent(356.0, PICKER_HEIGHT, 212.0)
     }, draw = { _, at, _ ->
-        if (scene.acceptsInput && state.host != null) state.bindPicker(picker)
+        if (scene.acceptsInput && state.host != null) {
+            val commands = PickerCommands(state.host, picker)
+            bind(key, at, commands)
+            for (input in ColorInput.entries) state.input.field(picker.field(input), commands)
+        }
         scene.paintPicker(key, at, picker, theme.palette.colors(), theme.dark, state.host, null)
     }))
 }

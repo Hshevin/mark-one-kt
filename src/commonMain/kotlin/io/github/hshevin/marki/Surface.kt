@@ -719,8 +719,17 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (open) content.wheel(at, dx * unit, dy * unit, zoom)
     }
 
-    fun key(event: Key, composing: Boolean = false): Boolean =
-        changing(editingBounds) { dispatchKey(event, composing) }
+    // F6 navigation releases the visual ring on the first arrow. Keep the serial for
+    // this dispatch only, so a layout can validate the original target before handoff.
+    private var keyOrigin: Long? = null
+    internal val keyFocus get() = keyOrigin ?: controls.focusedSerial
+    internal val keyFocusVersion get() = controls.focusVersion
+
+    fun key(event: Key, composing: Boolean = false): Boolean = changing(editingBounds) {
+        val previous = keyOrigin
+        keyOrigin = controls.focusedSerial
+        try { dispatchKey(event, composing) } finally { keyOrigin = previous }
+    }
 
     private fun dispatchKey(event: Key, composing: Boolean): Boolean {
         if (!open || composing || peer.composing) return false

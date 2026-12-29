@@ -65,10 +65,10 @@ class RegionRollbackTest {
             tail(abort)
         }
         draw("old", 460.0)
-        val binding = page.data.getValue("parent/grid")
+        val binding = (page.input["parent/grid"] as DataBinding<*>)
         val original = binding.viewport.bounds
         assertFailsWith<IllegalStateException> { draw("bad", 160.0, true) }
-        assertSame(binding, page.data.getValue("parent/grid"))
+        assertSame(binding, (page.input["parent/grid"] as DataBinding<*>))
         assertEquals(original, binding.viewport.bounds)
         assertTrue(page.key(Key("enter")))
         draw("new", 160.0)

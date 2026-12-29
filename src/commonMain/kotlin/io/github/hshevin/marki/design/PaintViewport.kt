@@ -76,7 +76,7 @@ internal fun Node.indexPaint(measured: Double, contentHeight: Double) {
     val nested = index?.build(children)
     val motion = layer
     paintBounds = when {
-        unboundedInk || layoutMotion != null || form != null || motion != null &&
+        unboundedInk || layoutMotion != null || register != null || motion != null &&
             (motion.slot != null || motion.exiting || motion.pose != MotionPose.Identity) -> null
         group == null -> ink?.extent(this, measured, contentHeight)
         index != null -> nested?.let { bounds.union(it) }

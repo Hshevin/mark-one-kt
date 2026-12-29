@@ -25,8 +25,15 @@ private fun <T : Any> Ui.dataControl(
     add(Node(id, component, theme, size, measure = {
         Extent(theme.sizes.field, heading + height * 8, theme.sizes.minField)
     }, draw = { _, at, _ ->
-        val binding = state.bindData(id, model, tree, scene.scoped(null))
-        binding.layer = scene.layer
+        val scope = scene.scoped(null)
+        val previous = state.input[id] as? DataBinding<*>
+        // The immutable model reference fixes the binding's generic type.
+        @Suppress("UNCHECKED_CAST")
+        val binding = if (previous?.model === model && previous.tree == tree && previous.scope == scope) {
+            state.onRollback(previous.checkpoint())
+            previous as DataBinding<T>
+        } else DataBinding(state, id, model, tree, scope)
+        bind(id, at, binding, model.subject)
         binding.layout(absolute(at), height, heading, onActivate)
         if (at.intersection(viewport) != null) scene.scope(model.subject) {
             paintData(theme, binding, name, emptyText, at)

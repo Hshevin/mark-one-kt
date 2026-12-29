@@ -242,6 +242,15 @@ open class Scene(
         if (origin.x == 0.0 && origin.y == 0.0) area else area.translate(origin.x, origin.y)
     internal fun nativeClip(area: Rect) = visible(area)
 
+    /** Later pointer targets can cover a scroll owner. Share geometry only, never actions. */
+    internal val hitCount get() = targets.size
+    internal fun hitRegionsSince(index: Int, record: (Rect, ((Pt) -> Boolean)?) -> Unit) {
+        for (i in index until targets.size) {
+            val hit = targets[i]
+            record(hit.at, hit.precise)
+        }
+    }
+
     protected fun visible(area: Rect): Rect? {
         if (area.w <= 0 || area.h <= 0) return null
         val rect = absolute(area)

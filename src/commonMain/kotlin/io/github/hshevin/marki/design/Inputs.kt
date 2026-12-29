@@ -56,6 +56,40 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
     }).also { it.field = field })
 }
 
+private class ListBinding(
+    private val state: UiState, private val id: String, val view: ListView, val scope: String?,
+    private val bounds: Rect, private val count: Int, private val height: Double,
+    private val selected: Int, private val row: (Int) -> ListRow,
+) : InputTarget {
+    override val identity get() = view
+    override val keyboard get() = true
+    override val whenAlone get() = true
+    override val scrollable get() = true
+
+    fun choose(action: () -> Unit) {
+        if (state.input[id] !== this) return
+        state.input.activate(id)
+        action()
+        state.invalidate()
+    }
+
+    override fun key(event: Key, focus: KeyFocus): Boolean {
+        if (!focus.focused && focus.paging(event)) return false
+        if (!view.key(event, count, height, selected, row)) return false
+        if (state.input[id] === this) {
+            if (state.scroll.maximum > 0) state.input.reveal(bounds.y, bounds.bottom)
+            state.invalidate()
+        }
+        return true
+    }
+
+    override fun wheel(dx: Double, dy: Double): Boolean {
+        if (!view.scroll.scroll(dy)) return false
+        state.input.activate(id)
+        return true
+    }
+}
+
 /** 等高虚拟列表。按内容给行分配稳定 ID，不能用排序后可能改变的下标作身份。 */
 fun Ui.list(
     id: String, name: String, count: Int, selected: Int = -1,
@@ -69,7 +103,13 @@ fun Ui.list(
         Extent(theme.sizes.field, rowHeight * minOf(5, count.coerceAtLeast(1)), theme.sizes.minField)
     }, draw = { _, at, background ->
         val owner = state
-        val view = owner.bindList(listId, absolute(at), count, rowHeight, selected, row, scene.layer)
+        val scope = scene.scoped(null)
+        val previous = owner.input[listId] as? ListBinding
+        val view = previous?.takeIf { it.scope == scope }?.view?.also {
+            owner.onRollback(it.checkpoint())
+        } ?: ListView()
+        val binding = ListBinding(owner, listId, view, scope, absolute(at), count, rowHeight, selected, row)
+        bind(listId, at, binding)
         val frame = this
         var current: ListRow? = null
         val seen = itemIds?.let { mutableMapOf<String, Int>() }
@@ -83,7 +123,7 @@ fun Ui.list(
             }
             current = entry
             ListRow(entry.id, entry.name, entry.enabled, entry.hint ?: entry.name, entry.subject) {
-                owner.choose(listId, entry.choose)
+                binding.choose(entry.choose)
             }
         }, invalidate = owner::invalidate) { index, box ->
             val entry = checkNotNull(current)

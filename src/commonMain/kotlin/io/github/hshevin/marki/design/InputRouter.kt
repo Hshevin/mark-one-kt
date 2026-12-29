@@ -1,0 +1,236 @@
+package io.github.hshevin.marki.design
+
+import io.github.hshevin.marki.*
+
+/** Implemented by the control that owns the behavior. Never retain a Frame or Scene here. */
+internal interface InputTarget {
+    /** Reuse keyboard ownership only across declarations of the same logical object. */
+    val identity: Any get() = this
+    val keyboard: Boolean get() = false
+    val whenAlone: Boolean get() = false
+    val scrollable: Boolean get() = false
+    fun key(event: Key, focus: KeyFocus): Boolean = false
+    fun wheel(dx: Double, dy: Double): Boolean = false
+    fun owns(field: TextField): Boolean = false
+    fun fieldKey(field: TextField, event: Key): Boolean = false
+    fun detach() {}
+}
+
+internal class KeyFocus(val focused: Boolean, val active: Boolean, val parentScrolls: Boolean) {
+    fun paging(event: Key) = parentScrolls && (event.name == "pageUp" || event.name == "pageDown")
+}
+
+/** A painted modal replaces the page's routes. An immediate layer takes precedence even
+ * between the opening action and its first paint. */
+internal interface InputLayer {
+    val exiting: Boolean get() = false
+    fun escape(): Boolean
+    fun key(event: Key): Boolean
+    fun wheel(delta: Double)
+}
+
+internal interface WheelArea {
+    val owner: InputRoute?
+    fun contains(point: Pt): Boolean
+}
+
+private class Cover(
+    override val owner: InputRoute?, private val bounds: Rect, private val precise: ((Pt) -> Boolean)?,
+) : WheelArea {
+    override fun contains(point: Pt) = bounds.contains(point) && precise?.invoke(point) != false
+}
+
+internal class InputRoute(
+    val id: String, val scope: String?, val target: InputTarget, val parent: InputRoute?,
+    private val area: Rect?, private val mapping: SceneLayer?,
+) : WheelArea {
+    override val owner get() = this
+    override fun contains(point: Pt) = area != null && (mapping?.inside(point, area) ?: area.contains(point))
+    fun replaces(old: InputRoute) = scope == old.scope && target.identity === old.target.identity
+}
+
+private class Routes {
+    val entries = mutableMapOf<String, InputRoute>()
+    val fields = mutableMapOf<TextField, InputTarget>()
+    val wheel = mutableListOf<WheelArea>()
+    var layer: InputLayer? = null
+    fun clear() {
+        for (entry in entries.values) entry.target.detach()
+        entries.clear()
+        fields.clear()
+        wheel.clear()
+        layer = null
+    }
+}
+
+/** Double-buffer registration, not the handlers' mutable models. A synchronous callback
+ * can replace or clear this page. In that case never bubble into the old parent. */
+internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) {
+    private val host get() = state.host
+    private var current = Routes()
+    private var next = Routes()
+    private var active: InputRoute? = null
+    // A wheel move directs subsequent keys without moving the reader's cursor. Even
+    // an explicit focus request for the very same serial takes precedence again.
+    private var wheelFocus: Long? = null
+    private var region: Rect? = null
+    private var revision = 0L
+    private var collecting = false
+    val retained get() = current.entries.isNotEmpty() || current.layer != null
+
+    fun begin() { collecting = true }
+    fun bind(route: InputRoute) {
+        check(collecting)
+        check(route.id !in next.entries) { "Duplicate input route ${route.id}" }
+        next.entries[route.id] = route
+        if (route.target.scrollable) next.wheel += route
+    }
+    fun needsCover(parent: InputRoute?): Boolean =
+        next.wheel.isNotEmpty() && next.wheel.last() !== parent
+    fun cover(parent: InputRoute?, scene: Scene, start: Int) {
+        if (scene.hitCount <= start || !needsCover(parent)) return
+        scene.hitRegionsSince(start) { bounds, precise -> next.wheel += Cover(parent, bounds, precise) }
+    }
+    fun field(field: TextField, target: InputTarget) {
+        check(collecting)
+        check(next.fields.put(field, target) == null) { "Duplicate field command for ${field.id}" }
+    }
+    fun modal(layer: InputLayer) {
+        next.clear()
+        next.layer = layer
+    }
+    fun publish(bounds: Rect) {
+        val old = current
+        current = next
+        next = old
+        active = active?.let { previous -> current.entries[previous.id]?.takeIf { it.replaces(previous) } }
+        if (active == null) wheelFocus = null
+        region = bounds
+        revision++
+    }
+    fun finish() {
+        collecting = false
+        next.clear()
+    }
+    fun clear() {
+        active = null
+        wheelFocus = null
+        region = null
+        revision++
+        current.clear()
+        next.clear()
+    }
+    operator fun get(id: String) = current.entries[id]?.target
+    fun activate(id: String) { active = current.entries[id] }
+
+    fun reveal(top: Double, bottom: Double) {
+        val origin = region?.y ?: return
+        val delta = state.scroll.offset - origin
+        state.scroll.reveal(top + delta, bottom + delta)
+    }
+
+    fun fieldKey(field: TextField, event: Key): Boolean {
+        if (collecting || priority() != null) return false
+        val layer = current.layer
+        val target = current.fields[field]
+        if (host?.staleModel == true && host?.editing === field) {
+            return target != null || event.name == "escape" && layer != null
+        }
+        val ticket = revision
+        if (target?.fieldKey(field, event) == true || revision != ticket || priority() != null) return true
+        return event.name == "escape" && layer?.escape() == true
+    }
+
+    private fun keyboardFocus(serial: Long): InputRoute? {
+        val nodes = host?.semantics?.nodes ?: return null
+        var node = nodes.firstOrNull { it.serial == serial && it.info.enabled && !it.info.offscreen } ?: return null
+        // Collection children have separate ids. Follow the actual semantic parents
+        // instead of inferring an owner from an id prefix.
+        while (true) {
+            current.entries[node.info.id]?.let { return it }
+            if (node.parent == 0L) return null
+            node = nodes.firstOrNull { it.serial == node.parent } ?: return null
+        }
+    }
+
+    fun key(event: Key): Boolean {
+        if (collecting || host?.closed == true) return false
+        if (host?.relayout != null) host?.refreshActions()
+        priority()?.let {
+            if (host?.staleModel != true) return it.key(event)
+            if (event.name == "escape") it.escape()
+            return true
+        }
+        val layer = current.layer
+        val modified = event.command || event.alt || event.control
+        if (host?.staleBindings == true) {
+            if (layer != null) return true
+            return !modified && current.entries.values.any { it.target.keyboard } && when (event.name) {
+                "space", "enter", "home", "end", "up", "down", "left", "right", "pageUp", "pageDown", "f2" -> true
+                else -> false
+            }
+        }
+        if (event.name == "escape" && layer != null) return layer.escape()
+        if (layer?.exiting == true) return true
+        val serial = host?.keyFocus?.takeUnless { wheelFocus == host?.keyFocusVersion }
+        val focus = serial?.let(::keyboardFocus)
+        if (serial != null) active = focus
+        var route = if (serial != null) focus else active ?: current.entries.values.singleOrNull { it.target.whenAlone }
+        val ticket = revision
+        while (route != null) {
+            if (route.target.keyboard) {
+                val status = KeyFocus(focus === route, active === route, state.scroll.maximum > 0)
+                if (route.target.key(event, status) || changed(ticket)) return true
+            }
+            route = route.parent
+        }
+        if (modified || event.shift) return false
+        return layer?.key(event) ?: page(event)
+    }
+
+    private fun changed(ticket: Long) = revision != ticket || priority() != null ||
+        host?.closed == true || host?.staleModel == true
+
+    private fun page(event: Key): Boolean {
+        val scroll = state.scroll
+        if (scroll.maximum <= 0) return false
+        val moved = when (event.name) {
+            "pageUp" -> scroll.scroll(-scroll.viewport * 0.85)
+            "pageDown" -> scroll.scroll(scroll.viewport * 0.85)
+            "home" -> scroll.scrollTo(0.0)
+            "end" -> scroll.scrollTo(scroll.maximum)
+            "up" -> scroll.scroll(-36.0)
+            "down" -> scroll.scroll(36.0)
+            else -> return false
+        }
+        if (moved) state.invalidate()
+        return true
+    }
+
+    fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
+        if (collecting || zoom || host?.closed == true || region?.contains(at) != true) return
+        if (host?.relayout != null && host?.needsFrame == true) host?.refreshActions()
+        if (region?.contains(at) != true || host?.staleModel == true) return
+        priority()?.let { it.wheel(dy); return }
+        val layer = current.layer
+        if (layer?.exiting == true) return
+        var route = current.wheel.lastOrNull { it.contains(at) }?.owner
+        val ticket = revision
+        while (route != null) {
+            if (route.target.scrollable && route.contains(at)) {
+                val before = host?.keyFocusVersion
+                if (route.target.wheel(dx, dy)) {
+                    if (ticket == revision) {
+                        if (active === route) wheelFocus = before
+                        state.invalidate()
+                    }
+                    return
+                }
+                if (changed(ticket)) return
+            }
+            route = route.parent
+        }
+        if (layer != null) layer.wheel(dy)
+        else if (state.scroll.scroll(dy)) state.invalidate()
+    }
+}

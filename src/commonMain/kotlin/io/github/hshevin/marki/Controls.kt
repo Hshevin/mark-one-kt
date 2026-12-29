@@ -26,6 +26,8 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     override val semantics get() = tree?.snapshot ?: Semantics.EMPTY
     internal val describing get() = tree != null
     internal val focusedSerial get() = tree?.focus
+    internal var focusVersion = 0L
+        private set
 
     override fun enableSemantics() {
         if (tree != null) return
@@ -101,6 +103,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         when (act) {
             Act.FOCUS -> {
                 tree?.focus(serial)
+                focusVersion++
                 entry.onFocus?.invoke()
                 invalidate()
             }

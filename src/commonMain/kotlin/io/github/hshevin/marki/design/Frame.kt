@@ -49,9 +49,27 @@ internal class Frame(
         } else paintContent(node, parent, background)
     }
 
+    private var ancestor: InputRoute? = null
+
+    fun bind(id: String, box: Rect, target: InputTarget, subject: String? = null) {
+        if (!scene.acceptsInput) return
+        val route = InputRoute(id, scene.scoped(subject), target, ancestor, scene.nativeClip(box), scene.layer)
+        state.input.bind(route)
+        ancestor = route
+    }
+
     private fun paintContent(node: Node, parent: String?, background: Rgba) {
+        val outer = ancestor
+        try {
+            if (scene.acceptsInput) node.register?.invoke(this, node, node.bounds)
+            paintNode(node, parent, background)
+        } finally {
+            ancestor = outer
+        }
+    }
+
+    private fun paintNode(node: Node, parent: String?, background: Rgba) {
         val box = node.bounds
-        if (scene.acceptsInput) node.form?.let { state.forms.bind(it, scene.scoped(null)) }
         if (observer != null) {
             val layer = when {
                 overlay != null -> Layer.OVERLAY
@@ -69,7 +87,11 @@ internal class Frame(
         val limit = clip?.pixels
         if (node.group == null || paintsBox(box)) {
             if (panel) scene.outlined(box, fill, theme.palette.divider, theme.shape.panel, theme.shape.border)
+            // An ordinary foreground action can occlude a sibling scroll view. Do not
+            // duplicate every hit inside the scroll view or retain its callback.
+            val first = if (state.input.needsCover(ancestor)) scene.hitCount else -1
             node.draw(this, node, box, fill)
+            if (first >= 0) state.input.cover(ancestor, scene, first)
         }
         val index = node.paintIndex
         if (limit != null && index != null) {

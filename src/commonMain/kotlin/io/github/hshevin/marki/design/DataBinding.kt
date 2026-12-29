@@ -7,10 +7,12 @@ private fun String.segment() = replace("%", "%25").replace(".", "%2E")
 /** Event lifetime only. Independent viewports may share a projected model. Never retain a Frame. */
 internal class DataBinding<T : Any>(
     private val owner: UiState, val id: String, val model: DataModel<T>, val tree: Boolean, val scope: String?,
-) {
+) : InputTarget {
     private class Draft(val key: String, val column: String, val version: Long, val field: TextField)
-    internal fun owns(field: TextField) = draft?.field === field
-    var layer: SceneLayer? = null
+    override fun owns(field: TextField) = draft?.field === field
+    override val keyboard get() = true
+    override val whenAlone get() = true
+    override val scrollable get() = true
     private var draft: Draft? = null
     private var activation: ((T) -> Unit)? = null
     private var followed = -1L
@@ -18,12 +20,11 @@ internal class DataBinding<T : Any>(
     private var previousIndex = -1
     private var cursor: String? = null
     private var cursorColumn = -1
-    private val live get() = owner.data[id] === this
+    private val live get() = owner.input[id] === this
     val viewport = DataViewport(model.columns)
 
     /** A draft editor keeps this binding's identity even if a later declaration aborts. */
     fun checkpoint(): () -> Unit {
-        val oldLayer = layer
         val oldActivation = activation
         val oldFollowed = followed
         val oldOrdered = ordered
@@ -31,7 +32,6 @@ internal class DataBinding<T : Any>(
         val oldCursor = cursor
         val restore = viewport.checkpoint()
         return {
-            layer = oldLayer
             activation = oldActivation
             followed = oldFollowed
             ordered = oldOrdered
@@ -90,14 +90,14 @@ internal class DataBinding<T : Any>(
         val height = viewport.rowHeight
         val top = if (index < 0) viewport.bounds.y
             else viewport.bounds.y + viewport.body.y + index * height - viewport.vertical.offset
-        owner.revealData(top, top + if (index < 0) viewport.body.y else height)
+        owner.input.reveal(top, top + if (index < 0) viewport.body.y else height)
     }
 
     /** Reader focus moves the cursor without changing selection or triggering the application. */
     fun focus(key: String?, column: Int) {
         if (!live) return
         val index = if (key == null) -1 else model.indexOf(key).takeIf { it >= 0 } ?: return
-        owner.useData(id)
+        owner.input.activate(id)
         cursor = key
         cursorColumn = column
         reveal(index, column)
@@ -113,16 +113,16 @@ internal class DataBinding<T : Any>(
         return true
     }
 
-    fun scroll(dx: Double, dy: Double): Boolean {
+    override fun wheel(dx: Double, dy: Double): Boolean {
         val x = viewport.horizontal.scroll(dx)
         val y = viewport.vertical.scroll(dy)
-        if (x || y) owner.useData(id)
+        if (x || y) owner.input.activate(id)
         return x || y
     }
 
     fun barMoved() {
         if (!live) return
-        owner.useData(id)
+        owner.input.activate(id)
         owner.invalidate()
     }
 
@@ -135,7 +135,7 @@ internal class DataBinding<T : Any>(
             current.ascending -> DataSort(target, ascending = false)
             else -> null
         })
-        owner.useData(id)
+        owner.input.activate(id)
         owner.invalidate()
     }
 
@@ -145,7 +145,7 @@ internal class DataBinding<T : Any>(
         if (!model.enabled(row)) return
         val open = model.expanded(key) ?: return
         model.setExpanded(key, !open)
-        owner.useData(id)
+        owner.input.activate(id)
         owner.invalidate()
     }
 
@@ -157,7 +157,7 @@ internal class DataBinding<T : Any>(
             owner.invalidate()
             return false
         }
-        owner.useData(id)
+        owner.input.activate(id)
         cursor = null
         reveal(model.selectedIndex, column)
         owner.invalidate()
@@ -244,7 +244,12 @@ internal class DataBinding<T : Any>(
         }
     }
 
-    fun key(event: Key): Boolean {
+    override fun key(event: Key, focus: KeyFocus): Boolean {
+        if (!focus.active && focus.paging(event)) return false
+        return navigate(event)
+    }
+
+    private fun navigate(event: Key): Boolean {
         if (!live || model.count == 0 || event.command || event.alt || event.control) return false
         val name = event.name
         val across = name == "left" || name == "right"
