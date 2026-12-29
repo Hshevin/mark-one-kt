@@ -77,6 +77,10 @@ internal class SurfaceRegions(private val surface: Surface) {
         return current.lastOrNull { it.owner.live && it.receiver.hasPriority }
     }
 
+    /** Only a published mount can open a new layer. Include menus waiting for their first paint. */
+    fun canPresentPopup(owner: InputOwner): Boolean =
+        !collecting && surface.canPresentPopup && find(owner) != null && priority() == null
+
     private fun keyboard(): Slot? {
         if (surface.inputCovered || surface.hasModal) return null
         if (wheelVersion != surface.keyFocusVersion) {

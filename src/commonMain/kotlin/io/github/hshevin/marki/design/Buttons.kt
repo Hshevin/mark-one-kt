@@ -3,9 +3,21 @@ package io.github.hshevin.marki.design
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.spi.*
 
+internal fun List<MenuEntry>.menuSnapshot() = toList().also { items ->
+    require(items.isNotEmpty() && items.all { it.id.isNotBlank() && it.label.isNotBlank() } &&
+        items.distinctBy { it.id }.size == items.size) { "Give menu items distinct IDs and names" }
+}
+
+/** A context click can be a point. Rect.intersection intentionally excludes zero area. */
+internal fun Rect.popupAnchorIn(area: Rect): Rect? {
+    if (w < 0 || h < 0 || !x.isFinite() || !y.isFinite() || !right.isFinite() || !bottom.isFinite()) return null
+    return if (w == 0.0 && h == 0.0) takeIf { area.contains(topLeft) } else intersection(area)
+}
+
 internal class Popup(
     val id: String, val name: String, val subject: String?, val menu: MenuState,
     private val dismiss: () -> Unit, private val invalidate: () -> Unit,
+    val surfaceAnchor: Rect? = null,
 ) : InputLayer {
     var anchor: Rect? = null
     override fun escape(): Boolean {

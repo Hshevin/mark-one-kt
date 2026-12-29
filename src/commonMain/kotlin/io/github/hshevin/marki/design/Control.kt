@@ -84,9 +84,7 @@ class ControlDraw internal constructor(
 class ControlAction internal constructor(private var open: ((List<MenuEntry>) -> Unit)?) {
     fun openMenu(entries: List<MenuEntry>) {
         val show = checkNotNull(open) { "Control action has ended or already opened a menu" }
-        val snapshot = entries.toList()
-        require(snapshot.isNotEmpty() && snapshot.all { it.id.isNotBlank() && it.label.isNotBlank() } &&
-            snapshot.distinctBy { it.id }.size == snapshot.size) { "Give menu items distinct IDs and names" }
+        val snapshot = entries.menuSnapshot()
         open = null
         show(snapshot)
     }
@@ -193,7 +191,9 @@ private fun Ui.measuredControl(
             ControlMeasure(scene, style, width).run(measure).height
         }, draw = { _, at, background ->
             val scope = scene.scoped(subject)
-            val open = enabled && state.popup?.let { it.id == key && it.subject == scope } == true
+            val open = enabled && state.popup?.let {
+                it.surfaceAnchor == null && it.id == key && it.subject == scope
+            } == true
             if (open) anchorPopup(at)
             val status = control(key, enabled, selected, role, subject)
             val painter = ControlDraw(this, key, at, style, background, status, open, clipped = skin == null)

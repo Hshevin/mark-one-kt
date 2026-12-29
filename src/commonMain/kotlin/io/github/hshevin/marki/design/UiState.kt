@@ -58,6 +58,36 @@ class UiState(
     /** True from the opening action until dismissal, including the interval before the first menu paint. */
     val menuOpen: Boolean get() = popup != null && liveInputs
 
+    private var openingMenu = false
+
+    /**
+     * Open a snapshot of [entries] on the last mounted page. [anchor] is in Surface logical
+     * coordinates, including a zero-size rectangle for a context click. Only an untransformed
+     * host with a visible popup viewport can present it. Call [blur] to dismiss without choosing.
+     */
+    fun showMenu(id: String, name: String, anchor: Rect, entries: List<MenuEntry>): Boolean {
+        require(id.isNotBlank() && name.isNotBlank()) { "Give the menu an ID and a readable name" }
+        if (openingMenu || collecting || entries.isEmpty() || !input.acceptsPopup(anchor)) return false
+        val mount = binding.popupOwner ?: return false
+        val subject = input.scope
+        fun current(): Boolean {
+            if (host?.inputValidity?.staleModel == true && !host.refreshActions()) return false
+            return binding.popupOwner === mount && input.scope == subject && input.acceptsPopup(anchor)
+        }
+        openingMenu = true
+        try {
+            val snapshot = entries.menuSnapshot()
+            if (!current()) return false
+            if (host?.focused != null) {
+                host.finishText()
+                if (host.focused != null || !current()) return false
+            }
+            popup = Popup(id, name, subject, MenuState(snapshot), ::dismiss, ::invalidate, anchor)
+            invalidate()
+            return menuOpen
+        } finally { openingMenu = false }
+    }
+
     /** Rebuild declarations on every pass except for explicitly keyed [Ui.region] subtrees. */
     fun paint(
         scene: Scene, bounds: Rect, theme: Theme, observer: LayoutObserver? = null, body: Ui.() -> Unit,
@@ -124,6 +154,7 @@ class UiState(
         collecting = true
         input.begin()
         try {
+            if (previousPopup?.surfaceAnchor != null && (!reuse || previousPopup.subject != subject)) dismiss()
             contents(scene, bounds, popupBounds, theme, observer, body, registry)
             effects?.end()
             if (host?.closed == true || pass.cancelled) {
@@ -208,9 +239,18 @@ class UiState(
             else scene.foreground { dialogs.paint(plan, frame) }
         }
         val popup = popup ?: return
-        val limit = popupBounds ?: bounds
-        val anchor = popup.anchor?.translate(bounds.x, bounds.y)?.intersection(bounds)
-        if (anchor == null || scene.nativeClip(limit) == null) return dismiss()
+        var limit = popupBounds ?: bounds
+        val clip = scene.nativeClip(limit) ?: return dismiss()
+        val anchor = if (popup.surfaceAnchor != null) {
+            // The surface anchor stays fixed even if a toolbar moves or scrolls. Convert
+            // exactly once, after restoring the incoming scene origin and clip.
+            if (registry.dialog != null || !scene.acceptsInput || scene.inputProjection != null ||
+                scene.nativeClip(bounds) == null) return dismiss()
+            val origin = scene.offset
+            limit = clip.translate(-origin.x, -origin.y)
+            popup.surfaceAnchor.popupAnchorIn(clip)?.translate(-origin.x, -origin.y)
+        } else popup.anchor?.translate(bounds.x, bounds.y)?.intersection(bounds)
+        if (anchor == null) return dismiss()
         // Restore the incoming clip before applying the popup's viewport. A toolbar
         // may occupy only one row at the bottom of a much larger drawing.
         scene.inside(limit) {

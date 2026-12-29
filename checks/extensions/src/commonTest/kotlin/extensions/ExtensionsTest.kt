@@ -95,6 +95,31 @@ class ExtensionsTest {
         }
     }
 
+    @Test fun programmaticMenuDoesNotNeedAnInvisibleButtonOrAnotherInputOwner() {
+        for (scale in listOf(1.0, 1.25, 2.0)) Screen(scale).use { screen ->
+            val log = mutableListOf<String>()
+            screen.body = { button("below", "Background") { fail("underlying action") } }
+            screen.draw()
+            val anchor = Rect(60.5, 40.25, 0.0, 0.0)
+            val entries = listOf(MenuEntry("one", "One") { log.add("one") })
+            assertTrue(screen.ui.showMenu("popup", "Actions", anchor, entries))
+            screen.draw()
+            val popup = screen.node("popup.menu")
+            assertEquals(60.5, popup.info.at.x)
+            assertEquals(44.25, popup.info.at.y)
+            assertEquals(popup.serial, screen.node("one").parent)
+            assertTrue(screen.surface.perform(screen.node("one").serial, Act.PRESS))
+            assertEquals(listOf("one"), log)
+            assertFalse(screen.ui.menuOpen)
+            screen.draw()
+            assertTrue(screen.ui.showMenu("popup", "Actions", anchor, entries))
+            screen.ui.blur()
+            screen.draw()
+            assertFalse(screen.ui.menuOpen)
+            assertFalse(screen.surface.perform(popup.serial, Act.DISMISS))
+        }
+    }
+
     @Test fun responsiveDropDownIsItsOwnMeasuredAndFocusableControl() = Screen().use { screen ->
         val selected = stateOf("pdf")
         var presses = 0

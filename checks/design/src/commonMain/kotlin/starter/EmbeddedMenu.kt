@@ -18,14 +18,23 @@ class EmbeddedMenu(surface: Surface) : AutoCloseable {
         scene.scope(subject) {
             ui.paintOverlay(scene, slot, viewport, theme) {
                 menuButton("density", "行间距", size = Size(height = slot.h)) {
-                    listOf("紧凑", "标准", "宽松").mapIndexed { index, name ->
-                        MenuEntry("spacing-$index", name, checked = selected == index,
-                            enabled = available || index == 1) { choose(subject, index) }
-                    }
+                    entries(subject, selected, available, choose)
                 }
             }
         }
     }
 
+    // SurfaceContent.context receives a surface point, independent of the toolbar's local origin.
+    fun context(
+        at: Pt, subject: String, selected: Int, available: Boolean, choose: (String, Int) -> Unit,
+    ) = ui.showMenu("density", "行间距", Rect(at.x, at.y, 0.0, 0.0), entries(subject, selected, available, choose))
+
+    private fun entries(subject: String, selected: Int, available: Boolean, choose: (String, Int) -> Unit) =
+        listOf("紧凑", "标准", "宽松").mapIndexed { index, name ->
+            MenuEntry("spacing-$index", name, checked = selected == index,
+                enabled = available || index == 1) { choose(subject, index) }
+        }
+
+    fun dismiss() = ui.blur()
     override fun close() = ui.clear()
 }

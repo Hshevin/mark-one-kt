@@ -442,7 +442,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     // A native menu can run a nested event loop. Never enter it twice or reinterpret a blocked
     // Control-click as a primary press against the old layout.
-    private val contextBusy get() = !canAct || pressed || inContext || peer.composing
+    private val pointerBusy get() = !canAct || pressed || peer.composing
+    private val contextBusy get() = pointerBusy || inContext
+    // A context callback may present a menu, but never during composition or a captured press.
+    internal val canPresentPopup get() = !pointerBusy && !access.blocksContent
     internal val contextBlocked get() = contextBusy || needsFrame || access.blocksContent
 
     /** Request a menu without capturing the pointer, activating a control or ending an edit.

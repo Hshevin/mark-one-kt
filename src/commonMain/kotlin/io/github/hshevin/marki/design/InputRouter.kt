@@ -87,6 +87,12 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     private var region: Rect? = null
     private var visible: Rect? = null
     private var popupArea: Rect? = null
+    var scope: String? = null
+        private set
+
+    fun acceptsPopup(anchor: Rect): Boolean = !collecting && visible != null && mapping == null &&
+        popupArea?.let { anchor.popupAnchorIn(it) } != null
+
     private var mapping: InputProjection? = null
     private var revision = 0L
     var collecting = false
@@ -128,6 +134,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         active = active?.let { previous -> current.entries[previous.id]?.takeIf { it.replaces(previous) } }
         if (active == null) wheelFocus = null
         region = bounds
+        scope = scene.scoped(null)
         visible = scene.nativeClip(bounds)
         popupArea = if (popupBounds == null) visible else scene.nativeClip(popupBounds)
         mapping = scene.inputProjection
@@ -143,6 +150,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         region = null
         visible = null
         popupArea = null
+        scope = null
         mapping = null
         revision++
         current.clear()

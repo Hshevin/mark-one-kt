@@ -123,4 +123,22 @@ scene.scope(documentId) {
 - `menuOpen` 从打开动作起就可读。菜单替换同一场景中的命中、字段及读屏内容，独占未关闭前的普通按键和滚轮。外点、Esc、读屏的 `DISMISS` 或 `ui.blur()` 都可以关闭菜单。带 Command、Ctrl 或 Alt 的应用快捷键先关闭菜单并返回 `false`，方便宿主继续处理。
 - `Surface` 仍负责指针、编辑器和组合输入。窗口失焦时调用 `surface.blur()`，卸载时调用 `ui.clear()`。业务目标可能变化时使用 `scene.scope(subject)`，动作里仍要核对当前对象。自管窗口应在状态变化时请求重绘，遵循[输入刷新约定](../../README.md#两帧之间的输入和焦点)。
 
+### 从右键或程序打开
+
+在 `SurfaceContent.context` 或 UI 线程事件中调用 `ui.showMenu`。把右键位置作为宽高均为零的矩形传入，也可以传一个控件矩形。锚点使用整个表面的逻辑坐标，嵌入原点和滚动偏移由框架处理。按钮与右键可以调用同一个菜单项工厂。
+
+```kotlin
+override fun context(at: Pt, hit: Hit?): Boolean {
+    val target = currentDocumentId() ?: return false
+    val entries = listOf(MenuEntry("reset", "恢复默认行距") {
+        if (currentDocumentId() == target) setSpacing(target, 1.0)
+    })
+    return ui.showMenu("spacing", "行间距", Rect(at.x, at.y, 0.0, 0.0), entries)
+}
+```
+
+先在该表面挂载 `ui.paint` 或 `ui.paintOverlay`。菜单可以超出工具栏，锚点须落在 `popupBounds` 与外层实际裁剪的交集内。普通 `paint` 使用页面范围。使用未做仿射变换的宿主绘制菜单，可以在其内部自由排版控件。菜单固定在表面位置，切换外层 `scene.scope`、移除区域或失去锚点时自动关闭。业务对象变化时也可主动调用 `ui.blur()`。
+
+返回 `true` 表示本次菜单已接管输入。未挂载、绘制中、已有模态层、指针被捕获、输入法组字中、位置无效或菜单项为空时返回 `false`。首次绘制前同样可以按 Esc 取消。菜单项列表在打开时复制，ID 必须唯一且名称不能为空。使用不同的菜单标识和菜单项标识。
+
 [完整的嵌入菜单示例](../../checks/design/src/commonMain/kotlin/starter/EmbeddedMenu.kt) 可用同一份 MarkI 库单独编译。

@@ -54,6 +54,12 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
         }
     }
 
+    /** A menu presented from outside the declaration must still belong to this mount
+     * after any synchronous edit or layout callbacks. */
+    val popupOwner: RegionLifetime? get() = owner?.takeIf {
+        active && !receiver.hasPriority && host?.regions?.canPresentPopup(it) != false
+    }
+
     fun owns(lifetime: RegionLifetime) = owner === lifetime
     fun select(wheel: Boolean) { host?.regions?.select(owner, wheel) }
     fun offered() = host?.regions?.offer(this) != false
