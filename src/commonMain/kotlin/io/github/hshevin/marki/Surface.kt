@@ -668,9 +668,14 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (modal || fieldCommand && focused != null || tab && keyboardNavigation) {
             val editor = focused
             val token = serial
-            refreshActions()
+            val ready = refreshActions()
             if (fieldCommand && editor != null && (editor !== focused || token != serial)) return true
             if (modal && !access.modal && !event.command && !event.control && !event.alt) {
+                // The menu may already have closed in its action and started cancellable
+                // work. Only a plain Escape can reach the now-current content. Do not
+                // replay activation or navigation against what was behind the menu.
+                if (event.name == "escape" && !event.shift && ready && !peer.composing &&
+                    editor == null && focused == null && !access.coveredByHost) return content.key(event)
                 if (fieldCommand && editor != null && editor !in fields) finishText()
                 return true
             }

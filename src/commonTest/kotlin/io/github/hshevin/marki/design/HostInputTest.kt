@@ -11,6 +11,7 @@ class HostInputTest {
         var paints = 0
         var contexts = 0
         var shortcuts = 0
+        var intercept: ((Key) -> Boolean)? = null
         var editor = 0
         var body: Ui.() -> Unit = {}
         val theme = Theme(false)
@@ -36,6 +37,7 @@ class HostInputTest {
         }
         override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = ui.wheel(at, dx, dy, zoom)
         override fun key(event: Key): Boolean {
+            if (intercept?.invoke(event) == true) return true
             if (event.command && event.name == "s") {
                 shortcuts++
                 return true
@@ -122,6 +124,42 @@ class HostInputTest {
         draw()
         assertFalse(surface.perform(original, Act.PRESS))
         assertEquals(expected, actions)
+    }
+
+    @Test fun escapeAfterAMenuSelectionCancelsNewWorkWithoutReplayingAnActivation() {
+        for (mode in listOf(Driver.LAYOUT, Driver.FRAME)) {
+            for (key in listOf("escape", "enter", "space", "f2")) Host(mode).use { h ->
+                var busy = false
+                val calls = mutableListOf<String>()
+                h.body = {
+                    menuButton("menu", "Choose") {
+                        listOf(MenuEntry("start", "Start") { busy = true })
+                    }
+                }
+                h.intercept = { event ->
+                    if (busy) {
+                        calls += event.name
+                        if (event.name == "escape") busy = false
+                    }
+                    busy || event.name == "escape"
+                }
+                fun click(id: String) {
+                    val at = h.point(id)
+                    h.surface.press(at)
+                    h.surface.release(at)
+                }
+                h.draw()
+                click("menu")
+                h.draw()
+                click("start")
+                assertTrue(busy)
+                assertFalse(h.ui.menuOpen)
+                // No intervening drawing. The previous frame still had a modal.
+                assertTrue(h.surface.key(Key(key)))
+                assertEquals(key != "escape", busy, "$mode $key")
+                assertEquals(if (key == "escape") listOf("escape") else emptyList(), calls)
+            }
+        }
     }
 
     @Test fun keyboardNavigationIsOptInAndLeavesHostShortcutsAndCompositionAlone() = all {
