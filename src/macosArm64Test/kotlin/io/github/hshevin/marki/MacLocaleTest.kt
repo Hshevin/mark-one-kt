@@ -11,6 +11,29 @@ import platform.darwin.NSObject
 import kotlin.test.*
 
 class MacLocaleTest {
+    @Test fun applicationOwnedMenuSurvivesLanguageChangesAndRunLoopExit() = autoreleasepool {
+        val app = NSApplication.sharedApplication
+        val previous = app.mainMenu
+        val replacement = NSMenu("Host")
+        fun create() = NSMenu(MarkIStrings.edit.text)
+        try {
+            app.withLocalizedMenu(::create) {
+                MarkILocale.use(MarkILanguage.FRENCH)
+                assertEquals("Édition", app.mainMenu?.title)
+            }
+            assertEquals(previous, app.mainMenu)
+            app.withLocalizedMenu(::create) {
+                app.mainMenu = replacement
+                MarkILocale.use(MarkILanguage.ENGLISH)
+                assertEquals(replacement, app.mainMenu)
+            }
+            assertEquals(replacement, app.mainMenu)
+        } finally {
+            app.mainMenu = previous
+            MarkILocale.use(MarkILanguage.SIMPLIFIED_CHINESE)
+        }
+    }
+
     @Test fun twoUnshownAppKitWindowsKeepTheirReaderObjectsAndEditingSelection() = autoreleasepool {
         NSApplication.sharedApplication
         val design = DesignSystem()

@@ -312,7 +312,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         val app = NSApplication.sharedApplication
         app.delegate = this
         app.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyRegular)
-        fun installMenu() {
+        fun localizedMenu(): NSMenu {
             val menu = NSMenu("")
             fun group(title: String, vararg items: Triple<String, String, String>) {
                 val child = NSMenu(title)
@@ -323,11 +323,34 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
             group(MarkIStrings.edit.text, Triple(MarkIStrings.undo.text, "undo:", "z"), Triple(MarkIStrings.redo.text, "redo:", "Z"),
                 Triple(MarkIStrings.cut.text, "cut:", "x"), Triple(MarkIStrings.copy.text, "copy:", "c"), Triple(MarkIStrings.paste.text, "paste:", "v"),
                 Triple(MarkIStrings.selectAll.text, "selectAll:", "a"))
-            app.mainMenu = menu
+            return menu
         }
-        installMenu()
-        MarkILocale.menuChanged = ::installMenu
-        try { app.run() } finally { MarkILocale.menuChanged = null; app.delegate = null; app.mainMenu = null; running = false }
+        try {
+            app.withLocalizedMenu(::localizedMenu) { app.run() }
+        } finally {
+            app.delegate = null
+            running = false
+        }
+    }
+}
+
+/** The host may replace our menu at any point, including while a locale update is pending. */
+internal fun NSApplication.withLocalizedMenu(create: () -> NSMenu, run: () -> Unit) {
+    val previous = mainMenu
+    val previousUpdate = MarkILocale.menuChanged
+    var installed = create()
+    mainMenu = installed
+    MarkILocale.menuChanged = {
+        if (mainMenu == installed) {
+            installed = create()
+            mainMenu = installed
+        }
+    }
+    try {
+        run()
+    } finally {
+        MarkILocale.menuChanged = previousUpdate
+        if (mainMenu == installed) mainMenu = previous
     }
 }
 
