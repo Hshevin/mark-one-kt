@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 /** 在页面之上展示一个模态对话框。保留声明并切换 open，遮罩持续到退出动画结束。 */
 fun Ui.dialog(
@@ -85,7 +86,7 @@ internal class Dialogs(private val state: UiState) : InputLayer {
         if (active?.key != action.key || active?.open != action.open) {
             if (!present) {
                 previous = action.restore ?: host?.focused
-                previousAction = host?.focusedNode?.info?.takeIf { it.role != Role.FIELD }
+                previousAction = host?.visualFocus?.info?.takeIf { it.role != Role.FIELD }
             }
             generation++
             pending = action.initial.takeIf { action.open }
@@ -125,20 +126,16 @@ internal class Dialogs(private val state: UiState) : InputLayer {
             if (bar == 0.0) frame.paint(root, null, theme.palette.background)
             else {
                 val clip = box.copy(w = width - bar)
-                scene.canvas.save()
-                try {
-                    scene.canvas.clip(clip)
-                    scene.groupLayer(clip, null, null) { frame.paint(root, null, theme.palette.background) }
-                } finally { scene.canvas.restore() }
+                scene.clippedGroup(clip) { frame.paint(root, null, theme.palette.background) }
                 if (action.open) scroll.bar(scene, "${action.id}.scroll", action.title,
                     Rect(box.right - bar, box.y, bar, box.h), state::invalidate)
             }
         }
-        if (request != null && host != null && host.declares(request) && !scene.layoutOnly) {
+        if (request != null && host != null && host.includesField(request) && !scene.measuringLayout) {
             pending = null
             val ticket = generation
             host.post {
-                if (ticket == generation && active?.open == true && host.declares(request) &&
+                if (ticket == generation && active?.open == true && host.includesField(request) &&
                     (host.focused == null || host.focused === request)) host.focus(request, selectAll = true)
             }
         }
@@ -155,7 +152,7 @@ internal class Dialogs(private val state: UiState) : InputLayer {
             if (ticket != generation || host.focused != null) return@post
             host.refreshActions()
             if (ticket != generation || present || host.focused != null) return@post
-            if (field != null && host.declares(field)) host.focus(field)
+            if (field != null && host.includesField(field)) host.focus(field)
             else if (control != null) {
                 host.semantics.nodes.singleOrNull {
                     it.info.id == control.id && it.info.role == control.role && it.info.subject == control.subject &&

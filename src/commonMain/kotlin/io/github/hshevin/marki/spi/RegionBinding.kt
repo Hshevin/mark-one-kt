@@ -1,0 +1,71 @@
+package io.github.hshevin.marki.spi
+
+import io.github.hshevin.marki.*
+
+/** An identity survives a re-layout. It cannot access or reactivate its input registry. */
+@FrameworkApi
+interface RegionLifetime {
+    val live: Boolean
+}
+
+/** The provider owns behavior. The surface chooses a single recipient per event. */
+@FrameworkApi
+interface RegionInput {
+    val hasPriority: Boolean
+    val keyCandidate: Boolean
+    val hasSelection: Boolean
+    fun key(event: Key): Boolean
+    fun fieldKey(field: TextField, event: Key): Boolean
+    fun contains(at: Pt): Boolean
+    fun scroll(at: Pt, dx: Double, dy: Double): Boolean
+    fun blur()
+    fun unmount()
+}
+
+/** One mount per region. Registration and rollback never leave the core's call stack.
+ * A failed presentation withdraws actions while preserving the active edit and IME. */
+@FrameworkApi
+class RegionBinding(private val host: Surface?, internal val receiver: RegionInput) {
+    private var owner: InputOwner? = null
+    private var generation: Long? = null
+    val rejected get() = generation != null && generation != host?.frameRecovery?.generation
+    val active get() = owner?.live == true && host?.closed != true && !rejected &&
+        host?.frameRecovery?.failed != true && (host?.hasModal != true || host.modalInput === owner)
+
+    fun declare(scene: Scene, opaque: Boolean, draw: (RegionLifetime, Boolean) -> Boolean) {
+        val surface = scene.nativeSurface ?: host
+        val previous = owner
+        val next = previous?.takeIf { it.matches(scene.inputOwner, surface) }
+            ?: InputOwner(scene.inputOwner, surface)
+        val registration = scene.Registration(next)
+        var published = false
+        try {
+            // Reserve the parent before the children. An explicitly routed panel owns
+            // its own dispatch and coordinate conversion, even inside a live window.
+            if (host != null && scene.nativeSurface === host && !scene.delegatedInput)
+                host.regions.mount(next, this, opaque)
+            if (!draw(next, previous === next)) return
+            published = true
+            owner = next
+            generation = host?.frameRecovery?.generation
+            if (previous !== next) previous?.retire()
+        } finally {
+            registration.finish(published)
+        }
+    }
+
+    fun owns(lifetime: RegionLifetime) = owner === lifetime
+    fun select(wheel: Boolean) { host?.regions?.select(owner, wheel) }
+    fun offered() = host?.regions?.offer(this) != false
+
+    internal fun unmount(previous: InputOwner) {
+        if (owner === previous) receiver.unmount()
+    }
+
+    fun clear() {
+        val previous = owner
+        generation = null
+        owner = null
+        previous?.retire()
+    }
+}

@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 private val defaultNativeFallback: (NativeViewState) -> String = NativeViewState::explanation
 
@@ -21,7 +22,7 @@ fun Ui.nativeView(
         val fill = paintsBox(box)
         // Only the built-in explanation is known to fit the ordinary ink guard. A custom
         // callback can return stacked marks, or defer to an equally unbounded name.
-        if ((result != NativeViewState.VISIBLE || scene.capturesLayer) &&
+        if ((result != NativeViewState.VISIBLE || scene.recordingLayer) &&
             (fill || fallback !== defaultNativeFallback || paintsLabel(box, face))) {
             val state = if (result == NativeViewState.VISIBLE) NativeViewState.PREVIEW else result
             val description = fallback(state).ifBlank { name }

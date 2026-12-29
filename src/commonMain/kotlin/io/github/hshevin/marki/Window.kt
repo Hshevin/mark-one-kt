@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 class WindowOptions(
     val id: String,
     val title: String,
@@ -61,7 +63,7 @@ internal interface WindowPeer : SurfacePeer {
     fun requestClose()
 }
 
-internal fun normalizeFieldText(value: String, multiline: Boolean): String {
+@FrameworkApi fun normalizeFieldText(value: String, multiline: Boolean): String {
     val lines = value.replace("\r\n", "\n").replace('\r', '\n')
     return if (multiline) lines else lines.replace('\n', ' ').replace('\u2028', ' ').replace('\u2029', ' ')
 }
@@ -83,7 +85,7 @@ class TextField(
     var text: String = normalizeFieldText(initial, multiline)
         private set
 
-    internal fun update(value: String): Boolean {
+    @FrameworkApi fun update(value: String): Boolean {
         if (readOnly) return false
         val next = normalizeFieldText(value, multiline)
         if (text == next) return false

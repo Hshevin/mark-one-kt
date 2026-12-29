@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 class ScrollState(initial: Double = 0.0) {
     private class Grab(val coordinate: Double, val before: Double, val base: Double)
 
@@ -37,7 +39,7 @@ class ScrollState(initial: Double = 0.0) {
     fun bar(scene: Scene, id: String, name: String, area: Rect, axis: Axis, invalidate: () -> Unit) =
         track(scene, id, name, area, axis, null, invalidate)
 
-    internal fun bar(scene: Scene, id: String, name: String, area: Rect, parent: String?, invalidate: () -> Unit) =
+    @FrameworkApi fun bar(scene: Scene, id: String, name: String, area: Rect, parent: String?, invalidate: () -> Unit) =
         track(scene, id, name, area, Axis.VERTICAL, parent, invalidate)
 
     private fun track(

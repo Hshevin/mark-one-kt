@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 /** Logical content dimensions. The parent applies [Size] and chooses the final width. */
 data class ControlSize(val width: Double, val height: Double, val minimumWidth: Double = width) {
@@ -102,7 +103,7 @@ private class ControlInput(
     override val scrollable get() = onWheel != null
 
     private fun live() = owner.liveInputs && owner.input[id] === this && owner.popup == null &&
-        owner.host?.staleModel != true
+        owner.host?.inputValidity?.staleModel != true
 
     fun focus() {
         if (live()) owner.input.activate(id)

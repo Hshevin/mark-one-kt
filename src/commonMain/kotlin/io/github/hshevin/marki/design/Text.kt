@@ -43,7 +43,7 @@ private fun Ui.copyText(
     }, heightAt = { scene, width ->
         // A wrap may change without moving the outer box. Only the next real paint can
         // establish a reusable set of paragraph lines.
-        if (overflow == Overflow.WRAP) saved?.span?.frame = null
+        if (overflow == Overflow.WRAP) saved?.record?.invalidate()
         lines = if (overflow == Overflow.WRAP) paragraphs.flatMap { scene.wrap(it, style, width, cacheable) } else paragraphs
         if (unbounded) alwaysPaint = lines.indices.filter { lines[it].hasUnboundedInk() }
         lines.size * style.lineHeight

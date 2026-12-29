@@ -3,6 +3,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 import kotlin.math.ceil
 import kotlin.native.concurrent.ThreadLocal
 import kotlin.native.ref.WeakReference
@@ -13,8 +14,8 @@ internal data class TextMeasurementEnvironment(
 )
 
 internal fun Scene.textMeasurementEnvironment(host: Surface?): TextMeasurementEnvironment? {
-    if (nativeSurface !== host || host?.closed == true || !density.isFinite() || density <= 0.0) return null
-    val fonts = (canvas as? TextMeasurementCanvas)?.textMeasurementKey ?: return null
+    if (contentSurface !== host || host?.closed == true || !density.isFinite() || density <= 0.0) return null
+    val fonts = textMetricsKey ?: return null
     return TextMeasurementEnvironment(Measuring.thread, fonts, density)
 }
 
@@ -22,12 +23,11 @@ internal fun Scene.textMeasurementEnvironment(host: Surface?): TextMeasurementEn
 @ThreadLocal
 private object Measuring {
     val thread = Any()
-    var canvas: Canvas? = null
-    var cache: TextMeasurements? = null
+    val scope = MeasurementScope<TextMeasurements>()
 }
 
 internal val Scene.textMeasurements: TextMeasurements?
-    get() = if (measuringCanvas === Measuring.canvas) Measuring.cache else null
+    get() = Measuring.scope[this]
 
 /** Store the two reflows with and without a scrollbar. Only offsets survive a pass. */
 internal class MeasuredLabel(words: String, private val size: Double, private val strong: Boolean, val advance: Double) {
@@ -68,8 +68,6 @@ internal class TextMeasurements {
     val count get() = entries?.count { it != null } ?: 0
 
     fun within(scene: Scene, host: Surface?, draw: () -> Unit) {
-        val previous = Measuring.cache
-        val canvas = Measuring.canvas
         // A preview may re-enter this same region through an intermediate nested region.
         val nested = active
         val next = if (nested) null else scene.textMeasurementEnvironment(host)
@@ -78,16 +76,12 @@ internal class TextMeasurements {
             environment = next
         }
         active = true
-        Measuring.cache = if (next == null) null else this
-        Measuring.canvas = scene.measuringCanvas
         var complete = false
         try {
-            draw()
+            Measuring.scope.within(scene, if (next == null) null else this, draw)
             complete = true
         } finally {
             active = nested
-            Measuring.canvas = canvas
-            Measuring.cache = previous
             if (!complete || host?.closed == true) clear()
             else if (host != null && entries != null && lifetime == null) lifetime = host.whenClosed(::clear)
         }

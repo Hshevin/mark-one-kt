@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 /** The five editable values in a [ColorPickerState]. */
 enum class ColorInput(internal val title: String) {
@@ -133,10 +134,10 @@ class ColorPickerState(
     /** For a raw Scene attached to a Surface. A UiState already forwards this command. */
     fun fieldKey(host: Surface, field: TextField, event: Key): Boolean {
         if (event.name != "escape" || host.editing !== field || field !in editors) return false
-        if (host.staleModel) return true
+        if (host.inputValidity.staleModel) return true
         val token = session
         host.finishText()
-        if (!host.closed && !host.staleModel && token == session) cancel()
+        if (!host.closed && !host.inputValidity.staleModel && token == session) cancel()
         return true
     }
 

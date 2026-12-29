@@ -56,6 +56,7 @@ kotlin {
         }
     }
     sourceSets {
+        all { languageSettings.optIn("io.github.hshevin.marki.spi.FrameworkApi") }
         commonTest.dependencies { implementation(kotlin("test")) }
     }
 }

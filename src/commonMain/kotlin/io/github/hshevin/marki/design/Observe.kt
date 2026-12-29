@@ -3,6 +3,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.native.concurrent.ThreadLocal
 import kotlin.reflect.KProperty
@@ -142,7 +143,7 @@ internal class StateReads {
  * Call [clear] when unmounting a region. Closing the surface releases it automatically.
  */
 class UiObservation(private val host: Surface) {
-    constructor(window: Window) : this(window.surface)
+    constructor(window: Window) : this(window.contentSurface)
 
     private val thread = Reading.thread
     private var subscriptions: Map<ObservableState<*>, Rect?> = emptyMap()

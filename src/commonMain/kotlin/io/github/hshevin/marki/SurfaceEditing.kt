@@ -1,7 +1,9 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 /** A command is bound to one focus request, including the gap before its first placement. */
-internal class EditRequest(val field: TextField, val transient: Boolean)
+internal class EditRequest(val field: TextField, val transient: Boolean) : EditIdentity
 
 /** Owns the editor and the field registry for one Surface. Placement exists only while
  * attached. The native token is never reused when a callback reopens the same TextField. */

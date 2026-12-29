@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 /** Shorthand for one standalone window. Use UiState directly to share a window with existing content. */
 fun DesignSystem.content(window: Window, body: Ui.() -> Unit): WindowContent {
@@ -22,7 +23,7 @@ class UiState(
     internal val host: Surface? = null, private val regionId: String = "ui", animate: Boolean = true,
 ) : SurfaceContent {
     constructor(window: Window, regionId: String = "ui", animate: Boolean = true) :
-        this(window.surface, regionId, animate)
+        this(window.contentSurface, regionId, animate)
 
     /** Manual playback. Advance [clock] and paint explicitly. No automatic frame requests. */
     constructor(clock: MotionClock, host: Surface? = null, regionId: String = "ui") :
@@ -47,11 +48,8 @@ class UiState(
         private set
     private var timeline = host?.let { Timeline(it::invalidateObserved) }
     private var lifetime: Cancellation? = null
-    private var inputOwner: InputOwner? = null
-    private var generation: Long? = null
-    internal val liveInputs get() = inputOwner?.live == true && host?.closed != true &&
-        (host?.hasModal != true || host.modalInput === inputOwner) &&
-        host?.frameRecovery?.failed != true && generation == host?.frameRecovery?.generation
+    private val binding = RegionBinding(host, input)
+    internal val liveInputs get() = binding.active
     internal var popup: Popup? = null
         private set
 
@@ -78,7 +76,7 @@ class UiState(
         observer: LayoutObserver?, body: Ui.() -> Unit,
     ) {
         if (host?.closed == true || host?.frameRecovery?.failed == true) return
-        if (generation != null && generation != host?.frameRecovery?.generation) {
+        if (binding.rejected) {
             // A failed native presentation withdraws actions, not the mount. A still
             // declared field can resume its own editor and IME session on retry.
             input.clear()
@@ -88,8 +86,7 @@ class UiState(
         textMeasurements.within(scene, host) {
             if (observation != null) {
                 observation.layout { render(scene, bounds, popupBounds, theme, observer, body) }
-                observation.compareInk = scene.nativeSurface === host && scene.layer == null &&
-                    !scene.capturesLayer && !scene.suspendNative
+                observation.compareInk = scene.contentSurface === host && scene.directDrawing
             } else previewReads { render(scene, bounds, popupBounds, theme, observer, body) }
         }
     }
@@ -99,11 +96,17 @@ class UiState(
     ) {
         if (bounds.w <= 0 || bounds.h <= 0) return clear()
         check(!collecting) { "A UiState cannot paint itself recursively" }
-        val surface = scene.nativeSurface ?: host
-        val current = inputOwner?.takeIf { it.matches(scene.inputOwner, surface) }
-            ?: InputOwner(scene.inputOwner, surface)
+        binding.declare(scene, opaque = popupBounds == null) { owner, reuse ->
+            declare(scene, bounds, popupBounds, theme, observer, body, owner, reuse)
+        }
+    }
+
+    private fun declare(
+        scene: Scene, bounds: Rect, popupBounds: Rect?, theme: Theme, observer: LayoutObserver?, body: Ui.() -> Unit,
+        current: RegionLifetime, reuse: Boolean,
+    ): Boolean {
         val subject = scene.scoped(null)
-        val pass = RegionPass(regions, textMeasurements.environment, subject, current === inputOwner)
+        val pass = RegionPass(regions, textMeasurements.environment, subject, reuse)
         val local = locals.Pass(current, subject)
         val previousPopup = popup
         val previousAnchor = previousPopup?.anchor
@@ -116,19 +119,17 @@ class UiState(
         effects?.begin(transitions?.now ?: 0L)
         val registry = IdRegistry(regionId, effects, reduced, pass)
         registry.locals = local
-        val registration = scene.Registration(current)
         var staged = false
         var published = false
         collecting = true
         input.begin()
         try {
-            // Reserve the parent before children paint. Registration rollback also withdraws
-            // a failed subtree, and the table is published only after the entire layout.
-            if (host != null && scene.nativeSurface === host && !scene.delegatedInput)
-                host.regions.mount(current, input, opaque = popupBounds == null)
             contents(scene, bounds, popupBounds, theme, observer, body, registry)
             effects?.end()
-            if (host?.closed == true || pass.cancelled) return clear()
+            if (host?.closed == true || pass.cancelled) {
+                clear()
+                return false
+            }
             transitions?.end(effects?.running == true)
             pass.commit(textMeasurements.environment)
             input.publish(scene, bounds, popupBounds)
@@ -136,15 +137,10 @@ class UiState(
                 dialogs.present || popup != null) {
                 if (lifetime == null && host != null) lifetime = host.whenClosed(::clear)
             } else endLifetime()
-            published = true
-            val previous = inputOwner
-            inputOwner = current
-            generation = host?.frameRecovery?.generation
-            if (previous !== current) previous?.retire()
-            if (local.needed && host != null && scene.nativeSurface === host) {
+            if (local.needed && host != null && scene.contentSurface === host) {
                 local.stage()
                 staged = host.onLayoutResult { success ->
-                    if (!success && inputOwner === current) {
+                    if (!success && binding.owns(current)) {
                         // The failed declaration may have captured a value we are about to
                         // dispose. Rebuild its routes and measurements on the next attempt.
                         regions.clear()
@@ -155,6 +151,8 @@ class UiState(
                     local.finish(success)
                 }
             }
+            published = true
+            return true
         } catch (failure: Throwable) {
             pass.abort()
             if (!pass.cancelled) {
@@ -168,7 +166,6 @@ class UiState(
             transitions?.clear()
             throw failure
         } finally {
-            registration.finish(published)
             collecting = false
             input.finish()
             rollback.clear()
@@ -233,14 +230,11 @@ class UiState(
 
     private fun dismiss() { popup = null }
 
-    internal fun selectRegion(wheel: Boolean = false) { host?.regions?.select(inputOwner, wheel) }
-    internal fun unmount(owner: InputOwner) { if (owner === inputOwner) clear() }
-
-    private fun offered() = host?.regions?.offer(input) != false
-    override fun fieldKey(field: TextField, event: Key) = offered() && input.fieldKey(field, event)
-    override fun key(event: Key) = offered() && input.key(event)
+    internal fun selectRegion(wheel: Boolean = false) = binding.select(wheel)
+    override fun fieldKey(field: TextField, event: Key) = binding.offered() && input.fieldKey(field, event)
+    override fun key(event: Key) = binding.offered() && input.key(event)
     override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
-        if (!zoom && offered()) input.scroll(at, dx, dy)
+        if (!zoom && binding.offered()) input.scroll(at, dx, dy)
     }
 
     override fun blur() {
@@ -252,9 +246,6 @@ class UiState(
 
     /** Withdraw the region's live inputs and release its state, row providers and menu callbacks. */
     fun clear() {
-        val owner = inputOwner
-        inputOwner = null
-        generation = null
         textMeasurements.clear()
         dialogs.clear()
         input.clear()
@@ -266,6 +257,6 @@ class UiState(
         dismiss()
         transitions?.clear()
         scroll.layout(0.0, 0.0)
-        try { owner?.retire() } finally { locals.clear() }
+        try { binding.clear() } finally { locals.clear() }
     }
 }

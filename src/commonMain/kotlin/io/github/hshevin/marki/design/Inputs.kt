@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 /** 单行搜索框。跨帧保留 TextField，在 onChange 或 onSubmit 中处理业务。 */
 fun Ui.searchField(field: TextField, size: Size = Size.Natural) {
@@ -35,11 +36,7 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
             (at.h - 2 * inset).coerceAtLeast(0.0))
         val style = FieldStyle(theme.dark, colors.surface, colors.text)
         if (host != null) {
-            val visible = host.namedField(scene, field, edit, style, id)
-            if (visible != null && host.editing !== field) {
-                scene.shield("$id.focus", at) { host.focus(field) }
-                scene.fieldHit(field, visible, id) { host.focus(field) }
-            }
+            host.placeField(scene, id, field, at, edit, style) { host.focus(field) }
         } else if (scene.describing) {
             scene.describe(ControlInfo(id, edit, field.label, Role.FIELD, readOnly = field.readOnly, password = field.password))
         }

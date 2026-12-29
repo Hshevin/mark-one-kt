@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 import kotlin.reflect.KClass
 
 /** 按稳定 ID 复用纵向子树。块内直接读取 stateOf。普通参数、动作和状态对象的替换放入不可变的 inputs，没有时传 Unit。 */
@@ -138,10 +139,10 @@ internal class RegionPass(
         if (host == null) return
         // A borrowed or detached scene has no proven coordinates in this Surface. It must not
         // advance the reference frame for the next real paint.
-        if (scene.nativeSurface !== host) return host.expandDamage()
-        val full = redrawAll || overlay || scene.layer != null || scene.capturesLayer || scene.suspendNative
+        if (scene.contentSurface !== host) return host.expandDamage()
+        val full = redrawAll || overlay || !scene.directDrawing
         if (full || store.paintedTheme != null && store.paintedTheme != theme) host.expandDamage()
-        if (!scene.layoutOnly) paintedTheme = theme
+        if (!scene.measuringLayout) paintedTheme = theme
         if (active.isEmpty() && store.painted.isEmpty()) return
         val clip = if (full) null else scene.nativeClip(bounds)
         val origin = scene.offset + bounds.topLeft
@@ -155,8 +156,8 @@ internal class RegionPass(
         }
         val moved = store.painted != next
         if (moved && !full) host.expandDamage()
-        if (!scene.layoutOnly || !moved) hints = next
-        if (!scene.layoutOnly) painted = next
+        if (!scene.measuringLayout || !moved) hints = next
+        if (!scene.measuringLayout) painted = next
     }
 
     fun commit(finalEnvironment: Any?) {

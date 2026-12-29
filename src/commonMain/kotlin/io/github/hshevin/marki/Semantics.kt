@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 /** The order is part of the bridge in window.h. Zero is reserved for the host and first query. */
 enum class Role { BUTTON, ITEM, DRAG_HANDLE, TEXT, FIELD, MENU, MENU_ITEM, LIST, SCROLL_BAR, GROUP, STATUS, CHECK_BOX, SPLITTER }
 enum class Act { PRESS, FOCUS, SET_TEXT, INCREMENT, DECREMENT, REVEAL, DISMISS, SET_VALUE }
@@ -14,7 +16,8 @@ private val adjustments = setOf(Act.INCREMENT, Act.DECREMENT, Act.SET_VALUE)
 private val sliderActions = adjustments + Act.FOCUS
 
 /** Use the live position for consecutive requests in the same frame. Never retain the scene. */
-internal fun Scene.adjustable(
+@FrameworkApi
+fun Scene.adjustable(
     id: String, name: String, at: Rect, role: Role, range: ControlRange, parent: String?,
     position: () -> Double, hint: String? = null, change: (Double) -> Unit,
 ) {

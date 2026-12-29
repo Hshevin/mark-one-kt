@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 /** A system editor keeps its selection and undo history when the field moves or changes appearance. */
 data class FieldStyle(val dark: Boolean, val background: Rgba, val foreground: Rgba, val selectAll: Boolean = false)
 
@@ -68,7 +70,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private var results: LayoutResults? = null
 
     /** A mounted region must survive a later sibling failing or being withdrawn. */
-    internal fun onLayoutResult(action: (Boolean) -> Unit): Boolean {
+    @FrameworkApi
+    fun onLayoutResult(action: (Boolean) -> Unit): Boolean {
         if (!drawing || closed) return false
         val batch = results ?: LayoutResults().also { results = it }
         batch.add(action)
@@ -162,7 +165,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     }
     internal val lastPaint get() = updates.paint.last
     internal fun redraw() = updates.redraw()
-    internal fun invalidateContent() = updates.contentChanged()
+    @FrameworkApi
+    fun invalidateContent() = updates.contentChanged()
 
     override val semantics get() = access.snapshot
     /** Live keyboard/reader focus for visual feedback during paint, before publishing this frame. */
@@ -225,7 +229,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
     }
 
-    internal fun refreshActions() = updates.refresh()
+    @FrameworkApi
+    fun refreshActions() = updates.refresh()
 
     internal fun retireInputs() {
         if (closed) return
@@ -254,20 +259,25 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Include both the old and new logical bounds. Requests in one turn are merged. */
     fun invalidateArea(area: Rect) = updates.changed(area, checkLayout = false)
 
-    internal fun observedValueChanged(area: Rect?, compareInk: Boolean) {
+    @FrameworkApi
+    fun observedValueChanged(area: Rect?, compareInk: Boolean) {
         if (frameRecovery.modelChanged()) updates.changed(null, checkLayout = false)
         else invalidateObserved(area, compareInk)
     }
 
-    internal fun invalidateObserved() = invalidateObserved(null)
-    internal fun invalidateObserved(area: Rect?, compareInk: Boolean = false) =
+    @FrameworkApi
+    fun invalidateObserved() = invalidateObserved(null)
+    @FrameworkApi
+    fun invalidateObserved(area: Rect?, compareInk: Boolean = false) =
         updates.changed(area, checkLayout = true, compareInk = compareInk)
 
     internal fun repaintNativeChild() = updates.repaint()
-    internal fun expandDamage(area: Rect? = null) = updates.paint.expand(area)
+    @FrameworkApi
+    fun expandDamage(area: Rect? = null) = updates.paint.expand(area)
     internal fun flushRedraw() = updates.flush()
 
-    internal fun whenClosed(release: () -> Unit): Cancellation {
+    @FrameworkApi
+    fun whenClosed(release: () -> Unit): Cancellation {
         if (closed) {
             release()
             return Cancellation {}

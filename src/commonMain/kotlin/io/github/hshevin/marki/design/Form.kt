@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 internal class FormInput(
     val editor: TextField, val hint: String?, val validate: (String) -> String?,
@@ -53,7 +54,7 @@ internal class FormAction(
         val state = owner ?: return
         if (state.input[id] !== this) return
         val host = state.host
-        if (host?.closed == true || host?.staleModel == true || !enabled || state.popup != null) return
+        if (host?.closed == true || host?.inputValidity?.staleModel == true || !enabled || state.popup != null) return
         val invalid = inputs.firstOrNull { it.error() != null }
         if (invalid != null) {
             host?.focus(invalid.editor, selectAll = true)
@@ -61,7 +62,7 @@ internal class FormAction(
         }
         if (host?.focused != null) host.finishText()
         // A field's onEnd may replace the entire form or open a different dialog.
-        if (host?.closed == true || host?.focused != null || host?.staleModel == true) return
+        if (host?.closed == true || host?.focused != null || host?.inputValidity?.staleModel == true) return
         host?.refreshActions()
         // A synchronous input layout may have committed a different set of form actions.
         val current = state.input[id] as? FormAction ?: return

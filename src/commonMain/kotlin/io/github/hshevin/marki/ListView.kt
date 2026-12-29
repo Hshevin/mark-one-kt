@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 import kotlin.math.ceil
 
 class ListRow(
@@ -12,7 +14,7 @@ class ListView(val scroll: ScrollState = ScrollState()) {
 
     /** A paint can consume a reveal requested before the list had a viewport. Roll back both
      * the viewport and that one-shot request if a later sibling aborts the frame. */
-    internal fun checkpoint(): () -> Unit {
+    @FrameworkApi fun checkpoint(): () -> Unit {
         val reveal = pendingReveal
         val restore = scroll.checkpoint()
         return {
@@ -100,7 +102,7 @@ class ListView(val scroll: ScrollState = ScrollState()) {
 }
 
 /** Reuse the live scroll object for pointer capture, including a drag spanning multiple frames. */
-internal fun ScrollState.checkpoint(): () -> Unit {
+@FrameworkApi fun ScrollState.checkpoint(): () -> Unit {
     val position = offset
     val height = viewport
     val content = maximum + height

@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -23,7 +24,7 @@ internal class PaintClip(scene: Scene, box: Rect) {
         val origin = scene.offset
         pixels = when {
             visible == null -> Rect(0.0, 0.0, 0.0, 0.0)
-            scene.layoutOnly || scale <= 0 || !scale.isFinite() -> visible.translate(-origin.x, -origin.y)
+            scene.measuringLayout || scale <= 0 || !scale.isFinite() -> visible.translate(-origin.x, -origin.y)
             else -> {
                 val x = floor(visible.left * scale) / scale
                 val y = floor(visible.top * scale) / scale

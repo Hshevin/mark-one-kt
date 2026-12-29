@@ -1,12 +1,15 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 /**
  * Coordinates grow right/down from the primary screen's top left. Origins and screen work areas
  * use the native desktop grid (AppKit points, Win32 physical pixels, GDK logical coordinates).
  * Client widths, heights and local points are always logical. Convert a point through both
  * windows, never by multiplying a global origin by a window's density.
  */
-internal data class DesktopFrame(
+@FrameworkApi
+data class DesktopFrame(
     val bounds: Rect, val unitsPerPoint: Double, val visible: Boolean = true, val order: Int = 0,
 ) {
     init { require(unitsPerPoint.isFinite() && unitsPerPoint > 0.0) }
@@ -19,7 +22,8 @@ internal data class DesktopFrame(
     }
 }
 
-internal data class DesktopScreen(val work: Rect, val unitsPerPoint: Double) {
+@FrameworkApi
+data class DesktopScreen(val work: Rect, val unitsPerPoint: Double) {
     init { require(unitsPerPoint.isFinite() && unitsPerPoint > 0.0 && work.w > 0.0 && work.h > 0.0) }
 
     /** Fit a client origin in desktop units and a logical size to the destination monitor. */

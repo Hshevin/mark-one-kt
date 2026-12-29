@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 import kotlin.math.ceil
 
 /** Native windows have an independent Surface and input lifetime. The main and child views share
@@ -10,7 +12,7 @@ internal class DockWindows(
     private val children = linkedMapOf<Int, DockView>()
     private var startup: Cancellation? = null
     private val owner get() = main.window
-    private val desktop get() = owner?.desktop?.takeIf { enabled }
+    private val desktop get() = owner?.takeIf { enabled && it.supportsChildren }
     val available get() = desktop != null
     private fun views() = children.values.toList() + main
     private fun view(key: Int) = if (key == 0) main else children[key]
@@ -32,7 +34,7 @@ internal class DockWindows(
         val key = workspace.layout.detached.firstOrNull { it.root.tabs(id) != null }?.key ?: 0
         view(key)?.let {
             it.input.select(id)
-            it.window?.desktop?.activate()
+            it.window?.activateClient()
         }
     }
 
@@ -40,7 +42,7 @@ internal class DockWindows(
         if (layout.detached.isEmpty()) return layout
         return layout.copy(detached = layout.detached.map { saved ->
             val view = children[saved.key] ?: return@map saved
-            val frame = view.window?.desktop?.frame
+            val frame = view.window?.desktopFrame
             val actual = when {
                 frame != null && frame.visible -> frame.bounds
                 frame == null -> saved.bounds.copy(w = view.bounds.w, h = view.bounds.h)
@@ -52,12 +54,12 @@ internal class DockWindows(
 
     fun detach(id: String): Boolean {
         val host = desktop ?: return false
-        val frame = host.frame
+        val frame = host.desktopFrame
         val point = frame?.toDesktop(main.origin + Pt(64.0, 64.0)) ?: Pt.ZERO
         val minimum = workspace.panels[id]?.minimum ?: return false
         val at = Rect(point.x, point.y, maxOf(280.0, minimum.x), maxOf(340.0, minimum.y))
         val group = DockTabs(listOf(id))
-        val bounds = host.screen(point)?.fit(at) ?: at
+        val bounds = host.screenAt(point)?.fit(at) ?: at
         return workspace.update(workspace.layout.move(group, DockDrop.Free(bounds, true)))
     }
 
@@ -65,11 +67,11 @@ internal class DockWindows(
         // Avoid native screen and stacking queries for ordinary in-window drags.
         if (children.isEmpty() && from === main && from.bounds.contains(point)) return session.over(from, point)
         val host = desktop ?: return session.over(from, point)
-        val source = from.window?.desktop?.frame
+        val source = from.window?.desktopFrame
         val global = source?.toDesktop(from.origin + point)
         if (global != null) {
             val hit = views().mapNotNull { view ->
-                val frame = if (view === from) source else view.window?.desktop?.frame ?: return@mapNotNull null
+                val frame = if (view === from) source else view.window?.desktopFrame ?: return@mapNotNull null
                 if (frame.contains(global)) view to frame else null
             }.minByOrNull { it.second.order }
             if (hit != null) {
@@ -84,7 +86,7 @@ internal class DockWindows(
             if (from.bounds.contains(point) || from.key != 0) return session.over(from, point)
         }
 
-        val screen = global?.let(host::screen)
+        val screen = global?.let(host::screenAt)
         val scale = screen?.unitsPerPoint ?: 1.0
         val origin = global ?: Pt.ZERO
         val free = session.freeBounds(Pt.ZERO)
@@ -98,7 +100,7 @@ internal class DockWindows(
 
     /** A layout saved on a desktop can be opened by an embedded single-surface consumer. */
     fun adapt(saved: DockLayout): DockLayout {
-        val starting = owner?.surface?.let { it.relayout == null && !it.closed } == true
+        val starting = owner?.creatingContent == true
         if (saved.detached.isEmpty() || available || enabled && starting) return saved
         var root = saved.root
         for (frame in saved.detached) root = DockSplit(DockSide.RIGHT, frame.bounds.w, frame.root, root)
@@ -112,7 +114,7 @@ internal class DockWindows(
         val edits = mutableListOf<Pair<String, TextField>>()
         for (view in views()) {
             if (main.retired || workspace.layout !== before) break
-            val surface = view.window?.surface ?: continue
+            val surface = view.window?.contentSurface ?: continue
             val field = surface.editing ?: continue
             val id = view.editingPanel(field, before) ?: continue
             val tabs = before.tabs(id) ?: continue
@@ -143,7 +145,7 @@ internal class DockWindows(
             return true
         }
         val root = owner ?: return false
-        if (root.surface.relayout == null && !root.surface.closed) {
+        if (root.creatingContent) {
             // SystemWindow obtains its native handle after the application's content factory returns.
             // Coalesce multiple presets and roll back to the last layout with real hosts, never
             // to a superseded startup request that has no windows of its own.
@@ -157,11 +159,11 @@ internal class DockWindows(
             }
             return true
         }
-        val host = desktop ?: return next.detached.isEmpty()
+        if (desktop == null) return next.detached.isEmpty()
         val created = mutableListOf<DockView>()
         for (frame in next.detached) {
             if (frame.key in children) continue
-            val child = open(host, root, frame)
+            val child = open(root, frame)
             if (child == null) {
                 for (added in created) retire(added)
                 return false
@@ -176,23 +178,23 @@ internal class DockWindows(
             else {
                 view.dismiss()
                 if (view !in created && (restoring || frame.bounds != previous.frame(view.key)?.bounds))
-                    view.window?.desktop?.place(frame.bounds)
+                    view.window?.positionClient(frame.bounds)
             }
         }
         return true
     }
 
-    private fun open(host: DesktopWindow, root: Window, frame: DockFrame): DockView? {
+    private fun open(root: Window, frame: DockFrame): DockView? {
         val min = workspace.geometry.minimum(frame.root)
         val bounds = frame.bounds
         val at = bounds.copy(w = maxOf(bounds.w, min.x), h = maxOf(bounds.h, min.y))
-        val fit = host.screen(at.topLeft)?.fit(at) ?: at
+        val fit = root.screenAt(at.topLeft)?.fit(at) ?: at
         val width = ceil(fit.w).toInt().coerceAtLeast(1)
         val height = ceil(fit.h).toInt().coerceAtLeast(1)
-        val options = WindowOptions(root.options.id, "${root.options.title} · 面板 ${frame.key}",
-            width, height, minOf(width, ceil(min.x).toInt()), minOf(height, ceil(min.y).toInt()), root.options.colors)
+        val options = WindowOptions(root.contentOptions.id, "${root.contentOptions.title} · 面板 ${frame.key}",
+            width, height, minOf(width, ceil(min.x).toInt()), minOf(height, ceil(min.y).toInt()), root.contentOptions.colors)
         lateinit var view: DockView
-        val child = host.openChild(options, fit) { win ->
+        val child = root.createChild(options, fit) { win ->
             win.appearance = root.appearance
             view = DockView(workspace, frame.key, win)
             object : WindowContent, SurfaceContent by view.input {
@@ -209,13 +211,13 @@ internal class DockWindows(
                     if (children[frame.key] !== view) return
                     children.remove(frame.key)
                     view.retire()
-                    if (root.surface.closed || !root.surface.acceptingInput) return
+                    if (!root.acceptsContent) return
                     val members = workspace.layout.detached.find { it.key == frame.key }?.root?.panels() ?: return
                     workspace.update(workspace.layout.close(members.toSet()))
                 }
             }
         }
-        return if (child == null || child.surface.closed) null else view
+        return if (child == null || child.contentSurface.closed) null else view
     }
 
     private fun retire(view: DockView) {

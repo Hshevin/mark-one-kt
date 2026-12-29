@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 /** Current host of a panel. Use [window] for text fields and dialogs after a panel changes windows.
  * A standalone Controls/Surface host need not supply a Window. */
 class PanelContext internal constructor(

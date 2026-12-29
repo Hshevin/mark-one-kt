@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 import kotlin.math.round
 import kotlin.math.roundToInt
 
@@ -47,7 +48,7 @@ fun Scene.colorPicker(
 ) {
     require(id.isNotBlank())
     paintPicker(id, area, picker, colors, colors.paper.luminance() < .5,
-        if (onEdit == null) nativeSurface else null, onEdit)
+        if (onEdit == null) contentSurface else null, onEdit)
 }
 
 private fun Scene.paintPicker(
@@ -146,19 +147,16 @@ private fun Scene.pickerField(
     val edit = Rect(box.x + 6, box.y + 2, box.w - 12, box.h - 4)
     val session = picker.session
     if (host != null) {
-        val at = host.namedField(this, field, edit, FieldStyle(dark, ink.paper, ink.text), id)
-        if (at != null && host.editing !== field) {
-            val focusField = { if (session == picker.session) host.focus(field, selectAll = true) }
-            shield("$id.focus", box, focusField)
-            fieldHit(field, at, id, focusField)
+        host.placeField(this, id, field, box, edit, FieldStyle(dark, ink.paper, ink.text)) {
+            if (session == picker.session) host.focus(field, selectAll = true)
         }
     } else {
         val at = nativeClip(edit) ?: return
-        if (onEdit != null && layer == null) shield(id, box) {
+        if (onEdit != null && inputProjection == null) shield(id, box) {
             if (session == picker.session) onEdit(input, at)
         }
         if (describing) describe(ControlInfo(id, edit, input.title, Role.FIELD, value = field.text,
-            enabled = onEdit != null && layer == null)) { act, text ->
+            enabled = onEdit != null && inputProjection == null)) { act, text ->
             if (session != picker.session || onEdit == null) false else when (act) {
                 Act.FOCUS, Act.PRESS -> { onEdit(input, at); true }
                 Act.SET_TEXT -> { if (text == null) false else { picker.edit(input, text); true } }
@@ -176,7 +174,7 @@ private fun Scene.pickerTrack(
     val color = picker.draft
     val rail = Rect(box.x + 8, box.centerY - 5, box.w - 16, 10.0)
     if (rail.w < 1) return
-    if (!layoutOnly) {
+    if (!measuringLayout) {
         fill(rail.outset(1.0), ink.hairline)
         if (input == ColorInput.ALPHA) checker(rail)
         val count = (rail.w * density).roundToInt().coerceIn(2, 96)
@@ -214,7 +212,7 @@ private fun Scene.pickerTrack(
 }
 
 private fun Scene.swatch(at: Rect, color: Rgba, ink: Colors) {
-    if (layoutOnly) return
+    if (measuringLayout) return
     fill(at.outset(1.0), ink.outline)
     if (color.a < 255) checker(at)
     fill(at, color)

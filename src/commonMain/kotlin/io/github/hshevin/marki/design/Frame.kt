@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 /** The only design object that borrows a Scene. Event handlers must capture UiState instead. */
 internal class Frame(
@@ -8,7 +9,7 @@ internal class Frame(
     private val overlay: Rect? = null,
 ) {
     val viewport = Rect(0.0, 0.0, area.w, area.h)
-    private val focus = if (state.popup == null) state.host?.focusedNode else null
+    private val focus = if (state.popup == null) state.host?.visualFocus else null
     private var clip: PaintClip? = null
     internal val paintViewport get() = clip?.pixels
 
@@ -23,7 +24,7 @@ internal class Frame(
     // the input clip in its original coordinates, so it cannot bound the transformed ink.
     private inline fun clipped(box: Rect, draw: () -> Unit) {
         val previous = clip
-        clip = if (observer != null || scene.layer != null || scene.capturesLayer || scene.suspendNative) null
+        clip = if (observer != null || !scene.directDrawing) null
             else PaintClip(scene, box)
         try { draw() } finally { clip = previous }
     }
@@ -39,13 +40,9 @@ internal class Frame(
         } else if (layout != null) {
             val box = node.bounds
             if (box.w <= 0 || box.h <= 0) return
-            scene.canvas.save()
-            try {
-                scene.canvas.clip(box)
-                scene.groupLayer(box, null, null) {
-                    clipped(box) { paintContent(node, parent, background) }
-                }
-            } finally { scene.canvas.restore() }
+            scene.clippedGroup(box) {
+                clipped(box) { paintContent(node, parent, background) }
+            }
         } else paintContent(node, parent, background)
     }
 
@@ -53,7 +50,7 @@ internal class Frame(
 
     fun bind(id: String, box: Rect, target: InputTarget, subject: String? = null) {
         if (!scene.acceptsInput) return
-        val route = InputRoute(id, scene.scoped(subject), target, ancestor, scene.nativeClip(box), scene.layer)
+        val route = InputRoute(id, scene.scoped(subject), target, ancestor, scene.nativeClip(box), scene.inputProjection)
         state.input.bind(route)
         ancestor = route
     }

@@ -1,17 +1,19 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 /**
  * A composited subscene has its own clip and maps onto its parent. Retain only
  * immutable geometry in pointer actions, never a Scene or a rendering context.
  */
 internal class SceneLayer(
     private val transform: Affine, private val clip: Rect?, private val outer: SceneLayer?,
-) {
+) : InputProjection {
     private val inverse = transform.inverted()
 
     private fun unmap(point: Pt): Pt = inverse.map(outer?.unmap(point) ?: point)
 
-    fun inside(point: Pt, area: Rect): Boolean {
+    override fun inside(point: Pt, area: Rect): Boolean {
         val local = outer?.unmap(point) ?: point
         return (clip == null || clip.contains(local)) && area.contains(inverse.map(local)) &&
             (outer == null || outer.inClip(point))
@@ -20,7 +22,7 @@ internal class SceneLayer(
     private fun inClip(point: Pt): Boolean =
         (clip == null || clip.contains(outer?.unmap(point) ?: point)) && (outer == null || outer.inClip(point))
 
-    fun project(area: Rect, visibleOnly: Boolean = true): Rect? {
+    override fun project(area: Rect, visibleOnly: Boolean): Rect? {
         var corners = listOf(area.topLeft, Pt(area.right, area.top), Pt(area.right, area.bottom), Pt(area.left, area.bottom))
         var current: SceneLayer? = this
         while (current != null) {

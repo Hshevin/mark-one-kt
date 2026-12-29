@@ -4,7 +4,8 @@ package io.github.hshevin.marki
 data class WorkspaceStyle(val header: Double = 32.0, val accent: Rgba? = null) {
     init { require(header in headerRange) }
 
-    internal companion object {
+    companion object {
+        /** Supported tab strip heights in logical units. */
         val headerRange = 22.0..96.0
     }
 }

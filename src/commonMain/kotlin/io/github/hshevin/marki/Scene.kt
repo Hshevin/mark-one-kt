@@ -1,13 +1,15 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 import kotlin.native.ref.WeakReference
 
 /** Shared by inputs of a mounted declaration. Never retain the declaration or its drawing scene. */
 @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
-internal class InputOwner(val parent: InputOwner?, surface: Surface?) {
+internal class InputOwner(val parent: InputOwner?, surface: Surface?) : RegionLifetime {
     private val host = surface?.let { WeakReference(it) }
     private var retired = false
-    val live: Boolean get() = !retired && parent?.live != false
+    override val live: Boolean get() = !retired && parent?.live != false
 
     fun matches(outer: InputOwner?, surface: Surface?) = live && parent === outer && host?.get() === surface
 
@@ -52,7 +54,7 @@ open class Scene(
     internal var capturesLayer = false
     private var layerDepth = 0
     private var origin = Pt.ZERO
-    internal val offset get() = origin
+    @FrameworkApi val offset get() = origin
     private var limit: Rect? = null
     private var drawingOutsideInput = false
     internal val paintLimit get() = limit
@@ -61,7 +63,7 @@ open class Scene(
         private set
     internal var modalKey: String? = null
         private set
-    internal var acceptsInput = true
+    @FrameworkApi var acceptsInput = true
         private set
     private var descriptions: MutableList<ControlInfo>? = null
 
@@ -83,7 +85,8 @@ open class Scene(
 
     /** Borrow only the current collect pass. A transformed or captured subscene owns
      * its own sink and keeps its local paint order. */
-    internal fun foreground(draw: () -> Unit) {
+    @FrameworkApi
+    fun foreground(draw: () -> Unit) {
         val root = rootOrigin
         val clip = limit
         if (root == null || clip == null || layoutOnly || layer != null || capturesLayer ||
@@ -128,7 +131,8 @@ open class Scene(
     }
 
     /** Effective subject for the current scope, shared by painting and control registration. */
-    internal fun scoped(subject: String?): String? {
+    @FrameworkApi
+    fun scoped(subject: String?): String? {
         val prefix = scope ?: return subject
         return if (subject == null) prefix else "${prefix.length}:$prefix$subject"
     }
@@ -210,7 +214,8 @@ open class Scene(
     fun modal() = beginModal(null)
 
     /** A named dialog opts in to normal F6 navigation. Menus keep their own keyboard model. */
-    internal fun beginModal(key: String?) {
+    @FrameworkApi
+    fun beginModal(key: String?) {
         if (drawingOutsideInput) return
         paintTrace?.complex()
         modalDepth++
@@ -226,7 +231,8 @@ open class Scene(
     internal var delegatedInput = false
         private set
 
-    internal fun inputGroup(subject: String, draw: () -> Unit) {
+    @FrameworkApi
+    fun inputGroup(subject: String, draw: () -> Unit) {
         val before = acceptsInput
         val delegated = delegatedInput
         delegatedInput = true
@@ -236,7 +242,8 @@ open class Scene(
         }
     }
 
-    internal fun modalLayer(draw: () -> Unit): Boolean {
+    @FrameworkApi
+    fun modalLayer(draw: () -> Unit): Boolean {
         val before = modalDepth
         draw()
         if (modalDepth == before) return false
@@ -260,7 +267,8 @@ open class Scene(
     }
 
     /** Cover lower hits but retain the Surface's raw gesture. Declare before child controls. */
-    internal fun passiveArea(id: String, area: Rect) {
+    @FrameworkApi
+    fun passiveArea(id: String, area: Rect) {
         addHit(Hit(id, visible(area) ?: return, id, Role.ITEM, passive = true, subject = scope))
     }
 
@@ -293,11 +301,13 @@ open class Scene(
 
     protected fun absolute(area: Rect) =
         if (origin.x == 0.0 && origin.y == 0.0) area else area.translate(origin.x, origin.y)
-    internal fun nativeClip(area: Rect) = visible(area)
+    @FrameworkApi
+    fun nativeClip(area: Rect) = visible(area)
 
     /** Later pointer targets can cover a scroll owner. Share geometry only, never actions. */
-    internal val hitCount get() = targets.size
-    internal fun hitRegionsSince(index: Int, record: (Rect, ((Pt) -> Boolean)?) -> Unit) {
+    @FrameworkApi val hitCount get() = targets.size
+    @FrameworkApi
+    fun hitRegionsSince(index: Int, record: (Rect, ((Pt) -> Boolean)?) -> Unit) {
         for (i in index until targets.size) {
             val hit = targets[i]
             record(hit.at, hit.precise)
@@ -318,7 +328,8 @@ open class Scene(
     }
 
     /** Native editors are child views, so they must not be placed over a floating panel. */
-    internal fun behind(panels: List<Rect>, draw: () -> Unit) {
+    @FrameworkApi
+    fun behind(panels: List<Rect>, draw: () -> Unit) {
         if (panels.isEmpty()) return draw()
         val previous = occluders
         occluders = previous + panels.map { absolute(it) }
@@ -428,7 +439,8 @@ open class Scene(
         if (accessible && describing) record(ControlInfo(id, hit.at, name, hit.role, subject = scope), placed)
     }
 
-    internal fun layoutDrag(
+    @FrameworkApi
+    fun layoutDrag(
         id: String, area: Rect, name: String, cancel: () -> Unit, finish: () -> Unit, move: (Pt) -> Unit,
     ) {
         val before = targets.size
@@ -460,7 +472,8 @@ open class Scene(
             canvas.fill(box, color)
     }
 
-    internal fun circle(center: Pt, radius: Double, color: Rgba) {
+    @FrameworkApi
+    fun circle(center: Pt, radius: Double, color: Rgba) {
         if (paintTrace?.paint(absolute(Rect(center.x - radius, center.y - radius, 2 * radius, 2 * radius)),
                 limit, color, PaintTrace.CIRCLE) != false) canvas.circle(center, radius, color)
     }

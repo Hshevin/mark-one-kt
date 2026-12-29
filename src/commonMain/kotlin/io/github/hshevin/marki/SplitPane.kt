@@ -1,14 +1,16 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 enum class Axis {
     HORIZONTAL, VERTICAL;
 
-    internal val other get() = if (this == HORIZONTAL) VERTICAL else HORIZONTAL
-    internal fun coordinate(p: Pt) = if (this == HORIZONTAL) p.x else p.y
-    internal fun length(box: Rect) = if (this == HORIZONTAL) box.w else box.h
+    @FrameworkApi val other get() = if (this == HORIZONTAL) VERTICAL else HORIZONTAL
+    @FrameworkApi fun coordinate(p: Pt) = if (this == HORIZONTAL) p.x else p.y
+    @FrameworkApi fun length(box: Rect) = if (this == HORIZONTAL) box.w else box.h
 
     /** Offsets are relative to the beginning of the track, in logical units. */
-    internal fun slice(box: Rect, offset: Double, length: Double) = if (this == HORIZONTAL)
+    @FrameworkApi fun slice(box: Rect, offset: Double, length: Double) = if (this == HORIZONTAL)
         Rect(box.x + offset, box.y, length, box.h)
     else Rect(box.x, box.y + offset, box.w, length)
 }
@@ -25,8 +27,8 @@ class SplitPane(
 ) {
     private val area = bounds.copy(w = bounds.w.lengthOrZero(), h = bounds.h.lengthOrZero())
     private val length = axis.length(area)
-    internal val minimum: Double
-    internal val maximum: Double
+    @FrameworkApi val minimum: Double
+    @FrameworkApi val maximum: Double
     val position: Double
     val first: Rect
     val second: Rect

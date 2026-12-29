@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 /** One input/paint surface. Retains geometry and menu state, never a Scene or native drawing context. */
 internal class DockView(val workspace: Workspace, val key: Int, val window: Window?) {
     private val style get() = workspace.style
@@ -41,12 +43,12 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     }
 
     fun editingPanel(field: TextField, layout: DockLayout): String? {
-        val surface = window?.surface ?: return null
-        if (surface.editing !== field || !surface.declares(field)) return null
+        val surface = window?.contentSurface ?: return null
+        if (surface.editing !== field || !surface.includesField(field)) return null
         if (observed === field) return registeredBy
         // Programmatic focus can precede its first focused frame. Use a clipped placement only
         // when a single leaf contains it. An overlap requires a witnessed registration.
-        val point = (surface.editingBounds?.center ?: return null) - origin
+        val point = (surface.activeEditorBounds?.center ?: return null) - origin
         val leaf = workspace.geometry.areas(layout, bounds, key).flatMap { it.leaves }
             .singleOrNull { it.bounds.contains(point) } ?: return null
         if (point.y < leaf.bounds.y + style.header) return null
@@ -55,8 +57,8 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
 
     private fun content(scene: Scene, id: String, box: Rect) {
         val field = observed
-        val surface = window?.surface
-        val watch = field != null && surface != null && !surface.declares(field)
+        val surface = window?.contentSurface
+        val watch = field != null && surface != null && !surface.includesField(field)
         val modal = scene.modalLayer {
             input.registerFields(scene, id) { workspace.paintPanel(id, context, scene, box) }
         }
@@ -64,7 +66,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
             modalOwner = id
             registeredBy = null
         }
-        if (watch && surface.declares(field)) registeredBy = id
+        if (watch && surface.includesField(field)) registeredBy = id
     }
 
     fun paint(scene: Scene, at: Rect) {
@@ -72,7 +74,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         input.clearFields()
         val previousModal = modalOwner
         modalOwner = null
-        observed = pendingFocus?.field ?: window?.surface?.editing
+        observed = pendingFocus?.field ?: window?.contentSurface?.editing
         registeredBy = null
         bounds = Rect(0.0, 0.0, at.w, at.h)
         origin = scene.offset + at.topLeft
@@ -107,7 +109,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
             }
         }
         if (modalOwner != null && previousModal != modalOwner) {
-            if (window?.surface?.pressed == true) window.cancelPointer()
+            if (window?.contentSurface?.pressed == true) window.cancelPointer()
             input.reconcile()
             modalOwner?.let(input::select)
         }
@@ -117,7 +119,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         if (registeredBy == transfer.id) focusTimer = host.after(0) {
             focusTimer = null
             if (!retired && workspace.layout === transfer.layout && workspace.isSelected(transfer.id) &&
-                host.surface.declares(transfer.field) && host.surface.focused == null && !host.surface.pressed)
+                host.contentSurface.includesField(transfer.field) && host.contentSurface.focused == null && !host.contentSurface.pressed)
                 host.focus(transfer.field)
         }
     }
@@ -381,8 +383,8 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     /** Wheel and key events can arrive after a popup opens but before the next native paint.
      * Reuse Window's layout pass. Embedded hosts supply their input targets with each frame. */
     fun refreshInput() {
-        val surface = window?.surface ?: return
-        if (!retired && surface.canAct && surface.needsFrame) surface.refreshActions()
+        val surface = window?.contentSurface ?: return
+        if (!retired) surface.refreshPendingLayout()
     }
 
     fun key(event: Key): Boolean {

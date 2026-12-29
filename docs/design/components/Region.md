@@ -40,4 +40,4 @@ fun Ui.exampleRegion(reports: ObservableState<Int>, invoices: ObservableState<In
 ./marki inspect Region --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Region.kt#L7) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L163) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Region.kt#L8) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L163) · [组件索引](README.md) · [接入指南](../README.md)

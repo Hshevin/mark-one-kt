@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 internal class Popup(
     val id: String, val name: String, val subject: String?, val menu: MenuState,
@@ -25,7 +26,7 @@ internal class Popup(
 internal fun Frame.anchorPopup(at: Rect) {
     val clip = scene.nativeClip(at) ?: return
     val offset = scene.offset
-    val mapping = scene.layer
+    val mapping = scene.inputProjection
     val anchor = if (mapping == null) clip else mapping.project(clip) ?: return
     state.popup?.anchor = anchor.translate(-offset.x, -offset.y)
 }

@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 /** Implemented by the control that owns the behavior. Never retain a Frame or Scene here. */
 internal interface InputTarget {
@@ -44,7 +45,7 @@ private class Cover(
 
 internal class InputRoute(
     val id: String, val scope: String?, val target: InputTarget, val parent: InputRoute?,
-    private val area: Rect?, private val mapping: SceneLayer?,
+    private val area: Rect?, private val mapping: InputProjection?,
 ) : WheelArea {
     override val owner get() = this
     val handlesKeys: Boolean = target.keyboard || parent?.handlesKeys == true
@@ -70,12 +71,12 @@ private class Routes {
 
 /** Double-buffer registration, not the handlers' mutable models. A synchronous callback
  * can replace or clear this page. In that case never bubble into the old parent. */
-internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionReceiver {
+internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionInput {
     override val hasSelection get() = active != null
     override val hasPriority get() = priority() != null || current.layer != null
     override val keyCandidate get() = hasPriority || state.scroll.maximum > 0 || current.entries.values.any { it.target.keyboard }
     override fun blur() = state.blur()
-    override fun unmount(owner: InputOwner) = state.unmount(owner)
+    override fun unmount() = state.clear()
     private val host get() = state.host
     private var current = Routes()
     private var next = Routes()
@@ -86,7 +87,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     private var region: Rect? = null
     private var visible: Rect? = null
     private var popupArea: Rect? = null
-    private var mapping: SceneLayer? = null
+    private var mapping: InputProjection? = null
     private var revision = 0L
     var collecting = false
         private set
@@ -129,7 +130,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         region = bounds
         visible = scene.nativeClip(bounds)
         popupArea = if (popupBounds == null) visible else scene.nativeClip(popupBounds)
-        mapping = scene.layer
+        mapping = scene.inputProjection
         revision++
     }
     fun finish() {
@@ -163,14 +164,14 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         if (collecting || !state.liveInputs || priority() != null) return false
         val layer = current.layer
         val target = current.fields[field]
-        if (host?.staleModel == true && host?.editing === field) {
+        if (host?.inputValidity?.staleModel == true && host?.editing === field) {
             return target != null || event.name == "escape" && layer != null
         }
         val ticket = revision
-        val session = host?.requestFor(field)
+        val session = host?.editIdentity(field)
         var route = target
         while (route != null) {
-            if (route.target.fieldKey(field, event) || changed(ticket) || host?.requestFor(field) !== session) return true
+            if (route.target.fieldKey(field, event) || changed(ticket) || host?.editIdentity(field) !== session) return true
             route = route.parent
         }
         return event.name == "escape" && layer?.escape() == true
@@ -193,11 +194,11 @@ internal class InputRouter(private val state: UiState, private val priority: () 
 
     override fun key(event: Key): Boolean {
         if (collecting || !state.liveInputs) return false
-        val serial = host?.keyFocus?.takeUnless {
-            wheelFocus == host?.keyFocusVersion && keyboardFocus(it) !== active
+        val serial = host?.navigationFocus?.takeUnless {
+            wheelFocus == host?.navigationRevision && keyboardFocus(it) !== active
         }
         val overlay = priority()
-        val pending = host?.needsFrame == true
+        val pending = host?.inputValidity?.needsLayout == true
         val activate = pending && !event.command && !event.alt && !event.control &&
             (event.name == "space" || event.name == "enter" || event.name == "f2")
         val prior = if (activate) atKeyboard(serial) else null
@@ -206,13 +207,13 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         if (overlay != null && priority() !== overlay) return true
         if (!state.liveInputs) return activate && prior != null
         priority()?.let {
-            if (host?.staleModel != true) return it.key(event)
+            if (host?.inputValidity?.staleModel != true) return it.key(event)
             if (event.name == "escape") it.escape()
             return true
         }
         val layer = current.layer
         val modified = event.command || event.alt || event.control
-        if (host?.staleBindings == true) {
+        if (host?.inputValidity?.staleBindings == true) {
             if (layer != null) return true
             return !modified && current.entries.values.any { it.target.keyboard } && when (event.name) {
                 "space", "enter", "home", "end", "up", "down", "left", "right", "pageUp", "pageDown", "f2" -> true
@@ -239,7 +240,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     }
 
     private fun changed(ticket: Long) = revision != ticket || priority() != null ||
-        host?.closed == true || host?.staleModel == true
+        host?.closed == true || host?.inputValidity?.staleModel == true
 
     private fun page(event: Key): Boolean {
         val scroll = state.scroll
@@ -265,8 +266,8 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     override fun scroll(at: Pt, dx: Double, dy: Double): Boolean {
         if (collecting || !state.liveInputs || !contains(at)) return false
         val overlay = priority()
-        if (host?.needsFrame == true) host?.refreshActions()
-        if (!state.liveInputs || !contains(at) || host?.staleModel == true || overlay !== priority()) return true
+        if (host?.inputValidity?.needsLayout == true) host?.refreshActions()
+        if (!state.liveInputs || !contains(at) || host?.inputValidity?.staleModel == true || overlay !== priority()) return true
         priority()?.let { it.wheel(dy); return true }
         val layer = current.layer
         if (layer?.exiting == true) return true
@@ -274,7 +275,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         val ticket = revision
         while (route != null) {
             if (route.target.scrollable && route.contains(at)) {
-                val before = host?.keyFocusVersion
+                val before = host?.navigationRevision
                 if (route.target.wheel(dx, dy)) {
                     if (ticket == revision) {
                         if (active === route) {

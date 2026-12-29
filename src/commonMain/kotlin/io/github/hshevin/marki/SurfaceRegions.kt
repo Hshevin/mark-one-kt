@@ -1,25 +1,16 @@
 package io.github.hshevin.marki
 
-/** A region supplies its own behavior. The Surface only arbitrates ownership and lifetime. */
-internal interface RegionReceiver {
-    val hasPriority: Boolean
-    val keyCandidate: Boolean
-    val hasSelection: Boolean
-    fun key(event: Key): Boolean
-    fun fieldKey(field: TextField, event: Key): Boolean
-    fun contains(at: Pt): Boolean
-    fun scroll(at: Pt, dx: Double, dy: Double): Boolean
-    fun blur()
-    fun unmount(owner: InputOwner)
-}
+import io.github.hshevin.marki.spi.RegionBinding
 
 /** A single table per surface, shared by measured windows and host-painted views.
  * Only a completed layout can withdraw an absent region. An explicit clear is immediate.
  * No view, native canvas, declaration, or reader tree is copied into this table. */
 internal class SurfaceRegions(private val surface: Surface) {
     private class Slot(
-        val owner: InputOwner, val receiver: RegionReceiver, val opaque: Boolean, val firstHit: Int,
-    )
+        val owner: InputOwner, val binding: RegionBinding, val opaque: Boolean, val firstHit: Int,
+    ) {
+        val receiver get() = binding.receiver
+    }
     private class Dispatch(val slot: Slot?) { var offered = false }
     private var current = mutableListOf<Slot>()
     private var next = mutableListOf<Slot>()
@@ -34,9 +25,9 @@ internal class SurfaceRegions(private val surface: Surface) {
         while (next.size > mark) next.removeAt(next.lastIndex)
     }
 
-    fun mount(owner: InputOwner, receiver: RegionReceiver, opaque: Boolean) {
+    fun mount(owner: InputOwner, binding: RegionBinding, opaque: Boolean) {
         if (!collecting || surface.closed) return
-        next += Slot(owner, receiver, opaque, surface.targets.size)
+        next += Slot(owner, binding, opaque, surface.targets.size)
     }
 
     fun finish(success: Boolean) {
@@ -48,7 +39,7 @@ internal class SurfaceRegions(private val surface: Surface) {
         var failure: Throwable? = null
         try {
             for (slot in previous) if (find(slot.owner) == null)
-                failure = failure.releasing { slot.receiver.unmount(slot.owner) }
+                failure = failure.releasing { slot.binding.unmount(slot.owner) }
             if (find(selected) == null) select(null)
         } finally { previous.clear() }
         failure?.let { throw it }
@@ -61,7 +52,7 @@ internal class SurfaceRegions(private val surface: Surface) {
         current.removeAll { !it.owner.live }
         if (selected?.live == false) select(null)
         var failure: Throwable? = null
-        for (slot in withdrawn) failure = failure.releasing { slot.receiver.unmount(slot.owner) }
+        for (slot in withdrawn) failure = failure.releasing { slot.binding.unmount(slot.owner) }
         failure?.let { throw it }
     }
 
@@ -97,12 +88,12 @@ internal class SurfaceRegions(private val surface: Surface) {
 
     /** Legacy hosts may still forward a key or wheel to one or more regions themselves.
      * A forwarding call can claim only the chosen receiver, once per physical event. */
-    fun offer(receiver: RegionReceiver): Boolean {
+    fun offer(binding: RegionBinding): Boolean {
         if (collecting || surface.closed || surface.inputCovered) return false
         // Explicitly routed panels retain their own coordinate conversion and dispatch.
-        if (current.none { it.receiver === receiver }) return true
-        val event = dispatch ?: return priority()?.let { it.receiver === receiver } ?: !surface.hasModal
-        if (event.offered || event.slot?.receiver !== receiver || !event.slot.owner.live) return false
+        if (current.none { it.binding === binding }) return true
+        val event = dispatch ?: return priority()?.let { it.binding === binding } ?: !surface.hasModal
+        if (event.offered || event.slot?.binding !== binding || !event.slot.owner.live) return false
         event.offered = true
         return true
     }

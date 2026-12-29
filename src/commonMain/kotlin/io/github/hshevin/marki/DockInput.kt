@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 /** Raw application input, independent of whether layout customization is enabled. */
 internal class DockInput(private val view: DockView) : SurfaceContent {
     private val workspace get() = view.workspace
@@ -92,9 +94,7 @@ internal class DockInput(private val view: DockView) : SurfaceContent {
     /** A field can get focus programmatically without a pointer or keyboard owner. */
     fun registerFields(scene: Scene, id: String, paint: () -> Unit) {
         if (id !in inputs) return paint()
-        val outer = scene.onField
-        scene.onField = { field -> fields[field] = id; outer?.invoke(field) }
-        try { paint() } finally { scene.onField = outer }
+        scene.observingFields({ fields[it] = id }, paint)
     }
 
     override fun fieldKey(field: TextField, event: Key): Boolean {

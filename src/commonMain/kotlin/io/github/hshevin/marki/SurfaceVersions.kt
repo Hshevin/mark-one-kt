@@ -1,10 +1,12 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 /**
  * One ordered timeline per Surface. Layout and drawing acknowledge the version at
  * entry, never a later invalidation from a callback inside that pass.
  */
-internal class SurfaceVersions {
+internal class SurfaceVersions : InputValidity {
     var requested = 0L
         private set
     var model = 0L
@@ -20,9 +22,9 @@ internal class SurfaceVersions {
     private var bindings = 0L
     private var interruptedPreview = 0L
 
-    val needsLayout get() = layout < requiredLayout
-    val staleBindings get() = layout < bindings
-    val staleModel get() = layout < model
+    override val needsLayout get() = layout < requiredLayout
+    override val staleBindings get() = layout < bindings
+    override val staleModel get() = layout < model
     val needsDisplay get() = displayed < requested
     val previewInterrupted get() = layout < interruptedPreview
 

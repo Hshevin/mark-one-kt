@@ -1,6 +1,7 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
 
 /** One typed slot per local ID and scope. Keep this descriptor outside the declaration.
  * A different descriptor always starts a fresh lifetime, even with the same name. */
@@ -24,7 +25,7 @@ internal class LocalStore {
     }
 
     private var current: Map<String, Item<*>> = emptyMap()
-    private var mount: InputOwner? = null
+    private var mount: RegionLifetime? = null
     private var subject: String? = null
     private var pending: Pass? = null
     private var generation = 0
@@ -54,7 +55,7 @@ internal class LocalStore {
 
     /** A frame may be cancelled while a sibling is being declared. New values belong
      * to this pass until all of the surrounding layout has completed successfully. */
-    inner class Pass(private val owner: InputOwner, private val scope: String?) {
+    inner class Pass(private val owner: RegionLifetime, private val scope: String?) {
         private val version = generation
         private val prior = current
         private val reuse = mount === owner && subject == scope

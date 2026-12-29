@@ -2,6 +2,8 @@
 
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.*
+
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.abs
@@ -85,7 +87,7 @@ internal class SurfaceDamage(
 
 // Both the layout viewport and the damage clip must admit the same overhanging glyphs.
 // Include fallback fonts and stacked marks even in very short line boxes.
-internal fun verticalOverhang(font: Double, lineHeight: Double) =
+@FrameworkApi fun verticalOverhang(font: Double, lineHeight: Double) =
     (2 * font + 1 - lineHeight / 2).coerceAtLeast(0.0)
 
 private fun Rect.inkBounds(kind: Int, size: Double): Rect {
