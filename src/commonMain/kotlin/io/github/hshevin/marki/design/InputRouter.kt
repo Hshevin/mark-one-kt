@@ -67,7 +67,11 @@ private class Routes {
 
 /** Double-buffer registration, not the handlers' mutable models. A synchronous callback
  * can replace or clear this page. In that case never bubble into the old parent. */
-internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) {
+internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionReceiver {
+    override val hasPriority get() = priority() != null || current.layer != null
+    override val keyCandidate get() = hasPriority || state.scroll.maximum > 0 || current.entries.values.any { it.target.keyboard }
+    override fun blur() = state.blur()
+    override fun unmount(owner: InputOwner) = state.unmount(owner)
     private val host get() = state.host
     private var current = Routes()
     private var next = Routes()
@@ -132,7 +136,10 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         next.clear()
     }
     operator fun get(id: String) = current.entries[id]?.target
-    fun activate(id: String) { active = current.entries[id] }
+    fun activate(id: String) {
+        active = current.entries[id]
+        if (active != null) state.selectRegion()
+    }
 
     fun reveal(top: Double, bottom: Double) {
         val origin = region?.y ?: return
@@ -140,7 +147,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         state.scroll.reveal(top + delta, bottom + delta)
     }
 
-    fun fieldKey(field: TextField, event: Key): Boolean {
+    override fun fieldKey(field: TextField, event: Key): Boolean {
         if (collecting || !state.liveInputs || priority() != null) return false
         val layer = current.layer
         val target = current.fields[field]
@@ -167,7 +174,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     private fun atKeyboard(serial: Long?) = if (serial != null) keyboardFocus(serial)
         else active ?: current.entries.values.singleOrNull { it.target.whenAlone }
 
-    fun key(event: Key): Boolean {
+    override fun key(event: Key): Boolean {
         if (collecting || !state.liveInputs) return false
         val serial = host?.keyFocus?.takeUnless { wheelFocus == host?.keyFocusVersion }
         val overlay = priority()
@@ -231,19 +238,19 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         return true
     }
 
-    private fun contains(at: Pt): Boolean {
+    override fun contains(at: Pt): Boolean {
         val area = (if (priority() == null) visible else popupArea) ?: return false
         return mapping?.inside(at, area) ?: area.contains(at)
     }
 
-    fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
-        if (collecting || zoom || !state.liveInputs || !contains(at)) return
+    override fun scroll(at: Pt, dx: Double, dy: Double): Boolean {
+        if (collecting || !state.liveInputs || !contains(at)) return false
         val overlay = priority()
         if (host?.needsFrame == true) host?.refreshActions()
-        if (!state.liveInputs || !contains(at) || host?.staleModel == true || overlay !== priority()) return
-        priority()?.let { it.wheel(dy); return }
+        if (!state.liveInputs || !contains(at) || host?.staleModel == true || overlay !== priority()) return true
+        priority()?.let { it.wheel(dy); return true }
         val layer = current.layer
-        if (layer?.exiting == true) return
+        if (layer?.exiting == true) return true
         var route = current.wheel.lastOrNull { it.contains(at) }?.owner
         val ticket = revision
         while (route != null) {
@@ -251,16 +258,21 @@ internal class InputRouter(private val state: UiState, private val priority: () 
                 val before = host?.keyFocusVersion
                 if (route.target.wheel(dx, dy)) {
                     if (ticket == revision) {
-                        if (active === route) wheelFocus = before
+                        if (active === route) {
+                            wheelFocus = before
+                            state.selectRegion(wheel = true)
+                        }
                         state.invalidate()
                     }
-                    return
+                    return true
                 }
-                if (changed(ticket)) return
+                if (changed(ticket)) return true
             }
             route = route.parent
         }
         if (layer != null) layer.wheel(dy)
         else if (state.scroll.scroll(dy)) state.invalidate()
+        else return false
+        return true
     }
 }

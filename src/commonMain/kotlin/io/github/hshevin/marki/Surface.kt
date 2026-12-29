@@ -64,6 +64,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val controls = Controls(updates::controlRedraw, updates::feedback)
     private val access = SurfaceAccess(this, controls, peer)
     private val hint = Hint(this)
+    internal val regions = SurfaceRegions(this)
+    internal val hasModal get() = access.modal
+    internal val modalInput get() = access.modalOwner
+    internal fun inputOwner(serial: Long) = controls.target(serial, Act.FOCUS)?.owner
     private var drawing = false
     private var retireAfterDraw = false
     private val timers = mutableSetOf<ViewTimer>()
@@ -188,6 +192,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val previous = if (fields.isEmpty()) null else fields.toMap()
         val covered = coveredField
         val owner = coveredOwner
+        val receivers = regions.checkpoint
         val restoreModal = access.modalCheckpoint()
         val restoreChildren = nativeViews?.checkpoint()
         return {
@@ -197,6 +202,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
                 coveredField = covered
                 coveredOwner = owner
                 restoreChildren?.invoke()
+                regions.rollback(receivers)
                 restoreModal()
             }
         }
@@ -213,6 +219,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     internal fun activate(hit: Hit) {
         if (open && hit.owner?.live != false) updates.changing(hit.at) {
+            regions.select(hit.owner)
             content.activate(hit)
             invalidateContent()
         }
@@ -227,6 +234,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return
         }
         retireAfterDraw = false
+        regions.retire()
         controls.retireInputs()
         fields.entries.removeAll { it.value.owner?.live == false }
         val retiredCover = coveredOwner?.live == false
@@ -325,12 +333,15 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         clearFields()
         drawing = true
         access.beginFrame()
+        regions.begin()
         try {
             controls.begin(draw)
+            regions.finish(true)
             versions.layoutCompleted(start)
         } catch (failure: Throwable) {
             // A declaration can fail after publishing some input and field registrations.
             // Revoke those immediately. The previous placements remain mounted until recovery.
+            regions.finish(false)
             updates.abandon()
             controls.invalidateSemantics()
             controls.targets.clear()
@@ -568,6 +579,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return
         }
         val hit = if (middle) null else targets.hitAt(at)
+        if (hit == null && access.modal && access.modalOwner != null) {
+            down = if (middle) Button.MIDDLE else Button.PRIMARY
+            waitingForLayout = true
+            return
+        }
         val gesture = hit == null || hit.passive
         // A button can disappear or move when an editor ends. Resolve it on release first.
         if (gesture || hit?.track != null && !hit.keepsEditor) finishText()
@@ -599,6 +615,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             controls.release(at) { hit ->
                 val next = afterEditing(hit) { targets.hitAt(at) }
                 if (next != null) {
+                    regions.select(next.owner)
                     content.activate(next)
                     // A standalone surface can resolve a second click before drawing. A bare
                     // embedded Hit keeps its existing contract until the owner invalidates.
@@ -623,6 +640,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (!open) return
         cancelPointer()
         access.leave()
+        regions.blur()
         content.blur()
     }
 
@@ -635,7 +653,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val modal = access.modal
         if (!zoom && staleBindings && !refreshActions() && (targets.isNotEmpty() || access.blocksContent)) return
         if (modal && !access.modal) return
-        if (canAct) content.wheel(at, dx * unit, dy * unit, zoom)
+        if (canAct) regions.wheel(at, dx * unit, dy * unit, zoom, content)
     }
 
     // F6 navigation releases the visual ring on the first arrow. Keep the serial for
@@ -683,7 +701,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             // Menus keep their own keys. A field declared by the top layer uses the same
             // editor, field commands and Tab order as any other field.
             if (access.modal && focused !in fields && !(tab && fields.isNotEmpty()) &&
-                (!access.navigable || fieldCommand && focused != null)) return content.key(event)
+                (!access.navigable || fieldCommand && focused != null)) return regions.key(event, content)
             if (obscured && !tab) return false
         }
         if (access.navigable && access.key(event)) return true
@@ -719,7 +737,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
                     return true
                 }
                 val token = serial
-                if (content.fieldKey(field, event)) return true
+                if (regions.fieldKey(field, owner, event, content)) return true
                 // The callback may have closed the view or installed a new editor, even for the same field.
                 if (!open || focused !== field || token != serial) return true
             }
@@ -735,7 +753,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             }
             if (event.name != "f1" && (!event.command || event.name in editingKeys)) return false
         }
-        return content.key(event)
+        return regions.key(event, content)
     }
 
     fun keyUp(event: Key) { if (canAct) content.keyUp(event) }
@@ -751,6 +769,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             finishText()
         } finally {
             frameRecovery.onFailure = null
+            regions.close()
             updates.close()
             clearFields()
             val handlers = closeHandlers?.toList()

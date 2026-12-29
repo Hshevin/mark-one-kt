@@ -4,8 +4,8 @@ import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
 /**
- * One per mounted toolbar. The host draws the document first and calls paint last
- * from the same surface.describe block. Neither the scene nor a context is stored.
+ * One per mounted toolbar. Draw in the same surface.describe as the document.
+ * Surface owns region routing. The host keeps application commands and the native context.
  */
 class EmbeddedMenu(surface: Surface) : AutoCloseable {
     private val ui = UiState(surface, "tools", animate = false)
@@ -27,14 +27,5 @@ class EmbeddedMenu(surface: Surface) : AutoCloseable {
         }
     }
 
-    // Forward the host's unclaimed keys. A modified shortcut dismisses the popup
-    // before returning false so the application can continue handling it.
-    fun key(event: Key): Boolean = ui.key(event)
-    fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean): Boolean {
-        if (!menuOpen) return false
-        ui.wheel(at, dx, dy, zoom)
-        return true
-    }
-    fun blur() = ui.blur()
     override fun close() = ui.clear()
 }

@@ -1,0 +1,156 @@
+package io.github.hshevin.marki
+
+/** A region supplies its own behavior. The Surface only arbitrates ownership and lifetime. */
+internal interface RegionReceiver {
+    val hasPriority: Boolean
+    val keyCandidate: Boolean
+    fun key(event: Key): Boolean
+    fun fieldKey(field: TextField, event: Key): Boolean
+    fun contains(at: Pt): Boolean
+    fun scroll(at: Pt, dx: Double, dy: Double): Boolean
+    fun blur()
+    fun unmount(owner: InputOwner)
+}
+
+/** A single table per surface, shared by measured windows and host-painted views.
+ * Only a completed layout can withdraw an absent region. An explicit clear is immediate.
+ * No view, native canvas, declaration, or reader tree is copied into this table. */
+internal class SurfaceRegions(private val surface: Surface) {
+    private class Slot(val owner: InputOwner, val receiver: RegionReceiver, val opaque: Boolean)
+    private class Dispatch(val slot: Slot?) { var offered = false }
+    private var current = mutableListOf<Slot>()
+    private var next = mutableListOf<Slot>()
+    private var collecting = false
+    private var selected: InputOwner? = null
+    private var wheelVersion: Long? = null
+    private var dispatch: Dispatch? = null
+
+    fun begin() { collecting = true }
+    val checkpoint get() = next.size
+    fun rollback(mark: Int) {
+        while (next.size > mark) next.removeAt(next.lastIndex)
+    }
+
+    fun mount(owner: InputOwner, receiver: RegionReceiver, opaque: Boolean) {
+        if (!collecting || surface.closed) return
+        next += Slot(owner, receiver, opaque)
+    }
+
+    fun finish(success: Boolean) {
+        collecting = false
+        if (!success || surface.closed) return next.clear()
+        val previous = current
+        current = next
+        next = previous
+        try {
+            for (slot in previous) if (slot.owner.live && find(slot.owner) == null)
+                slot.receiver.unmount(slot.owner)
+            if (find(selected) == null) select(null)
+        } finally { previous.clear() }
+    }
+
+    fun retire() {
+        current.removeAll { !it.owner.live }
+        if (selected?.live == false) select(null)
+    }
+
+    fun close() {
+        selected = null
+        wheelVersion = null
+        next.clear()
+        current.clear()
+    }
+
+    private fun find(owner: InputOwner?) =
+        if (owner?.live != true) null else current.lastOrNull { it.owner === owner }
+
+    fun select(owner: InputOwner?, wheel: Boolean = false) {
+        selected = owner
+        wheelVersion = if (wheel) surface.keyFocusVersion else null
+    }
+
+    private fun priority(): Slot? {
+        if (surface.inputCovered) return null
+        if (surface.hasModal) return find(surface.modalInput)?.takeIf { it.receiver.hasPriority }
+        return current.lastOrNull { it.owner.live && it.receiver.hasPriority }
+    }
+
+    private fun keyboard(): Slot? {
+        if (surface.inputCovered || surface.hasModal) return null
+        if (wheelVersion != surface.keyFocusVersion) {
+            val focused = surface.keyFocus
+            if (focused != null) return find(surface.inputOwner(focused))
+        }
+        return find(selected) ?: current.singleOrNull { it.owner.live && it.receiver.keyCandidate }
+    }
+
+    /** Legacy hosts may still forward a key or wheel to one or more regions themselves.
+     * A forwarding call can claim only the chosen receiver, once per physical event. */
+    fun offer(receiver: RegionReceiver): Boolean {
+        if (collecting || surface.closed || surface.inputCovered) return false
+        // Explicitly routed panels retain their own coordinate conversion and dispatch.
+        if (current.none { it.receiver === receiver }) return true
+        val event = dispatch ?: return priority()?.let { it.receiver === receiver } ?: !surface.hasModal
+        if (event.offered || event.slot?.receiver !== receiver || !event.slot.owner.live) return false
+        event.offered = true
+        return true
+    }
+
+    private inline fun <R> delivering(slot: Slot?, run: (Dispatch) -> R): R {
+        val saved = dispatch
+        val event = Dispatch(slot)
+        dispatch = event
+        return try { run(event) } finally { dispatch = saved }
+    }
+
+    fun key(event: Key, host: SurfaceContent): Boolean {
+        if (current.isEmpty()) return host.key(event)
+        val modal = priority()
+        val slot = modal ?: keyboard()
+        return delivering(slot) { attempt ->
+            // Menus get the first key, even before the opening frame. A modified shortcut
+            // that dismisses the menu can then go to the host. Ordinary bindings are host-first.
+            if (modal != null) {
+                attempt.offered = true
+                if (modal.receiver.key(event) || !event.command && !event.alt && !event.control) return@delivering true
+            }
+            if (!surface.open) return@delivering true
+            if (host.key(event)) return@delivering true
+            if (attempt.offered || slot == null || !slot.owner.live || !surface.open) return@delivering false
+            attempt.offered = true
+            slot.receiver.key(event)
+        }
+    }
+
+    fun fieldKey(field: TextField, owner: InputOwner?, event: Key, host: SurfaceContent): Boolean {
+        if (current.isEmpty()) return host.fieldKey(field, event)
+        val slot = priority() ?: find(owner)
+        return delivering(slot) { attempt ->
+            if (host.fieldKey(field, event)) return@delivering true
+            if (attempt.offered || slot == null || !slot.owner.live || !surface.open || surface.focused !== field)
+                return@delivering false
+            attempt.offered = true
+            slot.receiver.fieldKey(field, event)
+        }
+    }
+
+    fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean, host: SurfaceContent) {
+        if (current.isEmpty()) return host.wheel(at, dx, dy, zoom)
+        val modal = priority()
+        val hit = surface.targets.hitAt(at)
+        val slot = modal ?: if (surface.inputCovered || surface.hasModal || zoom) null else
+            current.lastOrNull { it.owner.live && (it.opaque || hit == null || hit.owner === it.owner) &&
+                it.receiver.contains(at) }
+        delivering(slot) { attempt ->
+            if (slot != null) {
+                attempt.offered = true
+                if (modal != null && zoom || slot.receiver.scroll(at, dx, dy) || modal != null) return@delivering
+            }
+            if (surface.open) host.wheel(at, dx, dy, zoom)
+        }
+    }
+
+    fun blur() {
+        for (slot in current.toList()) if (slot.owner.live) slot.receiver.blur()
+    }
+}

@@ -71,13 +71,49 @@ open class Scene(
     internal var onField: ((TextField) -> Unit)? = null
     val describing get() = descriptions != null || bindings != null
 
+    private var rootOrigin: Pt? = null
+    private var overlays: MutableList<ModalCanvas>? = null
+    private var recordingModal = false
+    private fun discardOverlays(keep: Int) {
+        val queued = overlays ?: return
+        while (queued.size > keep) queued.removeAt(queued.lastIndex).discard()
+    }
+
+    /** Borrow only the current collect pass. A transformed or captured subscene owns
+     * its own sink and keeps its local paint order. */
+    internal fun foreground(draw: () -> Unit) {
+        val root = rootOrigin
+        val clip = limit
+        if (root == null || clip == null || layoutOnly || layer != null || capturesLayer ||
+            suspendNative || recordingModal || delegatedInput) return draw()
+        val target = canvas
+        val pending = ModalCanvas(target, clip.translate(-root.x, -root.y), origin - root)
+        val list = overlays ?: mutableListOf<ModalCanvas>().also { overlays = it }
+        list += pending
+        canvas = pending.sink
+        recordingModal = true
+        try { draw() } finally {
+            recordingModal = false
+            canvas = target
+            pending.seal()
+        }
+    }
+
     internal fun collect(bounds: Rect, entries: MutableList<Binding>?, draw: () -> Unit) {
         check(bindings == null)
         val outer = limit
+        val previous = acceptsInput
         limit = bounds
         bindings = entries
-        try { draw() } finally {
+        rootOrigin = origin
+        try {
+            draw()
+            overlays?.forEach { it.submit(canvas) }
+        } finally {
+            discardOverlays(0)
+            rootOrigin = null
             limit = outer
+            acceptsInput = previous
             bindings = null
         }
     }
@@ -122,6 +158,7 @@ open class Scene(
         private val names = info?.size ?: 0
         private val actions = bindings
         private val entries = actions?.size ?: 0
+        private val queued = overlays?.size ?: 0
         private val allowed = acceptsInput
         private val depth = modalDepth
         private val key = modalKey
@@ -150,7 +187,12 @@ open class Scene(
 
         fun finish(committed: Boolean) {
             checkpoint = parent
-            if (committed) return
+            if (committed) {
+                // Only a later modal can replace this region's input layer.
+                if (modalDepth > depth) acceptsInput = false
+                return
+            }
+            discardOverlays(queued)
             restore(targets, hits, savedHits)
             restore(info, names, savedInfo)
             restore(actions, entries, savedActions)
@@ -179,9 +221,17 @@ open class Scene(
 
     /** Keep painting every sibling. After one declares a modal, only a later modal may replace
      * its registrations. The restriction ends at this group, including on a nested paint. */
+    internal var delegatedInput = false
+        private set
+
     internal fun inputGroup(subject: String, draw: () -> Unit) {
         val before = acceptsInput
-        try { scope(subject, draw) } finally { acceptsInput = before }
+        val delegated = delegatedInput
+        delegatedInput = true
+        try { scope(subject, draw) } finally {
+            acceptsInput = before
+            delegatedInput = delegated
+        }
     }
 
     internal fun modalLayer(draw: () -> Unit): Boolean {

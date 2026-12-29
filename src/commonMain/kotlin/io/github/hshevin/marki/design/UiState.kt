@@ -49,6 +49,7 @@ class UiState(
     private var inputOwner: InputOwner? = null
     private var generation: Long? = null
     internal val liveInputs get() = inputOwner?.live == true && host?.closed != true &&
+        (host?.hasModal != true || host.modalInput === inputOwner) &&
         host?.frameRecovery?.failed != true && generation == host?.frameRecovery?.generation
     internal var popup: Popup? = null
         private set
@@ -129,6 +130,8 @@ class UiState(
             published = true
             val previous = inputOwner
             inputOwner = current
+            if (host != null && scene.nativeSurface === host && !scene.delegatedInput)
+                host.regions.mount(current, input, opaque = popupBounds == null)
             generation = host?.frameRecovery?.generation
             if (previous !== current) previous?.retire()
         } catch (failure: Throwable) {
@@ -181,7 +184,9 @@ class UiState(
                 popup?.anchor = null
             }
             if (dialogs.present || registry.dialog != null) rollback += dialogs.checkpoint()
-            dialogs.paint(registry.dialog, frame)
+            val plan = registry.dialog
+            if (plan == null) dialogs.paint(null, frame)
+            else scene.foreground { dialogs.paint(plan, frame) }
         }
         val popup = popup ?: return
         val limit = popupBounds ?: bounds
@@ -190,8 +195,10 @@ class UiState(
         // Restore the incoming clip before applying the popup's viewport. A toolbar
         // may occupy only one row at the bottom of a much larger drawing.
         scene.inside(limit) {
-            popup.menu.paint(scene, "${popup.id}.menu", popup.name,
-                anchor.translate(-limit.x, -limit.y), Rect(0.0, 0.0, limit.w, limit.h), ::dismiss, ::invalidate)
+            scene.foreground {
+                popup.menu.paint(scene, "${popup.id}.menu", popup.name,
+                    anchor.translate(-limit.x, -limit.y), Rect(0.0, 0.0, limit.w, limit.h), ::dismiss, ::invalidate)
+            }
         }
     }
 
@@ -204,9 +211,15 @@ class UiState(
 
     private fun dismiss() { popup = null }
 
-    override fun fieldKey(field: TextField, event: Key) = input.fieldKey(field, event)
-    override fun key(event: Key) = input.key(event)
-    override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) = input.wheel(at, dx, dy, zoom)
+    internal fun selectRegion(wheel: Boolean = false) { host?.regions?.select(inputOwner, wheel) }
+    internal fun unmount(owner: InputOwner) { if (owner === inputOwner) clear() }
+
+    private fun offered() = host?.regions?.offer(input) != false
+    override fun fieldKey(field: TextField, event: Key) = offered() && input.fieldKey(field, event)
+    override fun key(event: Key) = offered() && input.key(event)
+    override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
+        if (!zoom && offered()) input.scroll(at, dx, dy)
+    }
 
     override fun blur() {
         if (popup != null) {

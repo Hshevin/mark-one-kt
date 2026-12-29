@@ -12,11 +12,27 @@ class RasterImage internal constructor(private val storage: ImagePixels) : AutoC
     private val state = AtomicInt(READY)
     val isClosed get() = state.load() == CLOSED
 
+    // Only deferred modal images need a second handle. The producer may close its own
+    // handle before the enclosing frame ends. Never copy a full raster just to order layers.
+    private var leases: AtomicInt? = null
+    internal fun retainForFrame(): RasterImage = withPixels { pixels ->
+        val owners = leases ?: AtomicInt(1).also { leases = it }
+        val borrowed = RasterImage(pixels)
+        owners.addAndFetch(1)
+        borrowed.leases = owners
+        borrowed
+    }
+
+    private fun release() {
+        val owners = leases
+        if (owners == null || owners.addAndFetch(-1) == 0) storage.close()
+    }
+
     // Serialized handoff is allowed. Even a racing close cannot free a pointer in use.
     internal inline fun <T> withPixels(read: (ImagePixels) -> T): T {
         check(state.compareAndSet(READY, READING)) { if (isClosed) "Image is closed" else "Image is already in use" }
         try { return read(storage) } finally {
-            if (!state.compareAndSet(READING, READY)) storage.close()
+            if (!state.compareAndSet(READING, READY)) release()
         }
     }
 
@@ -49,7 +65,7 @@ class RasterImage internal constructor(private val storage: ImagePixels) : AutoC
     }
 
     override fun close() {
-        if (state.exchange(CLOSED) == READY) storage.close()
+        if (state.exchange(CLOSED) == READY) release()
     }
 
     companion object {

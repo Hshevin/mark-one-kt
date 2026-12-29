@@ -15,7 +15,8 @@ internal class SurfaceAccess(
     private var posted = false
     var modal = false
         private set
-    private var modalOwner: InputOwner? = null
+    var modalOwner: InputOwner? = null
+        private set
     private var dialog: String? = null
     val navigable get() = !modal || dialog != null
     val coveredByHost get() = covered || panel != null

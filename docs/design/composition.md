@@ -50,7 +50,7 @@ fun preview(): Ui.() -> Unit {
 
 ## 键盘、读屏与动效
 
-Tab 和 Shift+Tab 在当前层的字段间切换。F6 进入可操作控件，Tab 移动，空格或回车执行。菜单优先处理自己的按键。合成中的输入法优先接收 Esc 和回车。使用 `DesignSystem.content` 会自动转发。手动持有 UiState 的宿主还要转发 `key`、`fieldKey`、`wheel`、`blur`，并在区域卸载时 `clear()`。对话框对下层命中、编辑器和读屏动作进行隔离，读屏可以执行 `Act.DISMISS`。
+Tab 和 Shift+Tab 在当前层的字段间切换。F6 进入可操作控件，Tab 移动，空格或回车执行。菜单优先处理自己的按键。合成中的输入法优先接收 Esc 和回车。独立窗口和嵌入视图都使用[表面输入路由](extensions.md#同一表面的多个区域)。使用 `UiState(surface)` 或 `UiState(window)` 在宿主的 `describe` 内绘制即可。显式卸载时调用 `clear()`。对话框对下层命中、编辑器和读屏动作进行隔离，读屏可以执行 `Act.DISMISS`。
 
 弹窗的 `enter` 和 `exit` 复用[整组动效](motion.md)。例如传 `enter = fadeIn(200) + slideIn(16)`。减少动态效果会立即完成切换。自绘菜单进入前景时，弹窗仍保持自己的草稿。
 
