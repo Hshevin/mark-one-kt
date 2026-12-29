@@ -172,6 +172,44 @@ class MacWindowTest {
         } finally { window.close() }
     }
 
+    @Test fun markedTextSurvivesMeasurementUntilAValidButtonRelease() {
+        for (tick in listOf(false, true)) {
+            val title = TextField("name", "Name")
+            val button = Rect(240.0, 5.0, 100.0, 30.0)
+            val actions = mutableListOf<Int>()
+            var clock = 0
+            withEditor({ win, scene ->
+                val version = clock
+                win.field(scene, title, Rect(5.0, 5.0, 220.0, 30.0))
+                scene.label("Time $version", Rect(360.0, 4.0, 180.0, 32.0))
+                scene.button("done", "Done", button) { actions += version }
+            }) { host ->
+                host.owner.focus(title)
+                val window = host.native
+                if (!window.keyWindow) window.becomeKeyWindow()
+                val editor = assertNotNull(host.editor)
+                host.drawFields()
+                editor.setMarkedText("pin", NSMakeRange(3u, 0u), NSMakeRange(NSNotFound.toULong(), 0u))
+                val at = host.surface.convertPoint(NSMakePoint(button.centerX, button.centerY), toView = null)
+                fun mouse(type: NSEventType) = window.sendEvent(checkNotNull(NSEvent.mouseEventWithType(
+                    type, at, 0u, NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, 0, 1, 1f)))
+                mouse(NSEventTypeLeftMouseDown)
+                assertTrue(editor.hasMarkedText())
+                if (tick) {
+                    clock++
+                    host.owner.invalidate()
+                }
+                assertFalse(host.owner.surface.key(Key("enter")))
+                assertFalse(host.owner.surface.context(button.center))
+                assertTrue(editor.hasMarkedText())
+                mouse(NSEventTypeLeftMouseUp)
+                assertEquals(listOf(clock), actions)
+                assertNull(host.editor)
+                assertEquals("pin", title.text)
+            }
+        }
+    }
+
     @Test fun draggingOffAButtonLeavesTheOriginalEditorFocused() {
         val title = TextField("title", "Title", "AB")
         val button = Rect(240.0, 5.0, 100.0, 30.0)

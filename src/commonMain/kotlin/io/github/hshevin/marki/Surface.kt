@@ -285,17 +285,20 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (!dirty) return true
         val measure = relayout
         val driver = measure ?: refreshForInput ?: return false
-        if (access.coveredByHost || peer.composing) return false
+        // Measuring alone cannot move the editor or commit marked text. Borrowing
+        // a display target can reenter the host's IME and must wait for composition.
+        val display = measure == null
+        if (access.coveredByHost || display && peer.composing) return false
         refreshingInput = true
         try {
             // A coalesced update may still be waiting for its main-queue turn. Give a
             // host such as UpdateWindow the chance to see the actual damage request.
-            if (measure == null && observedRedraw) flushRedraw()
+            if (display && observedRedraw) flushRedraw()
             if (dirty && open && driver === (relayout ?: refreshForInput)) {
                 if (nativeCallbacks) frameRecovery.guard(driver) else driver()
             }
         } finally { refreshingInput = false }
-        if (!canAct || access.coveredByHost || peer.composing) return false
+        if (!canAct || access.coveredByHost || display && peer.composing) return false
         if (driver !== (relayout ?: refreshForInput)) {
             invalidateBindings()
             return false

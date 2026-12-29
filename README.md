@@ -278,7 +278,7 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 
 独立窗口与嵌入视图通过同一个 `Surface` 更新输入布局。按下和松开、右键、控件按键、字段命令、滚轮和读屏动作都可以在必要时请求有效目标。独立窗口使用测量画布。嵌入宿主通过 `surface.refreshForInput` 交付新帧。重新取得绘制上下文、完成 `surface.frame` 并归还上下文。不要缓存前一帧画布或绘制闭包，也不要在刷新中递归派发输入。普通悬停和标记失效不会触发宿主的同步绘制。无法安全刷新时直接返回，或把属性设为 `null`。
 
-独立窗口默认启用 `window.keyboardNavigation`。嵌入视图默认由宿主分配快捷键。需要同样的 F6 导航和空闲状态下的字段遍历时，挂载后设置 `surface.keyboardNavigation = true`，再把宿主未接管的按键交给 `surface.key(event, composing)`。F6 进入或退出控件导航，Tab 和 Shift+Tab 在可操作项之间移动，空格或回车执行当前项。原生编辑器和输入法的优先级不变。关闭此选项会退出控件导航，不会取消正在编辑的字段。
+独立窗口默认启用 `window.keyboardNavigation`。嵌入视图默认由宿主分配快捷键。需要同样的 F6 导航和空闲状态下的字段遍历时，挂载后设置 `surface.keyboardNavigation = true`，再把宿主未接管的按键交给 `surface.key(event, composing)`。F6 进入或退出控件导航，Tab 和 Shift+Tab 在可操作项之间移动，空格或回车执行当前项。组字时按键、读屏操作和上下文菜单继续让给系统。只做测量的布局仍可核实滚轮或按钮目标，需要借用画布的同步出帧须等组字结束。关闭此选项会退出控件导航，不会取消正在编辑的字段。
 
 - `MacView.attach` 请求 AppKit 显示当前视图，包含 IOSurface 路径。
 - `GtkView` 在 GTK 3 的已映射画布上请求一次同步曝光。这里限于 GTK 3 兼容路径，使用 [GDK 的同步曝光入口](https://docs.gtk.org/gdk3/method.Window.process_updates.html)，不轮询事件队列。

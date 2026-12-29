@@ -189,6 +189,45 @@ class HostInputTest {
         assertNull(surface.focused, driver.name)
     }
 
+    @Test fun compositionAllowsPureRemeasurementButNeverBorrowsAnEmbeddedCanvas() = all {
+        val field = TextField("name", "Name")
+        val clock = stateOf(0)
+        val actions = mutableListOf<Int>()
+        body = {
+            val value = clock.value
+            textField(field)
+            button("go", "Apply") { actions += value }
+            text("status", "Clock $value")
+            text("more", "Details", size = Size(height = 640.0))
+        }
+        draw()
+        surface.focus(field)
+        draw()
+        val at = point("go")
+        composing = true
+        clock.value++
+        val before = paints
+        surface.wheel(at, 0.0, 12.5)
+        assertEquals(if (driver == Driver.LAYOUT) 12.5 else 0.0, ui.scroll.offset)
+        if (driver != Driver.LAYOUT) assertEquals(before, paints)
+        ui.scroll.scrollTo(0.0)
+        draw()
+        surface.press(at)
+        clock.value++
+        val pressed = paints
+        assertFalse(surface.context(at))
+        assertFalse(surface.key(Key("enter")))
+        assertEquals(pressed, paints)
+        surface.release(at)
+        if (driver == Driver.LAYOUT) assertEquals(listOf(2), actions)
+        else {
+            assertEquals(pressed, paints)
+            assertSame(field, surface.editing)
+            assertTrue(actions.isEmpty())
+        }
+        composing = false
+    }
+
     @Test fun aCommandCannotTargetAReplacementWithTheSameRowId() = all {
         val target = stateOf("before")
         val chosen = mutableListOf<String>()
