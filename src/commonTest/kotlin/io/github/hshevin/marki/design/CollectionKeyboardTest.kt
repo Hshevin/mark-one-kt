@@ -4,6 +4,44 @@ import io.github.hshevin.marki.*
 import kotlin.test.*
 
 class CollectionKeyboardTest {
+    private class Step(override val ownerId: String, val id: String) : FocusDestination
+
+    @Test fun anotherProviderCanMoveFocusWithoutCollectionMetadata() {
+        Page(Mode.EMBEDDED).use { page ->
+            val actions = mutableListOf<String>()
+            val provider = object : FocusTarget {
+                override fun move(event: Key, from: SemanticNode?, destination: FocusDestination?): Boolean {
+                    if (event.name != "right" || from?.info?.id != "back") return false
+                    return page.ui.binding.requestFocus(Step("history", "forward")) {}
+                }
+
+                override fun matches(scene: Scene, id: String, destination: FocusDestination) =
+                    (destination as? Step)?.id == id
+            }
+            page.body = {
+                val parent = "history"
+                val group = Node(parent, "History", theme, Size(height = 48.0), draw = { _, box, _ ->
+                    bind(parent, box, provider)
+                    scene.describe(ControlInfo(parent, box, "History", Role.GROUP))
+                    for ((i, id) in listOf("back", "forward").withIndex()) {
+                        val at = Rect(box.x + i * 60, box.y, 60.0, box.h)
+                        if (control(id, true, false, Role.BUTTON, null, parent).focused) page.ring = id
+                        scene.item(id, at, id, parent = parent, role = Role.BUTTON) { actions += id }
+                    }
+                })
+                add(group)
+            }
+            page.draw()
+            page.key("f6")
+            page.key("right")
+            page.draw()
+            assertEquals("forward", page.ring)
+            assertEquals(page.node("forward").serial, page.surface.semantics.focus)
+            page.key("enter")
+            assertEquals(listOf("forward"), actions)
+        }
+    }
+
     private enum class Mode { WINDOW, EMBEDDED, DEFERRED }
     private class Page(val mode: Mode, var columns: Int = 1, val scale: Double = 1.0) : WindowPeer, AutoCloseable {
         val scroll = ScrollState()

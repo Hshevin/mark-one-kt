@@ -184,13 +184,14 @@ internal class Frame(
     // The serial is live, but its node still describes the last published frame. Match the
     // identity being painted now, including the list owning a row. Labels and indices may move.
     private fun matchesFocus(id: String, role: Role, subject: String?, listId: String?): Boolean {
-        if (listId != null && role == Role.ITEM && state.input.acceptsFocus(scene, listId, id)) return true
+        if (listId != null && state.input.acceptsFocus(scene, listId, id)) return true
         val node = focus ?: return false
         val old = node.info
         if (old.id != id || old.role != role || old.parent != listId || old.subject != scene.scoped(subject)) return false
         if (listId == null) return node.parent == 0L
         val list = state.host?.semantics?.nodes?.firstOrNull { it.serial == node.parent } ?: return false
-        return list.parent == 0L && list.info.role == Role.LIST && list.info.subject == scene.scoped(null)
+        return list.parent == 0L && list.info.subject == scene.scoped(null) &&
+            (list.info.role == Role.LIST || state.input[listId] is FocusTarget)
     }
 }
 

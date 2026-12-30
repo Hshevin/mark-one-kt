@@ -21,6 +21,17 @@ internal interface InputTarget {
     fun detach() {}
 }
 
+/** A provider may own directional navigation for its semantic children. Only
+ * the owner can interpret a destination or match it against new declarations. */
+internal interface FocusTarget : InputTarget {
+    fun move(event: Key, from: SemanticNode?, destination: FocusDestination?): Boolean
+    fun matches(scene: Scene, id: String, destination: FocusDestination): Boolean
+}
+
+internal interface FocusDestination {
+    val ownerId: String
+}
+
 internal class KeyFocus(val focused: Boolean, val active: Boolean, val parentScrolls: Boolean) {
     fun paging(event: Key) = parentScrolls && (event.name == "pageUp" || event.name == "pageDown")
 }
@@ -161,36 +172,36 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     }
     operator fun get(id: String) = current.entries[id]?.target
 
-    fun collection(id: String): CollectionInput? {
+    fun focusTarget(id: String): FocusTarget? {
         val surface = host ?: return null
         if (collecting || !state.liveInputs || hasPriority || surface.focused != null) return null
         val validity = surface.inputValidity
         if ((validity.staleModel || validity.staleBindings && state.binding.destination == null) &&
             !surface.refreshActions()) return null
         if (!state.liveInputs || hasPriority) return null
-        return current.entries[id]?.target as? CollectionInput
+        return current.entries[id]?.target as? FocusTarget
     }
 
     override fun moveFocus(event: Key, from: SemanticNode?, destination: Any?): Boolean {
-        val pending = destination as? CollectionFocus
-        val id = pending?.collection ?: from?.info?.parent ?: return false
-        if (current.entries[id]?.target !is CollectionInput) return false
-        val target = collection(id) ?: return true
+        val pending = destination as? FocusDestination
+        val id = pending?.ownerId ?: from?.info?.parent ?: return false
+        if (current.entries[id]?.target !is FocusTarget) return false
+        val target = focusTarget(id) ?: return true
         // The refresh may itself have published the preceding move. Advance
         // from that verified node, never from the previous page's focus.
         val live = host?.visualFocus
-        if (pending != null && state.binding.destination === pending) target.move(event, null, pending)
-        else if (live != null && live.info.parent == id && (from == null || live.serial == from.serial))
-            target.move(event, live, null)
-        return true
+        if (pending != null && state.binding.destination === pending) return target.move(event, null, pending)
+        if (live == null || live.info.parent != id || from != null && live.serial != from.serial) return true
+        return target.move(event, live, null)
     }
 
     fun acceptsFocus(scene: Scene, parent: String, id: String): Boolean {
-        val nextFocus = state.binding.destination as? CollectionFocus ?: return false
-        if (!collecting || parent != nextFocus.collection || priority() != null) return false
-        val target = next.entries[parent]?.target as? CollectionInput ?: return false
-        return target.accepts(scene, id, nextFocus)
+        val destination = state.binding.destination as? FocusDestination ?: return false
+        if (!collecting || parent != destination.ownerId || priority() != null) return false
+        val target = next.entries[parent]?.target as? FocusTarget ?: return false
+        return target.matches(scene, id, destination) && state.binding.acceptFocus(scene, destination, id)
     }
+
     fun activate(id: String) {
         active = current.entries[id]
         if (active != null) state.selectRegion()

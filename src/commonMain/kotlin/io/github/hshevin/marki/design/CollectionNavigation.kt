@@ -86,25 +86,25 @@ fun Ui.navigableCollection(
 
 /** Request focus from an event. True means accepted, subject to revalidation at layout. */
 fun UiState.focusItem(collectionId: String, index: Int): Boolean =
-    input.collection(collectionId)?.request(index) == true
+    (input.focusTarget(collectionId) as? CollectionInput)?.request(index) == true
 
 /** [itemId] is local to the collection. Supply [CollectionNavigation.indexOf] for unmounted items. */
 fun UiState.focusItem(collectionId: String, itemId: String): Boolean =
-    input.collection(collectionId)?.request(itemId) == true
+    (input.focusTarget(collectionId) as? CollectionInput)?.request(itemId) == true
 
 /** No callback or hit is kept in a pending destination. A changed presentation
  * must not transfer a queued Enter to another item occupying the same slot. */
-internal data class CollectionFocus(
-    val collection: String, val scope: String?, val revision: Any?, val count: Int,
+private data class CollectionFocus(
+    override val ownerId: String, val scope: String?, val revision: Any?, val count: Int,
     val columns: Int, val index: Int, val target: CollectionTarget, val row: Rect,
     val scroll: ScrollState, val width: Double, val height: Double,
-)
+) : FocusDestination
 
 internal class CollectionInput(
     private val state: UiState, private val list: ItemCollection, private val navigation: CollectionNavigation,
     private val ids: UiIds, private val scope: String?, private val box: Rect, private val port: ScrollPort,
-) : InputTarget {
-    private fun destination(index: Int, target: CollectionTarget) = CollectionFocus(
+) : FocusTarget {
+    private fun describeTarget(index: Int, target: CollectionTarget) = CollectionFocus(
         list.id, scope, navigation.revision, list.count, navigation.columns, index, target,
         navigation.row(index / navigation.columns), port.scroll, box.w, port.box.h,
     )
@@ -122,19 +122,21 @@ internal class CollectionInput(
         val declared = list.items[ids[target.id]]
         if (declared != null && (declared.role != Role.ITEM || !declared.enabled ||
                 declared.index != index || declared.subject != target.subject)) return false
-        val next = destination(index, target)
+        val next = describeTarget(index, target)
         return state.binding.requestFocus(next) {
             port.reveal(box.y + next.row.top, box.y + next.row.bottom)
         }
     }
 
-    fun move(event: Key, from: SemanticNode?, pending: CollectionFocus?): Boolean {
+    override fun move(event: Key, from: SemanticNode?, destination: FocusDestination?): Boolean {
+        val pending = destination as? CollectionFocus
+        if (destination != null && pending == null) return true
         val index = pending?.index ?: from?.info?.index ?: return false
         if (index !in 0 until list.count) return false
         val target = navigation.item(index)
         if (!target.enabled) return false
         if (pending != null) {
-            if (destination(index, target) != pending) return false
+            if (describeTarget(index, target) != pending) return false
         } else {
             val info = from?.info ?: return false
             val member = list.items[info.id] ?: return false
@@ -144,12 +146,12 @@ internal class CollectionInput(
         return next == index || request(next)
     }
 
-    fun accepts(scene: Scene, id: String, focus: CollectionFocus): Boolean {
+    override fun matches(scene: Scene, id: String, destination: FocusDestination): Boolean {
+        val focus = destination as? CollectionFocus ?: return false
         val member = list.items[id] ?: return false
         val target = focus.target
-        if (member.index != focus.index || !member.enabled || member.subject != target.subject ||
-            ids[target.id] != id || scene.scoped(null) != scope || destination(member.index, target) != focus ||
-            navigation.item(member.index) != target) return false
-        return state.binding.acceptFocus(scene, focus, id)
+        return member.role == Role.ITEM && member.index == focus.index && member.enabled &&
+            member.subject == target.subject && ids[target.id] == id && scene.scoped(null) == scope &&
+            describeTarget(member.index, target) == focus && navigation.item(member.index) == target
     }
 }
