@@ -13,8 +13,10 @@ kotlin {
         }
     }
     // Only the native embedding test needs GTK headers. Production consumers need no test bindings.
-    linuxX64().compilations["test"].cinterops.create("area") {
+    val headers = file("../../include")
+    val area = linuxX64().compilations["test"].cinterops.create("area") {
         definitionFile.set(file("gtk/area.def"))
+        includeDirs(headers)
         if (sysroot.isNotEmpty()) {
             compilerOpts("--sysroot=$sysroot", "-I$sysroot/usr/lib/x86_64-linux-gnu/glib-2.0/include")
             for (dir in listOf("gtk-3.0", "gtk-3.0/unix-print", "glib-2.0", "cairo", "pango-1.0", "harfbuzz", "gdk-pixbuf-2.0", "atk-1.0"))
@@ -24,6 +26,7 @@ kotlin {
             compilerOpts(listOf("--sysroot=/") + flags.get().trim().split(Regex("\\s+")))
         }
     }
+    tasks.named(area.interopProcessingTaskName) { inputs.file(headers.resolve("marki/gtk-host.h")) }
     // A host-owned render target, built only for the Windows embedding tests.
     val host = file("win")
     val fixture = mingwX64().compilations["test"].cinterops.create("host") {

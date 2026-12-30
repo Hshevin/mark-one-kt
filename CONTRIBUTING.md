@@ -80,7 +80,9 @@ checks/consumer/check-gtk.sh /绝对路径/linux-sysroot
 
 这项检查无需显示器或 D-Bus。实际窗口和跨进程读屏行为由 Linux 上的 `sample/check-access-linux.sh` 验证。
 
-独立消费端的 [GTK 多区域测试](checks/consumer/src/linuxX64Test/kotlin/consumer/GtkRegionsTest.kt) 使用真实窗口和 ATK 控件引用，覆盖首次查询、位置偏移、复用源、同步关闭侧栏和模态切换。Linux 本机可运行以下命令。交叉编译时先在 `checks/consumer` 构建 `linkDebugTestLinuxX64`，再将 `build/bin/linuxX64/debugTest/test.kexe` 放入 Linux，以相同环境运行。
+独立消费端的 [GTK 多区域测试](checks/consumer/src/linuxX64Test/kotlin/consumer/GtkRegionsTest.kt) 使用真实窗口和 ATK 控件引用，覆盖首次查询、位置偏移、复用源、同步关闭侧栏和模态切换。[自管绘图区测试](checks/consumer/src/linuxX64Test/kotlin/consumer/GtkRefreshTest.kt) 在退出导航、翻页后立即按 F6 和 Enter，检查新页面激活、旧动作失效、空闲回调仍在排队，以及重新映射后须先完成首帧。
+
+Linux 本机可运行以下命令。交叉编译时先在 `checks/consumer` 构建 `linkDebugTestLinuxX64`，再将 `build/bin/linuxX64/debugTest/test.kexe` 放入 Linux，以相同环境运行。
 
 ```sh
 ./gradlew -p checks/consumer linkDebugTestLinuxX64

@@ -1,6 +1,6 @@
 package = consumer.gtk
 ---
-#include <gtk/gtk.h>
+#include <marki/gtk-host.h>
 
 static int start_gtk(void) { return gtk_init_check(NULL, NULL); }
 static void run_queued_actions(void) { while (g_main_context_iteration(NULL, FALSE)) {} }
@@ -18,6 +18,40 @@ static void *mount_area(void *area) {
     return window;
 }
 static void unmount_area(void *window) { gtk_widget_destroy(window); }
+
+// The consumer owns the draw signal, the current page and the GTK event loop.
+typedef void (*CanvasDraw)(void *, void *, int, int, int);
+typedef struct { void *owner; CanvasDraw draw; } CanvasHandler;
+static gboolean draw_canvas(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    CanvasHandler *handler = data;
+    handler->draw(handler->owner, cr, gtk_widget_get_allocated_width(widget),
+                  gtk_widget_get_allocated_height(widget), gtk_widget_get_scale_factor(widget));
+    return TRUE;
+}
+static void unmap_canvas(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    CanvasHandler *handler = data;
+    handler->draw(handler->owner, NULL, 0, 0, 0);
+}
+static void bind_canvas(void *canvas, void *owner, CanvasDraw draw) {
+    CanvasHandler *handler = g_new(CanvasHandler, 1);
+    *handler = (CanvasHandler){owner, draw};
+    g_object_set_data_full(G_OBJECT(canvas), "canvas-handler", handler, g_free);
+    g_signal_connect(canvas, "draw", G_CALLBACK(draw_canvas), handler);
+    g_signal_connect(canvas, "unmap", G_CALLBACK(unmap_canvas), handler);
+}
+static void queue_canvas(void *canvas) { gtk_widget_queue_draw(canvas); }
+static void refresh_canvas(void *canvas) { marki_gtk_refresh_canvas(canvas); }
+static void hide_canvas(void *canvas) { gtk_widget_hide(canvas); }
+static void show_canvas(void *canvas) { gtk_widget_show(canvas); }
+static gboolean idle_canvas(gpointer unused) { (void)unused; return G_SOURCE_REMOVE; }
+static unsigned queue_canary(void) { return g_idle_add(idle_canvas, NULL); }
+static int cancel_canary(unsigned id) {
+    GSource *source = g_main_context_find_source_by_id(NULL, id);
+    if (!source) return 0;
+    g_source_destroy(source);
+    return 1;
+}
 static int child_count(void *area) {
     return atk_object_get_n_accessible_children(gtk_widget_get_accessible(area));
 }
