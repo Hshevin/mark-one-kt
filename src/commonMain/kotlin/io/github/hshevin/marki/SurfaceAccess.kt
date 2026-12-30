@@ -178,6 +178,18 @@ internal class SurfaceAccess(
         controls.unfocus()
     }
 
+    // Only a deliberate key exit can hand focus back to an embedding host.
+    // An invalidated reader focus or a withdrawn control is not such an exit.
+    private fun finishNavigation(explicit: Boolean) {
+        val notify = surface.onKeyboardNavigationExit?.takeIf {
+            explicit && navigating && !blocksContent && !surface.regions.pendingLayer &&
+                surface.focused == null && !peer.composing && !surface.staleModel &&
+                (move?.owner?.live == true || controls.focusedSerial?.let { controls.target(it, Act.FOCUS) } != null)
+        }
+        leave()
+        try { notify?.invoke() } finally { surface.requestLayout() }
+    }
+
     fun close() {
         cancelMove()
         cancelPending()
@@ -280,8 +292,7 @@ internal class SurfaceAccess(
         }
         if (event.name == "f6") {
             if (navigating) {
-                leave()
-                surface.requestLayout()
+                finishNavigation(explicit = true)
                 return true
             }
             surface.finishText()
@@ -334,6 +345,10 @@ internal class SurfaceAccess(
                 moving.activate = true
                 return true
             }
+            if (event.name == "escape" && moving != null && move === moving && !modal && !surface.staleModel) {
+                finishNavigation(explicit = true)
+                return true
+            }
             leave()
             return moving != null && activating
         }
@@ -342,8 +357,7 @@ internal class SurfaceAccess(
         if (moving != null && !navigating) return true
         val order = snapshot.nodes.filter { Act.FOCUS in it.info.acts && !it.info.offscreen && it.info.role != Role.FIELD }
         if (order.isEmpty() || event.name == "escape") {
-            leave()
-            surface.requestLayout()
+            finishNavigation(explicit = event.name == "escape")
             return !modal || event.name != "escape"
         }
         val current = order.indexOfFirst { it.serial == (controls.focusedSerial ?: snapshot.focus) }

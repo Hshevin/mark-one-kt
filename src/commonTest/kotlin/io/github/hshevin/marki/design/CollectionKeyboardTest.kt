@@ -243,6 +243,48 @@ class CollectionKeyboardTest {
         } }
     }
 
+    @Test fun explicitExitAfterAnArrowCanSynchronouslyTransferFocusWithoutAKeyUp() {
+        for (mode in Mode.entries) for (exit in listOf("escape", "f6")) Page(mode).use { page -> with(page) {
+            var transferred = false
+            surface.onKeyboardNavigationExit = {
+                assertNull(surface.focusedControlId)
+                assertFalse(transferred)
+                transferred = true
+                surface.blur()
+            }
+            draw()
+            key("f6")
+            key("right")
+            key(exit)
+            assertTrue(transferred, "$mode $exit")
+            draw()
+            assertNull(surface.semantics.focus)
+            assertTrue(opened.isEmpty())
+        } }
+    }
+
+    @Test fun editingAndWithdrawalCannotRequestNativeFocusTransfer() {
+        for (exit in listOf("escape", "f6")) Page(Mode.EMBEDDED).use { page -> with(page) {
+            surface.onKeyboardNavigationExit = { fail("Unexpected focus transfer") }
+            showSearch = true
+            draw()
+            key("f6")
+            surface.focus(query)
+            assertSame(query, surface.editing)
+            surface.key(Key("escape"))
+            surface.blur()
+            showSearch = false
+            draw()
+            key("f6")
+            key("right")
+            visible = false
+            surface.invalidate()
+            surface.key(Key(exit))
+            draw()
+            assertNull(surface.semantics.focus)
+        } }
+    }
+
     @Test fun oneFrameMatchesPixelsReaderAndPressEvenWithoutAnInterveningPaint() {
         for (mode in listOf(Mode.WINDOW, Mode.EMBEDDED)) for (columns in listOf(1, 3)) {
             for (scale in listOf(1.0, 1.25, 2.0)) Page(mode, columns, scale).use { page ->

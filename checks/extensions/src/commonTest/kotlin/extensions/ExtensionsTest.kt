@@ -441,6 +441,63 @@ class ExtensionsTest {
         assertEquals(1, applied)
     }
 
+    @Test fun onlyAnExplicitNonModalNavigationExitNotifiesTheHost() {
+        for (key in listOf("escape", "f6")) Screen().use { s ->
+            var exits = 0
+            var subject = "A"
+            var dialog = false
+            s.surface.onKeyboardNavigationExit = { exits++ }
+            s.body = {
+                button("action", "Move", subject = subject) {}
+                dialog("sheet", dialog, "Sheet", onDismiss = { dialog = false }) {
+                    button("ok", "OK") {}
+                }
+            }
+            s.draw()
+            s.press("f6")
+            s.press(key)
+            assertEquals(1, exits)
+            s.draw()
+            assertTrue(s.surface.perform(s.node("action").serial, Act.FOCUS))
+            s.surface.key(Key("escape"))
+            s.press("f6")
+            s.surface.blur()
+            s.surface.key(Key("escape"))
+            s.press("f6")
+            s.surface.keyboardNavigation = false
+            s.surface.keyboardNavigation = true
+            assertEquals(1, exits)
+            s.press("f6")
+            subject = "B"
+            s.surface.invalidate()
+            s.draw()
+            s.surface.key(Key(key))
+            assertEquals(1, exits)
+            s.surface.blur()
+            s.draw()
+            s.press("f6")
+            assertTrue(s.ui.showMenu("more", "More", Rect(30.0, 30.0, 0.0, 0.0),
+                listOf(MenuEntry("choice", "Choice") {})))
+            s.press("escape")
+            assertFalse(s.ui.menuOpen)
+            s.surface.blur()
+            dialog = true
+            s.draw()
+            s.press("f6")
+            s.press(key)
+            assertEquals(1, exits)
+            dialog = false
+            s.draw()
+            s.press("f6")
+            s.composing = true
+            assertFalse(s.surface.key(Key(key)))
+            s.composing = false
+            s.surface.close()
+            assertEquals(1, exits)
+            assertNull(s.surface.onKeyboardNavigationExit)
+        }
+    }
+
     @Test fun replacingTheSubjectWithdrawsPointerAndMenuActions() = Screen().use { s ->
         val subject = stateOf("first")
         s.body = {

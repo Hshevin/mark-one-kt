@@ -9,6 +9,61 @@ import platform.AppKit.*
 import platform.Foundation.*
 
 class MacCollectionTest {
+    @Test fun embeddedViewCanReturnFirstResponderBeforeTheNextKeyDownWithoutKeyUp() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val window = NSWindow(NSMakeRect(0.0, 0.0, 640.0, 240.0), NSWindowStyleMaskTitled, NSBackingStoreBuffered, false)
+        window.releasedWhenClosed = false
+        val container = NSView(NSMakeRect(0.0, 0.0, 640.0, 240.0))
+        window.contentView = container
+        val toolbar = MacView(NSMakeRect(0.0, 0.0, 300.0, 160.0))
+        val document = MacView(NSMakeRect(300.0, 0.0, 340.0, 240.0))
+        container.addSubview(toolbar)
+        container.addSubview(document)
+        var pages = 0
+        document.attach(object : SurfaceContent {
+            override fun key(event: Key): Boolean {
+                if (event.name == "pageDown") pages++
+                return true
+            }
+        }) { _, _, _ -> }
+        val page = KeyboardProbe()
+        val surface = toolbar.attach(page) { _, _, _ -> }
+        page.state = UiState(surface, animate = false)
+        surface.keyboardNavigation = true
+        fun send(code: Int, text: String) {
+            val target = assertIs<MacView>(window.firstResponder)
+            target.keyDown(assertNotNull(NSEvent.keyEventWithType(NSEventTypeKeyDown, NSMakePoint(0.0, 0.0),
+                0uL, NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, text, text, false, code.toUShort())))
+        }
+        var exits = 0
+        surface.onKeyboardNavigationExit = {
+            exits++
+            if (window.firstResponder == toolbar) assertTrue(window.makeFirstResponder(document))
+        }
+        try {
+            for (exit in listOf(53, 97)) {
+                assertTrue(window.makeFirstResponder(toolbar))
+                surface.frame(1.0) { hits, hover, pressed ->
+                    val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, pressed)
+                    val box = Rect(0.0, 0.0, 300.0, 160.0)
+                    surface.describe(scene, box) { page.paint(scene, box) }
+                }
+                send(97, "\uF709")
+                assertEquals("i0", surface.focusedControlId)
+                send(exit, if (exit == 53) "\u001b" else "\uF709")
+                assertEquals(document, window.firstResponder)
+                send(121, "\uF72D")
+            }
+            assertEquals(2, pages)
+            assertEquals(2, exits)
+        } finally {
+            toolbar.detach()
+            document.detach()
+            window.close()
+        }
+        assertNull(surface.onKeyboardNavigationExit)
+    }
+
     @Test fun unshownViewUsesFreshActionsAndTheSameAccessibilityFocusAsTheRenderedPixels() {
         NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
         val page = KeyboardProbe()

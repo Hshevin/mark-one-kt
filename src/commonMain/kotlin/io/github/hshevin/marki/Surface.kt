@@ -153,6 +153,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             if (value) access.enable() else access.stopNavigation()
         }
 
+    /** Called synchronously after F6 or Escape explicitly ends live, non-modal
+     * control navigation. The host decides whether to return native focus.
+     * Losing focus, changing pages or disabling navigation does not notify. */
+    var onKeyboardNavigationExit: (() -> Unit)? = null
+        set(value) { if (!closed || value == null) field = value }
+
     // A host that owns a measurement canvas can supply a cheap layout-only driver.
     internal var relayout: (() -> Unit)?
         get() = updates.measure
@@ -654,6 +660,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun close() {
         if (closed) return
         closed = true
+        onKeyboardNavigationExit = null
         // Closing is irreversible. A failing gesture or disposer must not strand
         // another editor, reader or child. Preserve the original failure for the caller.
         var failure: Throwable? = null

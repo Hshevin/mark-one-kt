@@ -99,4 +99,13 @@ val design = DesignSystem { dark ->
 
 F6 让独立窗口进入控件导航，Tab 和 Shift+Tab 前后移动，Enter 或空格执行，Esc 或 F6 退出。普通 Tab 切换原生字段。列表使用方向键、Home、End 和翻页键。嵌入模式沿用宿主快捷键约定。文字输入法组字时优先交给系统编辑器处理。
 
+多个嵌入视图共用一个窗口时，可以在侧栏的 `Surface` 上设置 `onKeyboardNavigationExit`。只有按 F6 或 Esc 明确结束当前非模态控件遍历时才会同步通知。回调时框架已经退出遍历，宿主可以检查活动页和原生焦点，再决定是否交回正文。无需记录第二份导航状态或等待松键。菜单、弹窗、字段编辑、失焦、对象撤销和关闭视图不会主动要求交接。设置为 `null` 可取消监听，关闭表面时自动清除。
+
+```kotlin
+sidebar.keyboardNavigation = true
+sidebar.onKeyboardNavigationExit = {
+    if (isCurrentPage() && sidebarHasNativeFocus()) focusDocument()
+}
+```
+
 [自绘示例](components/Custom.md)在局部裁剪区域里直接使用 `Scene`。PDF、提交图或图形画布的坐标变换和业务模型继续由应用维护。用 `scene.item`、`scene.describe` 和 `scene.drag` 声明操作，拖动要处理取消。不要让回调捕获本帧的 `Scene`、原生绘制上下文或临时坐标指针。
