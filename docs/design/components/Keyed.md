@@ -34,4 +34,4 @@ fun Ui.exampleKeyed(records: List<Pair<String, String>>, open: (String) -> Unit)
 ./marki inspect Keyed --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/IdScope.kt#L125) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L16) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/IdScope.kt#L159) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L16) · [组件索引](README.md) · [接入指南](../README.md)

@@ -8,6 +8,8 @@
 
 要自己决定子项占用的宽度和位置，参见[自定义布局与控件](extensions.md)。可重复使用的控件需要自己的展开状态或临时输入时，参见[局部状态](local-state.md)。
 
+在同一页固定标题、分别滚动目录和正文，或让键盘焦点跨行、跨页移动，参见[页内滚动与集合键盘导航](collection-navigation.md)。
+
 要为整组内容加进出场、手动控制进度或改变排版，参见[动效与减少动态效果](motion.md)。
 
 从[组件索引](components/README.md)选控件，用[界面配方](recipes.md)组合。需要自己绘制图形时仍可直接使用 [Scene](../../src/commonMain/kotlin/io/github/hshevin/marki/Scene.kt)。窗口、输入、滚动、键盘、系统读屏和取消由原有 MarkI 负责。设计包与旧 API 使用同一个框架依赖。

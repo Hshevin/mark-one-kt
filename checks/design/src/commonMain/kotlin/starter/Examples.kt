@@ -333,3 +333,43 @@ fun Ui.exampleCollectionItem(selected: String, select: (String) -> Unit) {
         }
     }
 }
+
+// 两栏各用一个持久的 ScrollState，列内标题放在滚动区上方。
+fun Ui.exampleScrollArea(left: ScrollState, right: ScrollState) {
+    row("columns", align = Align.STRETCH, wrap = false, size = Size.Grow) {
+        column("side", size = Size(width = 124.0)) {
+            title("folders", "目录")
+            scrollArea("left", "目录", left) {
+                repeat(15) { i -> text("folder-$i", "第 ${i + 1} 章") }
+            }
+        }
+        scrollArea("right", "正文", right) {
+            repeat(60) { i -> text("paragraph-$i", "第 ${i + 1} 段") }
+        }
+    }
+}
+
+// 仅声明可见行和相邻行，布局高度仍是完整集合的高度。排序或筛选变化时更新 revision。
+fun Ui.exampleNavigableCollection(files: List<String>, revision: Long, scroll: ScrollState, open: (String) -> Unit) {
+    scrollArea("pane", "文件", scroll, Size(height = 240.0)) { viewport ->
+        val rows = viewport.rows(files.size, 48.0, extra = 1)
+        val nav = CollectionNavigation(48.0, revision = revision) { i -> CollectionTarget("file-${files[i]}") }
+        navigableCollection("files", "文件", files.size, nav) {
+            layout("rows", LayoutPolicy { m ->
+                for (i in m.indices) m.measure(i, m.width)
+                LayoutResult(files.size * 48.0) {
+                    for (i in indices) place(i, 0.0, (rows.first + i) * 48.0)
+                }
+            }) {
+                for (i in rows) {
+                    val file = files[i]
+                    collectionItem("file-$file", file, i, measure = { ControlSize(160.0, 48.0) },
+                        onPress = { open(file) }) {
+                        if (state.focused) panel(bounds, background, theme.palette.focus)
+                        text(file)
+                    }
+                }
+            }
+        }
+    }
+}

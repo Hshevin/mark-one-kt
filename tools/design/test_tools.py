@@ -106,6 +106,17 @@ class NativeCliTest(CommandTest):
     def setUpClass(cls):
         cls.binary = native.gallery()
 
+    def test_scroll_area_only_excludes_fully_clipped_actions(self):
+        frame = native.render(self.binary, "ScrollArea", width=720, height=620)
+        self.assertFalse(audit.check_frame(frame))
+        visible = {item["id"] for item in frame["accessibility"]}
+        entries = [item for item in frame["layout"] if item["id"].startswith("group-")]
+        self.assertTrue(any(item["id"] not in visible for item in entries))
+        last = [item for item in entries if item["id"] in visible][-1]
+        frame["accessibility"] = [item for item in frame["accessibility"] if item["id"] != last["id"]]
+        self.assertEqual([("access.missing", last["id"])],
+                         [(p["code"], p["id"]) for p in audit.check_frame(frame)])
+
     def test_regressions_are_real_native_frames_with_repair_locations(self):
         bad = native.render(self.binary, "Broken", theme="dark", width=360)
         problems = audit.check_frame(bad)

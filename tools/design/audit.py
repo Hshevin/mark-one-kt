@@ -202,6 +202,9 @@ def check_frame(frame, recipe=None):
         for item in visible:
             key = item["id"]
             if item["component"] in INTERACTIVE or item["component"] == "Dialog":
-                if intersects(item["bounds"], viewport) and key not in ids:
+                # Nested scroll areas publish full layout geometry but only the
+                # portion intersecting their effective viewport can accept input.
+                if (intersects(item["bounds"], viewport) and
+                        intersects(item["bounds"], item.get("viewport", viewport)) and key not in ids):
                     report("access.missing", key, "可见组件缺少语义节点，检查 ID、父项与裁剪")
     return issues

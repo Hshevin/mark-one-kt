@@ -37,6 +37,9 @@ internal class GalleryModel(private val options: Options) {
     val search = TextField("query", "搜索文件")
     val name = TextField("profile.name", "显示名称", "Ada Chen")
     var selection = 0
+    val folders = ScrollState()
+    val documents = ScrollState()
+    val grid = ScrollState()
     var revision = 0
     var autoSave = true
     var notifications = true
