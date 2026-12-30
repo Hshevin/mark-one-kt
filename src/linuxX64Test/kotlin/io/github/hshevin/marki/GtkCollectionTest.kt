@@ -35,10 +35,37 @@ class GtkCollectionTest {
             add(window, view.widget)
             view.surface.keyboardNavigation = true
             show(window)
-            val start = TimeSource.Monotonic.markNow()
-            while (page.paints == 0 && start.elapsedNow().inWholeSeconds < 5)
-                if (marki_gtk_iteration() == 0) usleep(500u)
-            assertTrue(page.paints > 0)
+            fun waitForPaint(previous: Int) {
+                val start = TimeSource.Monotonic.markNow()
+                while (page.paints == previous && start.elapsedNow().inWholeSeconds < 5)
+                    if (marki_gtk_iteration() == 0) usleep(500u)
+                assertTrue(page.paints > previous)
+            }
+            waitForPaint(0)
+            val surface = view.surface
+            val display = surface.refreshForInput
+            surface.refreshForInput = null
+            try {
+                var pages = 0
+                fun route(name: String) {
+                    if ((name == "f6" || surface.keyboardNavigationActive) && surface.key(Key(name), view.composing)) return
+                    if (name == "right") pages++
+                }
+                val before = page.paints
+                route("f6")
+                assertTrue(surface.keyboardNavigationActive)
+                waitForPaint(before)
+                page.checkFocus(surface, 0)
+                val focused = page.paints
+                route("escape")
+                assertFalse(surface.keyboardNavigationActive)
+                assertNotNull(surface.semantics.focus)
+                route("right")
+                assertEquals(1, pages)
+                assertEquals(focused, page.paints)
+                waitForPaint(focused)
+                assertNull(surface.semantics.focus)
+            } finally { surface.refreshForInput = display }
             for (name in listOf("f6", "right", "right", "right", "enter", "pageDown", "pageDown", "space"))
                 assertTrue(view.surface.key(Key(name), view.composing), name)
             assertEquals(listOf(3, 11), page.opened)

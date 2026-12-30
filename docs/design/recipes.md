@@ -99,6 +99,20 @@ val design = DesignSystem { dark ->
 
 F6 让独立窗口进入控件导航，Tab 和 Shift+Tab 前后移动，Enter 或空格执行，Esc 或 F6 退出。普通 Tab 切换原生字段。列表使用方向键、Home、End 和翻页键。嵌入模式沿用宿主快捷键约定。文字输入法组字时优先交给系统编辑器处理。
 
+嵌入宿主可用 `surface.keyboardNavigationActive` 决定下一个按键交给谁。`keyboardNavigation` 控制是否启用，`keyboardNavigationActive` 只读当前遍历状态。按 F6 进入或 `focusItem` 成功后立即为真，等待目标滚入视口时仍为真。按 Esc 或 F6 退出时立即为假。读取不会触发布局。读屏单独请求 `FOCUS` 不会启动键盘遍历。`semantics.focus` 记录上一次发布的焦点，可能要到下一帧才变化。
+
+下面的宿主在正文和工具栏之间分发按键。先处理宿主自己的快捷键和输入法组字，再将弹层、编辑器和活动遍历的按键交给对应表面。这里的 `dialogOpen` 由应用自己的弹窗状态提供。
+
+```kotlin
+fun route(event: Key, surface: Surface, ui: UiState, dialogOpen: Boolean, document: (Key) -> Boolean): Boolean {
+    if (ui.menuOpen || dialogOpen || surface.focused != null) return surface.key(event)
+    if (event.name == "f6" || surface.keyboardNavigationActive) {
+        if (surface.key(event)) return true
+    }
+    return document(event)
+}
+```
+
 多个嵌入视图共用一个窗口时，可以在侧栏的 `Surface` 上设置 `onKeyboardNavigationExit`。只有按 F6 或 Esc 明确结束当前非模态控件遍历时才会同步通知。回调时框架已经退出遍历，宿主可以检查活动页和原生焦点，再决定是否交回正文。无需记录第二份导航状态或等待松键。菜单、弹窗、字段编辑、失焦、对象撤销和关闭视图不会主动要求交接。设置为 `null` 可取消监听，关闭表面时自动清除。
 
 ```kotlin

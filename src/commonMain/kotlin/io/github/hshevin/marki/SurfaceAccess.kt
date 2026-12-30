@@ -15,6 +15,10 @@ internal class SurfaceAccess(
     private var covered = false
     private var described = false
     private var navigating = false
+    // The published reader tree may still point to the previous frame. Moving
+    // to an unmounted row also deliberately clears the live serial until layout.
+    val navigationActive get() = navigating && !coveredByHost && !surface.regions.pendingLayer &&
+        (controls.focusedSerial != null || move?.owner?.live == true)
     var move: FocusMove? = null
         private set
     private var dispatching = false
@@ -291,7 +295,7 @@ internal class SurfaceAccess(
             return false
         }
         if (event.name == "f6") {
-            if (navigating) {
+            if (navigationActive) {
                 finishNavigation(explicit = true)
                 return true
             }

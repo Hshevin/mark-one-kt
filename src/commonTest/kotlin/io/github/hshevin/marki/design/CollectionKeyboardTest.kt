@@ -248,6 +248,7 @@ class CollectionKeyboardTest {
             var transferred = false
             surface.onKeyboardNavigationExit = {
                 assertNull(surface.focusedControlId)
+                assertFalse(surface.keyboardNavigationActive)
                 assertFalse(transferred)
                 transferred = true
                 surface.blur()
@@ -255,11 +256,39 @@ class CollectionKeyboardTest {
             draw()
             key("f6")
             key("right")
+            assertTrue(surface.keyboardNavigationActive)
             key(exit)
             assertTrue(transferred, "$mode $exit")
             draw()
             assertNull(surface.semantics.focus)
             assertTrue(opened.isEmpty())
+        } }
+    }
+
+    @Test fun liveNavigationSurvivesADeferredRevealWithoutReadingOrRebuildingTheSnapshot() {
+        Page(Mode.DEFERRED).use { page -> with(page) {
+            draw()
+            val initial = surface.semantics
+            assertTrue(surface.perform(node("file-0").serial, Act.FOCUS))
+            assertFalse(surface.keyboardNavigationActive)
+            assertTrue(ui.focusItem("files", "file-55"))
+            assertNull(surface.focusedControlId)
+            val paints = renders
+            repeat(8) { assertTrue(surface.keyboardNavigationActive) }
+            assertEquals(paints, renders)
+            assertSame(initial, surface.semantics)
+            key("right")
+            assertTrue(surface.keyboardNavigationActive)
+            verify(56)
+            assertTrue(surface.keyboardNavigationActive)
+            surface.blur()
+            assertFalse(surface.keyboardNavigationActive)
+            draw()
+            assertTrue(ui.focusItem("files", 3))
+            revision++
+            draw()
+            assertFalse(surface.keyboardNavigationActive)
+            assertNull(surface.semantics.focus)
         } }
     }
 

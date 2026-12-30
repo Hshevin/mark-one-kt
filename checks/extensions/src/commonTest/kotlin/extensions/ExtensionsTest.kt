@@ -441,12 +441,45 @@ class ExtensionsTest {
         assertEquals(1, applied)
     }
 
+    @Test fun exitRoutesTheNextArrowBackToTheDocumentBeforeAnotherPaint() {
+        for (exit in listOf("escape", "f6")) Screen().use { s ->
+            val surface = s.surface
+            surface.refreshForInput = null
+            var pages = 0
+            var toolbarKeys = 0
+            s.body = {
+                control("tool", "Tool", measure = { ControlSize(80.0, 32.0) }, onPress = {},
+                    onKey = { toolbarKeys++; true }) { text("Tool") }
+            }
+            fun dispatch(key: String) {
+                if ((key == "f6" || surface.keyboardNavigationActive) && surface.key(Key(key))) return
+                if (key == "right") pages++
+            }
+            s.draw()
+            assertFalse(surface.keyboardNavigationActive)
+            dispatch("f6")
+            assertTrue(surface.keyboardNavigationActive)
+            s.draw()
+            val snapshot = surface.semantics
+            assertEquals(s.node("tool").serial, snapshot.focus)
+            dispatch(exit)
+            assertFalse(surface.keyboardNavigationActive)
+            assertSame(snapshot, surface.semantics)
+            dispatch("right")
+            assertEquals(1, pages, exit)
+            assertEquals(0, toolbarKeys)
+        }
+    }
+
     @Test fun onlyAnExplicitNonModalNavigationExitNotifiesTheHost() {
         for (key in listOf("escape", "f6")) Screen().use { s ->
             var exits = 0
             var subject = "A"
             var dialog = false
-            s.surface.onKeyboardNavigationExit = { exits++ }
+            s.surface.onKeyboardNavigationExit = {
+                assertFalse(s.surface.keyboardNavigationActive)
+                exits++
+            }
             s.body = {
                 button("action", "Move", subject = subject) {}
                 dialog("sheet", dialog, "Sheet", onDismiss = { dialog = false }) {
@@ -459,18 +492,22 @@ class ExtensionsTest {
             assertEquals(1, exits)
             s.draw()
             assertTrue(s.surface.perform(s.node("action").serial, Act.FOCUS))
+            assertFalse(s.surface.keyboardNavigationActive)
             s.surface.key(Key("escape"))
             s.press("f6")
             s.surface.blur()
+            assertFalse(s.surface.keyboardNavigationActive)
             s.surface.key(Key("escape"))
             s.press("f6")
             s.surface.keyboardNavigation = false
+            assertFalse(s.surface.keyboardNavigationActive)
             s.surface.keyboardNavigation = true
             assertEquals(1, exits)
             s.press("f6")
             subject = "B"
             s.surface.invalidate()
             s.draw()
+            assertFalse(s.surface.keyboardNavigationActive)
             s.surface.key(Key(key))
             assertEquals(1, exits)
             s.surface.blur()
@@ -493,6 +530,7 @@ class ExtensionsTest {
             assertFalse(s.surface.key(Key(key)))
             s.composing = false
             s.surface.close()
+            assertFalse(s.surface.keyboardNavigationActive)
             assertEquals(1, exits)
             assertNull(s.surface.onKeyboardNavigationExit)
         }

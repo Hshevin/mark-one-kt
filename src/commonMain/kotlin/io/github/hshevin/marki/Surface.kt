@@ -153,6 +153,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             if (value) access.enable() else access.stopNavigation()
         }
 
+    /** Live control traversal for embedded key routing. Includes collection
+     * moves awaiting layout. Reader focus alone does not enter traversal.
+     * Reading this value never requests a frame or rebuilds accessibility. */
+    val keyboardNavigationActive: Boolean get() = open && keyboardNavigation && access.navigationActive
+
     /** Called synchronously after F6 or Escape explicitly ends live, non-modal
      * control navigation. The host decides whether to return native focus.
      * Losing focus, changing pages or disabling navigation does not notify. */
