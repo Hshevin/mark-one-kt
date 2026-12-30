@@ -10,6 +10,10 @@ import kotlin.native.runtime.GC
 import kotlin.test.*
 
 class MainLoopTest {
+    @Test fun deferredCollectionPressUsesOnlyTheNewlyPublishedFocus() {
+        io.github.hshevin.marki.design.CollectionKeyboardTest().queued(::pump)
+    }
+
     @Test fun animationsAcrossRegionsShareATickAndStopAtRest() {
         io.github.hshevin.marki.design.AnimationLoopTest().run(::pump)
     }

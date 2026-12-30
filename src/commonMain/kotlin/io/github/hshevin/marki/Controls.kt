@@ -42,7 +42,9 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     /** Retain node identities across redraws, but never run the actions of an invalidated panel. */
     fun invalidateSemantics() { current = false }
 
-    fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
+    fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) = describe(scene, bounds, null, draw)
+
+    internal fun describe(scene: Scene, bounds: Rect, move: FocusMove?, draw: () -> Unit) {
         val live = tree
         val entries = if (live != null) mutableListOf<Binding>() else null
         current = false
@@ -56,7 +58,8 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
             if (held != null) interrupted = true
         }
         if (live == null || entries == null || tree !== live) return
-        live.publish(entries)
+        live.publish(entries, move)
+        if (move != null && live.focus != null) focusVersion++
         current = true
         live.focus?.let { id ->
             live.snapshot.nodes.firstOrNull { it.serial == id && it.info.focused }?.let {

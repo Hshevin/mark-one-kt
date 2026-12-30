@@ -6,6 +6,7 @@ internal class Group(
     val policy: LayoutPolicy, val stretchedColumn: Boolean = false, val panel: Boolean = false,
 ) {
     var collection: ItemCollection? = null
+    var scroll: ScrollPlan? = null
 
     constructor(
         axis: Axis, align: Align, gap: Double, padding: Double, wrap: Boolean = false, panel: Boolean = false,

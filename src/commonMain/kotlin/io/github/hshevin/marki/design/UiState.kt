@@ -48,7 +48,7 @@ class UiState(
         private set
     private var timeline = host?.let { Timeline(it::invalidateObserved) }
     private var lifetime: Cancellation? = null
-    private val binding = RegionBinding(host, input)
+    internal val binding = RegionBinding(host, input)
     internal val liveInputs get() = binding.active
     internal var popup: Popup? = null
         private set
@@ -224,6 +224,7 @@ class UiState(
         val height = maxOf(bounds.h, root.minHeight)
         scroll.layout(height, bounds.h)
         root.arrange(Rect(0.0, -scroll.offset, width, height))
+        registry.arrangeScrolls(scene, this)
         registry.regions?.placed(scene, bounds, theme, host, registry.dialog != null || popup != null)
         popup?.anchor = null
         scene.inside(bounds) {

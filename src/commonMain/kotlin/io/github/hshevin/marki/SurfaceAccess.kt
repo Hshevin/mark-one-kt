@@ -1,5 +1,11 @@
 package io.github.hshevin.marki
 
+/** One destination per surface. No borrowed scene, callback or previous hit. */
+internal class FocusMove(val owner: InputOwner, val destination: Any) {
+    var id: String? = null
+    var activate = false
+}
+
 /** Coordinates focus and native notifications without retaining a drawing context. */
 internal class SurfaceAccess(
     private val surface: Surface, private val controls: Controls, private val peer: SurfacePeer,
@@ -9,6 +15,8 @@ internal class SurfaceAccess(
     private var covered = false
     private var described = false
     private var navigating = false
+    var move: FocusMove? = null
+        private set
     private var dispatching = false
     private class Request(val serial: Long, val act: Act, val text: String?, val active: (() -> Boolean)?)
     private var pending: Request? = null
@@ -33,6 +41,7 @@ internal class SurfaceAccess(
     fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
         described = true
         scene.onModal = {
+            cancelMove()
             modal = true
             modalOwner = scene.inputOwner
             if (scene.modalKey == null || dialog != scene.modalKey) navigating = false
@@ -41,11 +50,12 @@ internal class SurfaceAccess(
         }
         try {
             if (covered || panel != null) scene.collect(bounds, null, draw)
-            else controls.describe(scene, bounds, draw)
+            else controls.describe(scene, bounds, move, draw)
         } finally { scene.onModal = null }
     }
 
     fun beginFrame() {
+        move?.id = null
         described = false
         modal = false
         modalOwner = null
@@ -70,6 +80,22 @@ internal class SurfaceAccess(
             dialog = null
         }
         if (!described && panel == null) controls.showPanel(null)
+        val moved = move
+        if (moved != null) {
+            move = null
+            val serial = controls.focusedSerial
+            if (serial == null || moved.id == null || !moved.owner.live) {
+                navigating = false
+            } else if (moved.activate && !surface.needsFrame) {
+                // An embedding host without synchronous display can deliver Enter
+                // before this frame. Only the new binding may execute, outside paint.
+                val model = surface.versions.model
+                pending = Request(serial, Act.PRESS, null) {
+                    navigating && controls.focusedSerial == serial && surface.versions.model == model &&
+                        moved.owner.live && !surface.regions.pendingLayer
+                }
+            }
+        }
         // A second invalidation may postpone dispatch for another frame. Retire a missing target
         // immediately so a stale request cannot block the replacement's first action.
         pending?.let { if (it.active?.invoke() == false || controls.target(it.serial, it.act) == null) cancelPending() }
@@ -77,6 +103,7 @@ internal class SurfaceAccess(
     }
 
     fun rejectFrame() {
+        cancelMove()
         cancelPending()
         navigating = false
         modalOwner = null
@@ -86,6 +113,7 @@ internal class SurfaceAccess(
     }
 
     fun retireInputs() {
+        if (move?.owner?.live == false) cancelMove()
         if (modalOwner?.live == false) {
             modalOwner = null
             modal = false
@@ -108,6 +136,7 @@ internal class SurfaceAccess(
     fun cover(hidden: Boolean) {
         if (covered == hidden) return
         covered = hidden
+        cancelMove()
         cancelPending()
         if (panel == null) {
             controls.showPanel(null)
@@ -119,6 +148,7 @@ internal class SurfaceAccess(
     fun overlay(next: Controls?, origin: Pt) {
         if (surface.closed) return
         if (panel !== next) {
+            cancelMove()
             cancelPending()
             controls.showPanel(null)
             panel = next
@@ -134,12 +164,14 @@ internal class SurfaceAccess(
     }
 
     fun leave() {
+        cancelMove()
         cancelPending()
         navigating = false
         controls.unfocus()
     }
 
     fun close() {
+        cancelMove()
         cancelPending()
         panel = null
         sent = Semantics.EMPTY
@@ -148,6 +180,26 @@ internal class SurfaceAccess(
     }
 
     fun cancelPending() { pending = null }
+
+    fun cancelMove() {
+        val old = move ?: return
+        old.id = null
+        move = null
+        navigating = false
+    }
+
+    fun requestMove(owner: InputOwner, destination: Any, reveal: () -> Unit): Boolean {
+        if (!surface.canAct || !surface.keyboardNavigation || surface.pressed || surface.focused != null ||
+            surface.nativeViews?.focused == true || peer.composing || !surface.regions.canPresentPopup(owner)) return false
+        reveal()
+        cancelPending()
+        move = FocusMove(owner, destination)
+        navigating = true
+        controls.unfocus()
+        enable()
+        surface.invalidateContent()
+        return true
+    }
 
     /** When a fresh layout was unavailable keep only the request, never its target.
      * Recheck on a later turn so actions cannot start a modal loop inside the native paint callback. */
@@ -180,6 +232,7 @@ internal class SurfaceAccess(
             if (panel == null && !surface.refreshActions()) return defer(serial, act, text, active)
             if (active?.invoke() == false) return false
             val target = controls.target(serial, act) ?: return false
+            cancelMove()
             val field = target.field
             if (field != null) {
                 if (act == Act.PRESS || act == Act.FOCUS) {
@@ -213,6 +266,10 @@ internal class SurfaceAccess(
     /** Standalone windows keep their ordinary field-only Tab order until F6 is pressed. */
     fun key(event: Key): Boolean {
         if (event.command || event.alt || event.control || surface.pressed || !surface.keyboardNavigation) return false
+        if (surface.regions.pendingLayer) {
+            cancelMove()
+            return false
+        }
         if (event.name == "f6") {
             if (navigating) {
                 leave()
@@ -238,6 +295,12 @@ internal class SurfaceAccess(
                 return true
             }
         }
+        if (!event.shift && surface.focused == null && event.name in directions) {
+            val pendingMove = move
+            val origin = if (pendingMove == null) surface.focusedNode else null
+            val owner = pendingMove?.owner ?: origin?.let { surface.inputOwner(it.serial) }
+            if (owner != null && surface.regions.moveFocus(owner, event, origin, pendingMove?.destination)) return true
+        }
         return navigation(event)
     }
 
@@ -250,10 +313,19 @@ internal class SurfaceAccess(
                 return false
             }
         }
+        val moving = move
+        val activating = event.name == "enter" || event.name == "space"
         if (!surface.refreshActions() || !navigable) {
+            if (moving != null && activating && move === moving && !surface.staleModel) {
+                moving.activate = true
+                return true
+            }
             leave()
-            return false
+            return moving != null && activating
         }
+        // A removed, replaced or disabled destination must not fall through to
+        // whichever action now happens to be first, selected or under a modal.
+        if (moving != null && !navigating) return true
         val order = snapshot.nodes.filter { Act.FOCUS in it.info.acts && !it.info.offscreen && it.info.role != Role.FIELD }
         if (order.isEmpty() || event.name == "escape") {
             leave()
@@ -272,5 +344,9 @@ internal class SurfaceAccess(
         }
         perform(order[index].serial, Act.FOCUS, null)
         return true
+    }
+
+    private companion object {
+        val directions = setOf("left", "right", "up", "down", "home", "end", "pageUp", "pageDown")
     }
 }

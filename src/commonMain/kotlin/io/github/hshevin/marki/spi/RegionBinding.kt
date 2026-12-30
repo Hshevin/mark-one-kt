@@ -22,6 +22,13 @@ interface RegionInput {
     fun unmount()
 }
 
+/** Optional directional traversal for an already focused subtree. The opaque
+ * destination belongs to its provider, not to the surface or a platform peer. */
+@FrameworkApi
+interface FocusTraversal {
+    fun moveFocus(event: Key, from: SemanticNode?, destination: Any?): Boolean
+}
+
 /** One mount per region. Registration and rollback never leave the core's call stack.
  * A failed presentation withdraws actions while preserving the active edit and IME. */
 @FrameworkApi
@@ -61,6 +68,22 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
     }
 
     fun owns(lifetime: RegionLifetime) = owner === lifetime
+    fun requestFocus(destination: Any, reveal: () -> Unit): Boolean {
+        val mounted = owner ?: return false
+        if (!active || receiver.hasPriority) return false
+        return host?.access?.requestMove(mounted, destination, reveal) == true
+    }
+
+    val destination: Any? get() = host?.access?.move?.takeIf { it.owner === owner }?.destination
+
+    /** Match a freshly declared, visible target before drawing its focus ring. */
+    fun acceptFocus(scene: Scene, destination: Any, id: String): Boolean {
+        val move = host?.access?.move ?: return false
+        if (scene.nativeSurface !== host || scene.inputOwner !== move.owner || move.owner !== owner ||
+            move.destination !== destination || !move.owner.live || !scene.acceptsInput) return false
+        move.id = id
+        return true
+    }
     fun select(wheel: Boolean) { host?.regions?.select(owner, wheel) }
     fun offered() = host?.regions?.offer(this) != false
 

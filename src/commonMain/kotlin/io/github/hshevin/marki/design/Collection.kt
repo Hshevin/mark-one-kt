@@ -6,12 +6,22 @@ import io.github.hshevin.marki.spi.*
 /** 为条目提供读屏集合和总数。子项按无间距纵列排列，可嵌套 layout。保留原有 ID 和页面滚动。 */
 fun Ui.collection(
     id: String, name: String, count: Int, size: Size = Size.Natural, content: Ui.() -> Unit,
+) = declareCollection(id, name, count, null, size, content)
+
+internal fun Ui.declareCollection(
+    id: String, name: String, count: Int, navigation: CollectionNavigation?, size: Size, content: Ui.() -> Unit,
 ) {
     require(name.isNotBlank() && count >= 0)
     val list = ItemCollection(ids[id], name, count)
     val group = Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0)
     group.collection = list
     val node = Node(list.id, "Collection", theme, size, group)
+    if (navigation != null) {
+        val path = ids
+        node.register = { _, at ->
+            bind(list.id, at, CollectionInput(state, list, navigation, path, scene.scoped(null), at, port))
+        }
+    }
     node.layer = GroupLayer(MotionPose.Identity)
     add(node)
     val outer = registry.collection
@@ -61,7 +71,7 @@ internal class ItemCollection(val id: String, private val name: String, val coun
         val scene = frame.scene
         val visible = scene.nativeClip(root.bounds) ?: return null
         scene.describe(ControlInfo(id, root.bounds, name, Role.LIST, count = count))
-        if (!frame.pageScroll || scene.inputProjection != null || frame.state.scroll.maximum <= 0.0 ||
+        if (scene.inputProjection != null || !frame.port.scrollable ||
             items.isEmpty()) return null
         val left = visible.left - scene.offset.x
         val right = visible.right - scene.offset.x
@@ -78,8 +88,8 @@ internal class ItemCollection(val id: String, private val name: String, val coun
                 val at = node.bounds.intersection(clip) ?: return
                 if (at.right <= left || at.left >= right) return
                 when {
-                    at.bottom <= 0.0 -> above.include(node.id, member, at)
-                    at.top >= frame.viewport.h -> below.include(node.id, member, at)
+                    at.bottom <= visible.top - scene.offset.y -> above.include(node.id, member, at)
+                    at.top >= visible.bottom - scene.offset.y -> below.include(node.id, member, at)
                 }
             } else if (node.children.isNotEmpty()) {
                 val childClip = if (layer == null) clip else clip.intersection(node.bounds) ?: return
@@ -110,12 +120,12 @@ internal class NeighborRow(private val above: Boolean) {
 
     fun publish(frame: Frame) {
         val owner = frame.state
-        val scroll = owner.scroll
+        val port = frame.port
         for (cell in cells) {
-            val top = cell.at.top + scroll.offset
-            val bottom = cell.at.bottom + scroll.offset
+            val top = cell.at.top
+            val bottom = cell.at.bottom
             frame.scene.describe(cell) { act, _ ->
-                if (act != Act.REVEAL || !owner.liveInputs || !scroll.reveal(top, bottom)) false
+                if (act != Act.REVEAL || !owner.liveInputs || !port.reveal(top, bottom)) false
                 else {
                     owner.invalidate()
                     true

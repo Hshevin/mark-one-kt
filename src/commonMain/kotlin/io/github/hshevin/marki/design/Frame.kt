@@ -6,10 +6,12 @@ import io.github.hshevin.marki.spi.*
 /** The only design object that borrows a Scene. Event handlers must capture UiState instead. */
 internal class Frame(
     val scene: Scene, val state: UiState, val area: Rect, val observer: LayoutObserver?,
-    private val overlay: Rect? = null,
+    private val overlay: Rect? = null, scroll: ScrollState = state.scroll,
 ) {
     val viewport = Rect(0.0, 0.0, area.w, area.h)
     val pageScroll get() = overlay == null
+    var port = ScrollPort(scroll, overlay ?: viewport)
+        private set
     private val focus = if (state.popup == null) state.host?.visualFocus else null
     private var clip: PaintClip? = null
     internal val paintViewport get() = clip?.pixels
@@ -34,7 +36,7 @@ internal class Frame(
         val limit = clip?.pixels
         if (limit != null && node.paintBounds?.overlaps(limit) == false) return
         val layout = node.layoutMotion
-        layout?.place(node, scene, state.scroll.offset)
+        layout?.place(node, scene, port.scroll.offset)
         val layer = node.layer
         if (layer != null) composite(node, layer) {
             clipped(node.bounds) { paintContent(node, parent, background) }
@@ -51,7 +53,7 @@ internal class Frame(
 
     fun bind(id: String, box: Rect, target: InputTarget, subject: String? = null) {
         if (!scene.acceptsInput) return
-        val route = InputRoute(id, scene.scoped(subject), target, ancestor, scene.nativeClip(box), scene.inputProjection)
+        val route = InputRoute(id, scene.scoped(subject), target, ancestor, scene.nativeClip(box), scene.inputProjection, port)
         state.input.bind(route)
         ancestor = route
     }
@@ -80,7 +82,9 @@ internal class Frame(
             }
             val visible = if (overlay == null) box else box.intersection(overlay)
             if (visible != null)
-                observer.placed(Placement(node.id, parent, node.component, absolute(visible), area, node.minimum, node.minHeight, layer))
+                observer.placed(Placement(node.id, parent, node.component, absolute(visible),
+                    if (port.outer == null) area else absolute(port.box),
+                    node.minimum, node.minHeight, layer))
         }
         val theme = node.theme
         val panel = node.group?.panel == true
@@ -94,6 +98,7 @@ internal class Frame(
             node.draw(this, node, box, fill)
             if (first >= 0) state.input.cover(ancestor, scene, first)
         }
+        node.group?.scroll?.let { return paintScroll(it, fill) }
         val following = if (scene.describing && scene.acceptsInput)
             node.group?.collection?.describe(this, node) else null
         val index = node.paintIndex
@@ -101,6 +106,24 @@ internal class Frame(
             index.visit(node.children, limit) { visit(it, node.id, fill) }
         } else for (child in node.children) visit(child, node.id, fill)
         following?.publish(this)
+    }
+
+    private fun paintScroll(plan: ScrollPlan, background: Rgba) {
+        val node = plan.node
+        val box = node.bounds
+        val inner = box.copy(w = plan.content.width)
+        val previous = port
+        port = ScrollPort(plan.scroll, inner, previous)
+        try {
+            scene.clippedGroup(inner) {
+                clipped(inner) {
+                    for (child in plan.content.children) visit(child, node.id, background)
+                }
+            }
+        } finally { port = previous }
+        val owner = state
+        plan.scroll.bar(scene, "${node.id}.scroll", MarkIStrings.scrollBar(plan.name),
+            Rect(inner.right, box.y, box.w - inner.w, box.h), owner::invalidate)
     }
 
     fun paintsBox(box: Rect): Boolean {
@@ -157,6 +180,7 @@ internal class Frame(
     // The serial is live, but its node still describes the last published frame. Match the
     // identity being painted now, including the list owning a row. Labels and indices may move.
     private fun matchesFocus(id: String, role: Role, subject: String?, listId: String?): Boolean {
+        if (listId != null && role == Role.ITEM && state.input.acceptsFocus(scene, listId, id)) return true
         val node = focus ?: return false
         val old = node.info
         if (old.id != id || old.role != role || old.parent != listId || old.subject != scene.scoped(subject)) return false

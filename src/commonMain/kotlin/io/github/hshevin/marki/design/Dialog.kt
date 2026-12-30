@@ -16,6 +16,7 @@ fun Ui.dialog(
     reserve(key, "Dialog")
     val root = Node(key, "Dialog", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
     val action = DialogAction(key, subject, open, title, initialFocus, restoreFocus, dismissOnOutside, onDismiss)
+    val start = registry.scrollCount
     child(root, stable = false).idScope(id) {
         animatedVisibility("layer", open, enter, exit, animateInitially = true, subject = subject) {
             panel("panel") {
@@ -27,15 +28,18 @@ fun Ui.dialog(
             }
         }
     }
+    val scrolls = registry.dialogScrolls(start)
     if (root.children.isEmpty()) return
     val previous = registry.dialog
     require(!open || previous?.action?.open != true) {
         "Only one dialog may be open in a region. Found '${previous?.action?.id}' and '$key'"
     }
-    if (open || previous == null) registry.dialog = DialogPlan(action, root, width)
+    if (open || previous == null) registry.dialog = DialogPlan(action, root, width, scrolls)
 }
 
-internal class DialogPlan(val action: DialogAction, val root: Node, val width: Double)
+internal class DialogPlan(
+    val action: DialogAction, val root: Node, val width: Double, val scrolls: ((Scene, UiState) -> Unit)?,
+)
 
 internal class DialogAction(
     val id: String, val subject: String?, val open: Boolean, val title: String,
@@ -111,7 +115,8 @@ internal class Dialogs(private val state: UiState) : InputLayer {
             val offset = scroll.offset - box.y
             if (scroll.reveal(offset + it.top, offset + it.bottom)) arrange()
         }
-        val frame = Frame(scene, state, page.area, page.observer, overlay = box)
+        plan.scrolls?.invoke(scene, state)
+        val frame = Frame(scene, state, page.area, page.observer, overlay = box, scroll = scroll)
         scene.beginModal(action.key.takeIf { action.open })
         scene.scope(action.key) {
             scene.fill(area, Rgba(0, 0, 0, if (theme.dark) 142 else 92))

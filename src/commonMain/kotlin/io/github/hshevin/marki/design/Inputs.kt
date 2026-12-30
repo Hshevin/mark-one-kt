@@ -83,7 +83,7 @@ private class ListBinding(
         }
         if (!handled) return false
         if (state.input[id] === this) {
-            if (state.scroll.maximum > 0) state.input.reveal(bounds.y, bounds.bottom)
+            state.input.reveal(id, bounds.y, bounds.bottom)
             state.invalidate()
         }
         return true

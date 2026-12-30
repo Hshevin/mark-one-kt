@@ -45,7 +45,7 @@ private class Cover(
 
 internal class InputRoute(
     val id: String, val scope: String?, val target: InputTarget, val parent: InputRoute?,
-    private val area: Rect?, private val mapping: InputProjection?,
+    private val area: Rect?, private val mapping: InputProjection?, val port: ScrollPort,
 ) : WheelArea {
     override val owner get() = this
     val handlesKeys: Boolean = target.keyboard || parent?.handlesKeys == true
@@ -71,7 +71,7 @@ private class Routes {
 
 /** Double-buffer registration, not the handlers' mutable models. A synchronous callback
  * can replace or clear this page. In that case never bubble into the old parent. */
-internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionInput {
+internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionInput, FocusTraversal {
     override val hasSelection get() = active != null
     override val hasPriority get() = priority() != null || current.layer != null
     override val keyCandidate get() = hasPriority || state.scroll.maximum > 0 || current.entries.values.any { it.target.keyboard }
@@ -157,15 +157,43 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         next.clear()
     }
     operator fun get(id: String) = current.entries[id]?.target
+
+    fun collection(id: String): CollectionInput? {
+        val surface = host ?: return null
+        if (collecting || !state.liveInputs || hasPriority || surface.focused != null) return null
+        if (surface.inputValidity.staleModel && !surface.refreshActions()) return null
+        if (!state.liveInputs || hasPriority) return null
+        return current.entries[id]?.target as? CollectionInput
+    }
+
+    override fun moveFocus(event: Key, from: SemanticNode?, destination: Any?): Boolean {
+        val pending = destination as? CollectionFocus
+        val id = pending?.collection ?: from?.info?.parent ?: return false
+        if (current.entries[id]?.target !is CollectionInput) return false
+        val target = collection(id) ?: return true
+        // The refresh may itself have published the preceding move. Advance
+        // from that verified node, never from the previous page's focus.
+        val live = host?.visualFocus
+        if (pending != null && state.binding.destination === pending) target.move(event, null, pending)
+        else if (live != null && live.info.parent == id && (from == null || live.serial == from.serial))
+            target.move(event, live, null)
+        return true
+    }
+
+    fun acceptsFocus(scene: Scene, parent: String, id: String): Boolean {
+        val nextFocus = state.binding.destination as? CollectionFocus ?: return false
+        if (!collecting || parent != nextFocus.collection || priority() != null) return false
+        val target = next.entries[parent]?.target as? CollectionInput ?: return false
+        return target.accepts(scene, id, nextFocus)
+    }
     fun activate(id: String) {
         active = current.entries[id]
         if (active != null) state.selectRegion()
     }
 
-    fun reveal(top: Double, bottom: Double) {
+    fun reveal(id: String, top: Double, bottom: Double) {
         val origin = region?.y ?: return
-        val delta = state.scroll.offset - origin
-        state.scroll.reveal(top + delta, bottom + delta)
+        current.entries[id]?.port?.reveal(top - origin, bottom - origin)
     }
 
     override fun fieldKey(field: TextField, event: Key): Boolean {
@@ -238,7 +266,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         val ticket = revision
         while (route != null) {
             if (route.target.keyboard) {
-                val status = KeyFocus(focus === route, active === route, state.scroll.maximum > 0)
+                val status = KeyFocus(focus === route, active === route, route.port.scrollable)
                 if (route.target.key(event, status) || changed(ticket)) return true
             }
             route = route.parent
@@ -253,16 +281,8 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     private fun page(event: Key): Boolean {
         val scroll = state.scroll
         if (scroll.maximum <= 0) return false
-        val moved = when (event.name) {
-            "pageUp" -> scroll.scroll(-scroll.viewport * 0.85)
-            "pageDown" -> scroll.scroll(scroll.viewport * 0.85)
-            "home" -> scroll.scrollTo(0.0)
-            "end" -> scroll.scrollTo(scroll.maximum)
-            "up" -> scroll.scroll(-36.0)
-            "down" -> scroll.scroll(36.0)
-            else -> return false
-        }
-        if (moved) state.invalidate()
+        if (event.name !in pageKeys) return false
+        if (scroll.movePage(event)) state.invalidate()
         return true
     }
 

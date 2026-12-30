@@ -1,5 +1,7 @@
 package io.github.hshevin.marki.design
 
+import io.github.hshevin.marki.Scene
+import io.github.hshevin.marki.ScrollState
 import io.github.hshevin.marki.TextField
 
 /** A named type-safe key extractor. Return a stable identifier, never a position or display label. */
@@ -82,6 +84,36 @@ internal class IdRegistry(
     var collection: CollectionScope? = null
     var recording: Region? = null
     var locals: LocalStore.Pass? = null
+    private var scrolls: MutableList<(Scene, UiState) -> Unit>? = null
+    private var owners: MutableSet<ScrollState>? = null
+
+    fun deferScroll(scroll: ScrollState, declare: (Scene, UiState) -> Unit) {
+        val used = owners ?: mutableSetOf<ScrollState>().also { owners = it }
+        require(used.add(scroll)) { "Each scroll area needs its own ScrollState" }
+        val plans = scrolls ?: mutableListOf<(Scene, UiState) -> Unit>().also { scrolls = it }
+        plans += declare
+    }
+
+    val scrollCount get() = scrolls?.size ?: 0
+
+    // The dialog has its own measurement pass after the page has been arranged.
+    fun dialogScrolls(start: Int): ((Scene, UiState) -> Unit)? {
+        val plans = scrolls ?: return null
+        if (start == plans.size) return null
+        val deferred = plans.drop(start).toMutableList()
+        plans.subList(start, plans.size).clear()
+        return { scene, state ->
+            scrolls = deferred
+            arrangeScrolls(scene, state)
+        }
+    }
+
+    fun arrangeScrolls(scene: Scene, state: UiState) {
+        val queue = scrolls ?: return
+        var i = 0
+        while (i < queue.size) queue[i++](scene, state)
+        scrolls = null
+    }
     var timeline = timeline
         get() {
             recording?.restrict(RegionPolicy.REDRAW_ALL)
@@ -109,6 +141,8 @@ internal class IdRegistry(
 
     /** Some component closures capture their Ui receiver. Never retain another region through it. */
     fun finish() {
+        scrolls = null
+        owners = null
         sites = null
         recording = null
         locals = null

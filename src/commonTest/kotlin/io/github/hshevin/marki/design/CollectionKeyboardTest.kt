@@ -1,0 +1,300 @@
+package io.github.hshevin.marki.design
+
+import io.github.hshevin.marki.*
+import kotlin.test.*
+
+class CollectionKeyboardTest {
+    private enum class Mode { WINDOW, EMBEDDED, DEFERRED }
+    private class Page(val mode: Mode, var columns: Int = 1, val scale: Double = 1.0) : WindowPeer, AutoCloseable {
+        val scroll = ScrollState()
+        val theme = Theme(false)
+        var count = 64
+        var revision = 0
+        var target = "files"
+        var missing = -1
+        var visible = true
+        var disabled: Set<Int> = emptySet()
+        var withMore = false
+        var mixed = false
+        var reads = 0
+        var declared = 0
+        var drawn = mutableListOf<String>()
+        var opened = mutableListOf<String>()
+        var renders = 0
+        var ring: String? = null
+        var query = TextField("search", "Search")
+        var showSearch = false
+        var before: Ui.() -> Unit = {}
+        val area = Rect(8.0, 12.0, 370.0, 160.0)
+        var body: Ui.() -> Unit = {
+            before()
+            if (showSearch) searchField(query, Size(height = 40.0))
+            if (visible) files()
+        }
+        lateinit var ui: UiState
+        val window = if (mode != Mode.WINDOW) null else Window(DesignSystem().options("keyboard", "Keyboard"), this) {
+            ui = UiState(it, animate = false)
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    // Input-only layout is a separate declaration, even without a paint.
+                    ring = null
+                    ui.paint(scene, bounds, theme, body = body)
+                }
+            }
+        }
+        val surface = window?.surface ?: Surface(this, object : SurfaceContent {})
+        init {
+            if (window == null) {
+                ui = UiState(surface, animate = false)
+                surface.keyboardNavigation = true
+            }
+            if (mode == Mode.EMBEDDED) surface.refreshForInput = ::draw
+        }
+        override var composing = false
+        override val layoutCanvas = MeasuredCanvas()
+        override fun redraw() {}
+        override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = true
+        override fun place(box: Rect, style: FieldStyle) {}
+        override fun endEdit(): String? = null
+        override fun copy(text: String) = false
+        override fun paste(): String? = null
+        override fun chooseFile(title: String): String? = null
+        override fun confirm(message: String, accept: String, cancel: String) = false
+        override fun requestClose() {}
+        override fun close() { window?.closed() ?: surface.close() }
+        fun node(id: String) = surface.semantics.nodes.single { it.info.id == id }
+        fun key(name: String, shift: Boolean = false) = assertTrue(surface.key(Key(name, shift = shift)), name)
+        fun draw() = paint(MeasuredCanvas())
+        fun paint(canvas: Canvas) {
+            renders++
+            declared = 0
+            ring = null
+            drawn.clear()
+            if (window != null) window.paint(canvas, area, scale, false)
+            else surface.frame(scale) { hits, hover, down ->
+                val scene = Scene(canvas, theme.palette.colors(), scale, hits, hover, down)
+                surface.describe(scene, area) { ui.paint(scene, area, theme, body = body) }
+            }
+        }
+        fun verify(index: Int) {
+            val pixels = offscreen((400 * scale).toInt(), (200 * scale).toInt(), scale) { paint(it) }
+                .use { it.copyRgba() }
+            val id = "file-$index"
+            val focused = node(id)
+            assertEquals(id, ring)
+            assertEquals(focused.serial, surface.semantics.focus)
+            assertEquals(index, focused.info.index)
+            assertTrue(focused.info.focused)
+            assertEquals(focused.info.at, surface.targets.single { it.id == id }.at)
+            val width = (400 * scale).toInt()
+            for (row in surface.semantics.nodes.filter { it.info.parent == "files" && !it.info.offscreen }) {
+                val p = row.info.at.center
+                val at = 4 * ((p.y * scale).toInt() * width + (p.x * scale).toInt())
+                assertEquals(if (row.serial == focused.serial) 231 else 30, pixels[at].toInt() and 255, row.info.id)
+            }
+        }
+        private fun rowBox(index: Int) = if (mixed) Rect(0.0, index / 2 * 160.0 + index % 2 * 60.0,
+            0.0, if (index % 2 == 0) 60.0 else 100.0) else Rect(0.0, 40.0 * index, 0.0, 40.0)
+
+        private fun Ui.files() {
+            scrollArea("body", "Files", scroll) { viewport ->
+                val rows = (count + columns - 1) / columns
+                val range = if (mixed) viewport.rows(rows, 1, ::rowBox) else viewport.rows(rows, 40.0, extra = 1)
+                val n = CollectionNavigation(40.0, columns, revision = revision,
+                    indexOf = { it.removePrefix("file-").toIntOrNull() ?: -1 }, rowBounds = if (mixed) ::rowBox else null) {
+                    reads++
+                    CollectionTarget("file-$it", target, it !in disabled)
+                }
+                navigableCollection("files", "Files", count, n) {
+                    val positions = mutableListOf<Int>()
+                    layout("grid", LayoutPolicy { m ->
+                        val w = m.width / columns
+                        for (i in m.indices) m.measure(i, if (positions[i] < 0) 24.0 else w - if (withMore) 24.0 else 0.0)
+                        LayoutResult(if (rows == 0) 0.0 else rowBox(rows - 1).bottom) {
+                            for (i in indices) {
+                                val value = positions[i]
+                                val index = if (value < 0) value.inv() else value
+                                val x = index % columns * w + if (value < 0) w - 24.0 else 0.0
+                                place(i, x, rowBox(index / columns).y)
+                            }
+                        }
+                    }) {
+                        for (r in range) for (c in 0 until columns) {
+                            val i = r * columns + c
+                            if (i >= count || i == missing) continue
+                            declared++
+                            positions += i
+                            val id = "file-$i"
+                            collectionItem(id, "File $i", i, enabled = i !in disabled, subject = target,
+                                measure = { ControlSize(80.0, rowBox(r).h) }, onPress = { opened += id }) {
+                                if (state.focused) {
+                                    assertNull(ring)
+                                    ring = id
+                                }
+                                drawn += id
+                                fill(bounds, Rgba(if (state.focused) 231 else 30, 50, 60))
+                            }
+                            if (withMore) {
+                                positions += i.inv()
+                                button("more-$i", "…", size = Size(height = 32.0)) { opened += "more-$i" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun oneFrameMatchesPixelsReaderAndPressEvenWithoutAnInterveningPaint() {
+        for (mode in listOf(Mode.WINDOW, Mode.EMBEDDED)) for (columns in listOf(1, 3)) {
+            for (scale in listOf(1.0, 1.25, 2.0)) Page(mode, columns, scale).use { page ->
+                with(page) {
+                    draw()
+                    key("f6")
+                    verify(0)
+                    key("right")
+                    verify(1)
+                    key("left")
+                    repeat(3) { key("right") }
+                    key("enter")
+                    assertEquals(listOf("file-3"), opened)
+                    verify(3)
+                    key("home")
+                    key("pageDown")
+                    key("pageDown")
+                    key("space")
+                    val expected = columns * 8
+                    assertEquals(listOf("file-3", "file-$expected"), opened)
+                    verify(expected)
+                    assertEquals(200.0, scroll.offset)
+                }
+            }
+        }
+    }
+
+    @Test fun disabledCellsShortLastRowAndAdditionalActionsUseDifferentOrders() {
+        Page(Mode.EMBEDDED, 3).use { page -> with(page) {
+            disabled = setOf(1, 5)
+            withMore = true
+            draw()
+            key("f6")
+            key("tab")
+            draw()
+            assertEquals(node("more-0").serial, surface.semantics.focus)
+            key("tab", true)
+            key("right")
+            verify(2)
+            key("down")
+            verify(8)
+            key("up")
+            verify(2)
+            assertTrue(ui.focusItem("files", "file-62"))
+            key("down")
+            verify(63)
+            key("right")
+            verify(63)
+            key("home")
+            verify(0)
+            key("end")
+            verify(63)
+            key("escape")
+            draw()
+            assertNull(surface.semantics.focus)
+            assertFalse(ui.focusItem("files", 5))
+            assertFalse(ui.focusItem("files", "file-9999"))
+        } }
+    }
+
+    @Test fun variableRowsSupportDistantTargetsWithoutReadingAllItems() {
+        Page(Mode.WINDOW).use { page -> with(page) {
+            count = 1_000_000
+            mixed = true
+            draw()
+            assertTrue(ui.focusItem("files", 700_000))
+            key("pageDown")
+            key("pageDown")
+            key("space")
+            assertEquals(listOf("file-700004"), opened)
+            verify(700004)
+            assertTrue(declared <= 6)
+            assertTrue(reads < 24)
+            val neighbor = node("file-700005")
+            assertEquals(setOf(Act.REVEAL), neighbor.info.acts)
+            assertTrue(surface.perform(neighbor.serial, Act.REVEAL))
+            draw()
+            assertFalse(node("file-700005").info.offscreen)
+            assertEquals(0.0, ui.scroll.offset)
+        } }
+    }
+
+    @Test fun replacementOrWithdrawalCannotActivateTheOldOrNewObject() {
+        val changes = listOf<Page.() -> Unit>(
+            { revision++ }, { target = "other" }, { visible = false }, { missing = 1 },
+            { columns = 2 }, { disabled = setOf(1) }, { count = 1 },
+        )
+        for (change in changes) Page(Mode.EMBEDDED).use { page -> with(page) {
+            draw()
+            key("f6")
+            key("right")
+            change()
+            surface.invalidate()
+            key("enter")
+            draw()
+            assertNull(surface.semantics.focus)
+            assertTrue(opened.isEmpty())
+        } }
+    }
+
+    @Test fun blurMenuAndEditorWithdrawTheDestination() {
+        Page(Mode.EMBEDDED).use { page -> with(page) {
+            showSearch = true
+            draw()
+            key("f6")
+            key("down")
+            surface.blur()
+            draw()
+            assertNull(surface.semantics.focus)
+            assertTrue(ui.focusItem("files", 2))
+            assertTrue(ui.showMenu("options", "Actions", Rect(12.0, 60.0, 0.0, 0.0),
+                listOf(MenuEntry("action", "Open") { opened += "menu" })))
+            key("escape")
+            draw()
+            assertFalse(ui.menuOpen)
+            assertNull(surface.semantics.focus)
+            assertTrue(ui.focusItem("files", 1))
+            surface.focus(query)
+            draw()
+            assertSame(query, surface.editing)
+            assertFalse(ui.focusItem("files", 2))
+            composing = true
+            assertFalse(surface.key(Key("right")))
+            assertTrue(opened.isEmpty())
+        } }
+    }
+
+    internal fun queued(pump: (() -> Boolean) -> Unit) {
+        fun flush() {
+            var done = false
+            MainLoop.post { done = true }
+            pump { done }
+        }
+        Page(Mode.DEFERRED).use { page -> with(page) {
+            draw()
+            key("f6")
+            repeat(3) { key("right") }
+            key("enter")
+            assertTrue(opened.isEmpty())
+            verify(3)
+            assertTrue(opened.isEmpty())
+            flush()
+            assertEquals(listOf("file-3"), opened)
+            draw()
+            repeat(2) { key("pageDown") }
+            key("space")
+            verify(11)
+            surface.blur()
+            flush()
+            assertEquals(listOf("file-3"), opened)
+        } }
+    }
+}

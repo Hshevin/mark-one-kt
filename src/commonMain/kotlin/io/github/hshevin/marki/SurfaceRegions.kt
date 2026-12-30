@@ -1,6 +1,7 @@
 package io.github.hshevin.marki
 
 import io.github.hshevin.marki.spi.RegionBinding
+import io.github.hshevin.marki.spi.FocusTraversal
 
 /** A single table per surface, shared by measured windows and host-painted views.
  * Only a completed layout can withdraw an absent region. An explicit clear is immediate.
@@ -80,6 +81,15 @@ internal class SurfaceRegions(private val surface: Surface) {
     /** Only a published mount can open a new layer. Include menus waiting for their first paint. */
     fun canPresentPopup(owner: InputOwner): Boolean =
         !collecting && surface.canPresentPopup && find(owner) != null && priority() == null
+
+    val pendingLayer get() = !surface.hasModal && priority() != null
+
+    fun moveFocus(owner: InputOwner, event: Key, from: SemanticNode?, destination: Any?): Boolean {
+        val slot = find(owner) ?: return false
+        if (priority() != null || surface.inputCovered) return false
+        val provider = slot.receiver as? FocusTraversal ?: return false
+        return provider.moveFocus(event, from, destination)
+    }
 
     private fun keyboard(): Slot? {
         if (surface.inputCovered || surface.hasModal) return null

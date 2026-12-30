@@ -109,7 +109,7 @@ internal class SemanticTree {
         }
     }
 
-    fun publish(entries: List<Binding>) {
+    fun publish(entries: List<Binding>, move: FocusMove? = null) {
         val ids = mutableMapOf<Identity, Long>()
         val parents = mutableMapOf<String, Long>()
         val active = mutableMapOf<Long, Binding>()
@@ -125,6 +125,10 @@ internal class SemanticTree {
             ids[key] = serial
             parents[info.id] = serial
             active[serial] = entry
+            if (move != null && move.id == info.id && entry.owner === move.owner && move.owner.live &&
+                entry.hit != null && info.enabled && !info.offscreen && Act.FOCUS in info.acts) {
+                focus = serial
+            }
             nodes.add(SemanticNode(serial, info, parent))
         }
         identities = ids

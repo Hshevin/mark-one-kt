@@ -64,7 +64,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val updates = SurfaceUpdates(this, peer)
     internal val versions get() = updates.versions
     private val controls = Controls(updates::controlRedraw, updates::feedback)
-    private val access = SurfaceAccess(this, controls, peer)
+    internal val access = SurfaceAccess(this, controls, peer)
     private val hint = Hint(this)
     internal val cursor = ResizeCursor(this, controls)
     internal val regions = SurfaceRegions(this)
@@ -379,6 +379,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             updates.abandon()
             controls.invalidateSemantics()
             controls.targets.clear()
+            access.cancelMove()
             access.cancelPending()
             clearFields()
             nativeViews?.begin()
@@ -584,6 +585,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     /** Smooth deltas are logical units. Discrete wheel events use the same step on every platform. */
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean = false, steps: Boolean = false) {
+        access.cancelMove()
         access.cancelPending()
         hint.hide()
         val unit = if (steps) 36.0 else 1.0

@@ -95,7 +95,7 @@ internal class DataBinding<T : Any>(
         val height = viewport.rowHeight
         val top = if (index < 0) viewport.bounds.y
             else viewport.bounds.y + viewport.body.y + index * height - viewport.vertical.offset
-        owner.input.reveal(top, top + if (index < 0) viewport.body.y else height)
+        owner.input.reveal(id, top, top + if (index < 0) viewport.body.y else height)
     }
 
     /** Reader focus moves the cursor without changing selection or triggering the application. */

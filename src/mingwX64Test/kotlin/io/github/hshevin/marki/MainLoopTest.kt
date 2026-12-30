@@ -10,6 +10,13 @@ import kotlin.test.*
 import platform.windows.*
 
 class MainLoopTest {
+    @Test fun deferredCollectionPressUsesOnlyTheNewlyPublishedFocus() {
+        val window = start()
+        io.github.hshevin.marki.design.CollectionKeyboardTest().queued { done ->
+            while (!done()) dispatch(take(window, WM_APP))
+        }
+    }
+
     @Test fun animationsAcrossRegionsShareATickAndStopAtRest() {
         val window = start()
         io.github.hshevin.marki.design.AnimationLoopTest().run { done ->

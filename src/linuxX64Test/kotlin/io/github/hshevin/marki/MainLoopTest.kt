@@ -18,6 +18,10 @@ import kotlin.time.TimeSource
 
 /** The GLib default context needs no display or GTK window. */
 class MainLoopTest {
+    @Test fun deferredCollectionPressUsesOnlyTheNewlyPublishedFocus() {
+        io.github.hshevin.marki.design.CollectionKeyboardTest().queued(::pumpUntil)
+    }
+
     @Test fun animationsAcrossRegionsShareATickAndStopAtRest() {
         io.github.hshevin.marki.design.AnimationLoopTest().run(::pumpUntil)
     }
