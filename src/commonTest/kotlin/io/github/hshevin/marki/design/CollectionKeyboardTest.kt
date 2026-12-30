@@ -158,13 +158,17 @@ class CollectionKeyboardTest {
                     repeat(3) { key("right") }
                     key("enter")
                     assertEquals(listOf("file-3"), opened)
+                    key("right")
+                    key("enter")
+                    assertEquals(listOf("file-3", "file-4"), opened)
+                    key("left")
                     verify(3)
                     key("home")
                     key("pageDown")
                     key("pageDown")
                     key("space")
                     val expected = columns * 8
-                    assertEquals(listOf("file-3", "file-$expected"), opened)
+                    assertEquals(listOf("file-3", "file-4", "file-$expected"), opened)
                     verify(expected)
                     assertEquals(200.0, scroll.offset)
                 }

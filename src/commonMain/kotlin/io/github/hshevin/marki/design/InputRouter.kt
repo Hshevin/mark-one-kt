@@ -161,7 +161,9 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     fun collection(id: String): CollectionInput? {
         val surface = host ?: return null
         if (collecting || !state.liveInputs || hasPriority || surface.focused != null) return null
-        if (surface.inputValidity.staleModel && !surface.refreshActions()) return null
+        val validity = surface.inputValidity
+        if ((validity.staleModel || validity.staleBindings && state.binding.destination == null) &&
+            !surface.refreshActions()) return null
         if (!state.liveInputs || hasPriority) return null
         return current.entries[id]?.target as? CollectionInput
     }

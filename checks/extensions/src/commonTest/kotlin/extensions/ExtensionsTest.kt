@@ -95,6 +95,68 @@ class ExtensionsTest {
         }
     }
 
+    @Test fun aKeyboardMoveChangesPixelsReaderAndActivationInOneScrollArea() {
+        for (density in listOf(1.0, 1.25, 2.0)) Screen(density).use { screen ->
+            val files = ScrollState()
+            val folders = ScrollState()
+            val actions = mutableListOf<Int>()
+            var reads = 0
+            screen.height = 200.0
+            screen.body = {
+                row("panes", gap = Space.NONE, align = Align.STRETCH, wrap = false, size = Size.Grow) {
+                    scrollArea("folders", "Folders", folders, Size(width = 124.0)) {
+                        repeat(16) { text("folder-$it", "Folder $it", size = Size(height = 40.0)) }
+                    }
+                    scrollArea("files", "Files", files) { view ->
+                        val rows = view.rows(100_000, 40.0, extra = 1)
+                        val nav = CollectionNavigation(40.0, columns = 2) { CollectionTarget("item-$it") }
+                        navigableCollection("library", "Library", 200_000, nav) {
+                            layout("grid", LayoutPolicy { m ->
+                                for (i in m.indices) m.measure(i, m.width / 2)
+                                LayoutResult(4_000_000.0) {
+                                    for (i in indices) place(i, i % 2 * width / 2, (rows.first + i / 2) * 40.0)
+                                }
+                            }) {
+                                for (r in rows) for (i in 2 * r..2 * r + 1) {
+                                    reads++
+                                    collectionItem("item-$i", "File $i", i,
+                                        measure = { ControlSize(80.0, 40.0) }, onPress = { actions += i }) {
+                                        fill(bounds, if (state.focused) Rgba(243, 22, 23) else Rgba(72, 47, 42))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            screen.draw()
+            screen.press("f6")
+            repeat(3) { screen.press("right") }
+            screen.press("enter")
+            assertEquals(listOf(3), actions)
+            repeat(2) { screen.press("pageDown") }
+            screen.press("space")
+            assertEquals(listOf(3, 23), actions)
+            reads = 0
+            val image = screen.pixels()
+            assertTrue(reads in 10..14)
+            assertEquals(0.0, folders.offset)
+            assertEquals(280.0, files.offset)
+            assertEquals(0.0, screen.ui.scroll.offset)
+            val item = screen.node("item-23")
+            assertEquals(item.serial, screen.surface.semantics.focus)
+            assertTrue(item.info.focused)
+            assertEquals(200_000, item.info.count)
+            val center = screen.hit(item.info.id).at.center
+            val stride = ((screen.width + 20) * density).toInt()
+            val offset = ((center.y * density).toInt() * stride + (center.x * density).toInt()) * 4
+            assertEquals(243, image[offset].toInt() and 255)
+            assertTrue(screen.ui.focusItem("library", 190001))
+            screen.press("enter")
+            assertEquals(listOf(3, 23, 190001), actions)
+        }
+    }
+
     @Test fun changingLanguagePreservesCollectionFocusAndDistinguishesTheTwoMenuAnchors() {
         val previous = MarkILocale.tag
         try {

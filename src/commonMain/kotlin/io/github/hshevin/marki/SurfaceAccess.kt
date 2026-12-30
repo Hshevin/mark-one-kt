@@ -298,6 +298,12 @@ internal class SurfaceAccess(
         if (!event.shift && surface.focused == null && event.name in directions) {
             val pendingMove = move
             val origin = if (pendingMove == null) surface.focusedNode else null
+            // PRESS withdraws its bindings before the action. Another arrow can
+            // arrive before the next draw. Re-establish the same identity and
+            // owner before handing off, never navigate a replacement at that index.
+            if (origin?.info?.parent != null && surface.staleBindings) {
+                if (!surface.refreshActions() || controls.focusedSerial != origin.serial || !navigable) return true
+            }
             val owner = pendingMove?.owner ?: origin?.let { surface.inputOwner(it.serial) }
             if (owner != null && surface.regions.moveFocus(owner, event, origin, pendingMove?.destination)) return true
         }

@@ -77,14 +77,20 @@ internal class Frame(
             val layer = when {
                 overlay != null -> Layer.OVERLAY
                 node.customDrawing -> Layer.CUSTOM
-                parent == null && state.scroll.maximum > 0 -> Layer.SCROLL
+                node.id == port.contentId || parent == null && state.scroll.maximum > 0 -> Layer.SCROLL
                 else -> Layer.CONTENT
             }
             val visible = if (overlay == null) box else box.intersection(overlay)
-            if (visible != null)
-                observer.placed(Placement(node.id, parent, node.component, absolute(visible),
-                    if (port.outer == null) area else absolute(port.box),
+            if (visible != null) {
+                val view = if (port.outer == null) area else {
+                    val clip = scene.nativeClip(port.box)
+                    val origin = scene.offset
+                    if (clip == null) Rect(area.x, area.y, 0.0, 0.0)
+                    else absolute(clip.translate(-origin.x, -origin.y))
+                }
+                observer.placed(Placement(node.id, parent, node.component, absolute(visible), view,
                     node.minimum, node.minHeight, layer))
+            }
         }
         val theme = node.theme
         val panel = node.group?.panel == true
@@ -113,12 +119,10 @@ internal class Frame(
         val box = node.bounds
         val inner = box.copy(w = plan.content.width)
         val previous = port
-        port = ScrollPort(plan.scroll, inner, previous)
+        port = ScrollPort(plan.scroll, inner, previous, plan.content.id)
         try {
             scene.clippedGroup(inner) {
-                clipped(inner) {
-                    for (child in plan.content.children) visit(child, node.id, background)
-                }
+                clipped(inner) { visit(plan.content, node.id, background) }
             }
         } finally { port = previous }
         val owner = state

@@ -59,6 +59,7 @@ fun Ui.scrollArea(
     reserve("$key.scroll", "ScrollBar")
     registry.recording?.restrict(RegionPolicy.REDECLARE)
     val plan = ScrollPlan(node, name, scroll)
+    reserve(plan.content.id, "ScrollContent")
     group.scroll = plan
     node.register = { _, at -> bind(key, at, ScrollInput(state, key, scroll)) }
     registry.deferScroll(scroll) { scene, state ->
@@ -77,16 +78,18 @@ fun Ui.scrollArea(
     }
 }
 
-/** Declare after the parent's width probes, exactly once. This also lets a nested
- * viewport use the final placement of a child from the preceding pass. */
+/** Declare once after the parent's width probes. Nested viewports see
+ * the child's final placement from the same layout pass. */
 internal class ScrollPlan(val node: Node, val name: String, val scroll: ScrollState) {
-    val content = Node(node.id, "ScrollContent", node.theme, Size.Natural,
+    val content = Node("${node.id}.content", "ScrollContent", node.theme, Size.Natural,
         Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
 }
 
 /** Value coordinates and scroll states only. Reveal from the inside out, subtracting
  * each actual movement before deciding what its parent still needs to reveal. */
-internal class ScrollPort(val scroll: ScrollState, val box: Rect, val outer: ScrollPort? = null) {
+internal class ScrollPort(
+    val scroll: ScrollState, val box: Rect, val outer: ScrollPort? = null, val contentId: String? = null,
+) {
     private val offset = scroll.offset
     val scrollable: Boolean get() = scroll.maximum > 0 || outer?.scrollable == true
 
@@ -113,6 +116,7 @@ internal class ScrollInput(
     override fun key(event: Key, focus: KeyFocus): Boolean {
         if (event.alt || event.command || event.control || event.shift) return false
         if (!scroll.movePage(event)) return false
+        state.input.activate(id)
         state.invalidate()
         return true
     }
