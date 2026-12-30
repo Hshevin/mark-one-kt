@@ -3,9 +3,16 @@
 
 typedef struct {
     KitGtkClick last;
-    gboolean dark;
+    gboolean dark, current, drawing, painted_since_map;
     double dx, dy;
 } View;
+
+// Set painted_since_map after the normal draw completes and clear it on unmap.
+// A synchronous draw can release the view, so do not use it after the call.
+void refresh_for_input(GtkWidget *canvas, const View *view) {
+    if (view->current && !view->drawing && view->painted_since_map)
+        marki_gtk_refresh_canvas(canvas);
+}
 
 GtkWidget *file_picker(GtkWindow *parent, GtkFileFilter *filter) {
     GtkWidget *dialog = gtk_file_chooser_dialog_new("Open", parent, GTK_FILE_CHOOSER_ACTION_OPEN,

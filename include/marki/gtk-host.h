@@ -3,6 +3,31 @@
 #include <gtk/gtk.h>
 #include <math.h>
 
+// GTK 3 UI thread only. The host must own a live drawing area, be outside
+// painting, and have completed a normal draw since the most recent map.
+// Request a fresh draw of this canvas without dispatching queued input.
+// The host's completed Surface.frame, not this call, confirms fresh targets.
+static inline void marki_gtk_refresh_canvas(GtkWidget *canvas) {
+    if (!canvas || !GTK_IS_DRAWING_AREA(canvas) || gtk_widget_in_destruction(canvas) ||
+        !gtk_widget_is_drawable(canvas) || !gtk_widget_get_has_window(canvas)) return;
+    GdkWindow *window = gtk_widget_get_window(canvas);
+    if (!window || gdk_window_is_destroyed(window) || !gdk_window_is_viewable(window)) return;
+
+    // A draw can call back into another translation unit or detach the owner.
+    // Keep only the GdkWindow alive and never touch the widget after dispatch.
+    const char *busy = "io.github.hshevin.marki.refresh-canvas";
+    if (g_object_get_data(G_OBJECT(window), busy)) return;
+    g_object_ref(window);
+    g_object_set_data(G_OBJECT(window), busy, GINT_TO_POINTER(1));
+    gtk_widget_queue_draw(canvas);
+    // GTK 3 has no direct non-deprecated equivalent for a synchronous expose.
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    gdk_window_process_updates(window, FALSE);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    g_object_set_data(G_OBJECT(window), busy, NULL);
+    g_object_unref(window);
+}
+
 // For presses and releases. Returns NULL for an unmapped key, a string literal
 // for a special key, or the caller's buffer for a printable ASCII key.
 static inline const char *marki_gtk_key_name(guint keyval, char ascii[2]) {

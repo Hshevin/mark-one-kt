@@ -316,16 +316,7 @@ void marki_gtk_refresh_input(void *view) {
         gtk_widget_queue_draw(w->canvas);
         return;
     }
-    GdkWindow *window = gtk_widget_get_window(w->canvas);
-    if (!window || gdk_window_is_destroyed(window)) return;
-    g_object_ref(window);
-    gtk_widget_queue_draw(w->canvas);
-    // GTK 3's synchronous expose entry point has no direct non-deprecated replacement.
-    // The callback may unmount and free Kit, so do not dereference w afterwards.
-    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    gdk_window_process_updates(window, FALSE);
-    G_GNUC_END_IGNORE_DEPRECATIONS
-    g_object_unref(window);
+    marki_gtk_refresh_canvas(w->canvas);
 }
 int marki_composing(void *view) { return ((Kit *)view)->composing; }
 void marki_gtk_focus_canvas(void *view) { gtk_widget_grab_focus(((Kit *)view)->canvas); }
