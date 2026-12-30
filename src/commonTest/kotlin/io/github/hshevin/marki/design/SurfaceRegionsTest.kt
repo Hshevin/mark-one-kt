@@ -58,6 +58,48 @@ class SurfaceRegionsTest {
         override fun close() { surface.close() }
     }
 
+    @Test fun dialogNavigationBelongsToOneMountAndScopeEvenForIdenticalNames() {
+        for (changeOwner in listOf(false, true)) Host().use { h ->
+            var owner = h.left
+            var scope = "A"
+            val actions = mutableListOf<String>()
+            fun Ui.rows() {
+                navigableCollection("rows", "Rows", 2, CollectionNavigation(32.0) { CollectionTarget("r$it") }) {
+                    repeat(2) { index ->
+                        collectionItem("r$index", "Row $index", index, measure = { ControlSize(100.0, 32.0) },
+                            onPress = { actions += "r$index" }) { text("Row $index") }
+                    }
+                }
+            }
+            h.frame = {
+                for (region in listOf(h.left, h.right)) scope(scope) {
+                    region.paint(this, h.area, h.theme) {
+                        rows()
+                        dialog("picker", owner === region, "Choose", onDismiss = {}) { rows() }
+                    }
+                }
+            }
+            h.draw()
+            assertFalse(h.right.focusItem("rows", 0))
+            assertFalse(h.left.focusItem("rows", 0))
+            assertTrue(h.left.focusItem("picker/body/rows", 0))
+            h.draw()
+            assertTrue(h.node("picker/body/r0").info.focused)
+            val old = h.node("picker/body/r0").serial
+            assertTrue(h.surface.key(Key("down")))
+            if (changeOwner) owner = h.right else scope = "B"
+            h.surface.invalidate()
+            h.surface.key(Key("enter"))
+            h.draw()
+            assertNull(h.surface.semantics.focus)
+            assertFalse(h.surface.perform(old, Act.PRESS))
+            assertTrue(actions.isEmpty())
+            assertTrue(owner.focusItem("picker/body/rows", 1))
+            assertTrue(h.surface.key(Key("enter")))
+            assertEquals(listOf("r1"), actions)
+        }
+    }
+
     @Test fun pressingWithThePointerNeverMakesReturnOrSpaceRepeatAnActionWithoutFocus() {
         for (forward in listOf(true, false)) Host(forward).use { h ->
             var actions = 0

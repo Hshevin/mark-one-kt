@@ -25,8 +25,12 @@ internal class SurfaceAccess(
         private set
     var modalOwner: InputOwner? = null
         private set
-    private var dialog: String? = null
+    private data class Dialog(val owner: InputOwner?, val scope: String?, val key: String)
+    private var dialog: Dialog? = null
     val navigable get() = !modal || dialog != null
+    // The page is declared before its dialog. It must never claim the
+    // preceding dialog's move, even if the dialog is withdrawn in this pass.
+    val declaringMove get() = if (dialog != null && !modal) null else move
     val coveredByHost get() = covered || panel != null
     val blocksContent get() = modal || coveredByHost
     val snapshot get() = if (covered && panel == null) Semantics.EMPTY else controls.semantics
@@ -41,11 +45,14 @@ internal class SurfaceAccess(
     fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
         described = true
         scene.onModal = {
-            cancelMove()
+            val next = scene.modalKey?.let { Dialog(scene.inputOwner, scene.scoped(null), it) }
+            if (next == null || next != dialog) {
+                cancelMove()
+                navigating = false
+            }
             modal = true
             modalOwner = scene.inputOwner
-            if (scene.modalKey == null || dialog != scene.modalKey) navigating = false
-            dialog = scene.modalKey
+            dialog = next
             surface.clearFields()
         }
         try {
@@ -76,6 +83,7 @@ internal class SurfaceAccess(
 
     fun endFrame() {
         if (!modal && dialog != null) {
+            cancelMove()
             navigating = false
             dialog = null
         }
@@ -190,7 +198,7 @@ internal class SurfaceAccess(
 
     fun requestMove(owner: InputOwner, destination: Any, reveal: () -> Unit): Boolean {
         if (!surface.canAct || !surface.keyboardNavigation || surface.pressed || surface.focused != null ||
-            surface.nativeViews?.focused == true || peer.composing || !surface.regions.canPresentPopup(owner)) return false
+            surface.nativeViews?.focused == true || peer.composing || !surface.regions.canMoveFocus(owner)) return false
         reveal()
         cancelPending()
         move = FocusMove(owner, destination)

@@ -174,11 +174,13 @@ internal class InputRouter(private val state: UiState, private val priority: () 
 
     fun focusTarget(id: String): FocusTarget? {
         val surface = host ?: return null
-        if (collecting || !state.liveInputs || hasPriority || surface.focused != null) return null
+        fun available() = !collecting && state.liveInputs && priority() == null &&
+            current.layer?.exiting != true && surface.focused == null
+        if (!available()) return null
         val validity = surface.inputValidity
         if ((validity.staleModel || validity.staleBindings && state.binding.destination == null) &&
             !surface.refreshActions()) return null
-        if (!state.liveInputs || hasPriority) return null
+        if (!available()) return null
         return current.entries[id]?.target as? FocusTarget
     }
 

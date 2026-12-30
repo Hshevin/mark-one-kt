@@ -85,7 +85,7 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
     fun owns(lifetime: RegionLifetime) = owner === lifetime
     fun requestFocus(destination: Any, reveal: () -> Unit): Boolean {
         val mounted = owner ?: return false
-        if (!active || receiver.hasPriority) return false
+        if (!active) return false
         return host?.access?.requestMove(mounted, destination, reveal) == true
     }
 
@@ -93,7 +93,7 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
 
     /** Match a freshly declared, visible target before drawing its focus ring. */
     fun acceptFocus(scene: Scene, destination: Any, id: String): Boolean {
-        val move = host?.access?.move ?: return false
+        val move = host?.access?.declaringMove ?: return false
         if (scene.nativeSurface !== host || scene.inputOwner !== move.owner || move.owner !== owner ||
             move.destination !== destination || !move.owner.live || !scene.acceptsInput) return false
         move.id = id

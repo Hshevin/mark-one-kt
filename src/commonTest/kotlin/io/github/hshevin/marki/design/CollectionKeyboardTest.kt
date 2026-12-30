@@ -63,7 +63,19 @@ class CollectionKeyboardTest {
         var query = TextField("search", "Search")
         var showSearch = false
         var before: Ui.() -> Unit = {}
-        val area = Rect(8.0, 12.0, 370.0, 160.0)
+        var area = Rect(8.0, 12.0, 370.0, 160.0)
+        var dialogSubject: String? = null
+        fun picker(subject: String) {
+            dialogSubject = subject
+            area = area.copy(h = 420.0)
+            body = {
+                button("behind", "Behind") { opened += "behind" }
+                dialog("picker", dialogSubject != null, "Choose", subject = dialogSubject,
+                    onDismiss = { dialogSubject = null }) {
+                    files(Size(height = 120.0))
+                }
+            }
+        }
         var body: Ui.() -> Unit = {
             before()
             if (showSearch) searchField(query, Size(height = 40.0))
@@ -114,18 +126,18 @@ class CollectionKeyboardTest {
                 surface.describe(scene, area) { ui.paint(scene, area, theme, body = body) }
             }
         }
-        fun verify(index: Int) {
-            val pixels = offscreen((400 * scale).toInt(), (200 * scale).toInt(), scale) { paint(it) }
+        fun verify(index: Int, prefix: String = "") {
+            val pixels = offscreen((400 * scale).toInt(), ((area.h + 40) * scale).toInt(), scale) { paint(it) }
                 .use { it.copyRgba() }
             val id = "file-$index"
-            val focused = node(id)
+            val focused = node(prefix + id)
             assertEquals(id, ring)
             assertEquals(focused.serial, surface.semantics.focus)
             assertEquals(index, focused.info.index)
             assertTrue(focused.info.focused)
-            assertEquals(focused.info.at, surface.targets.single { it.id == id }.at)
+            assertEquals(focused.info.at, surface.targets.single { it.id == prefix + id }.at)
             val width = (400 * scale).toInt()
-            for (row in surface.semantics.nodes.filter { it.info.parent == "files" && !it.info.offscreen }) {
+            for (row in surface.semantics.nodes.filter { it.info.parent == prefix + "files" && !it.info.offscreen }) {
                 val p = row.info.at.center
                 val at = 4 * ((p.y * scale).toInt() * width + (p.x * scale).toInt())
                 assertEquals(if (row.serial == focused.serial) 231 else 30, pixels[at].toInt() and 255, row.info.id)
@@ -134,8 +146,8 @@ class CollectionKeyboardTest {
         private fun rowBox(index: Int) = if (mixed) Rect(0.0, index / 2 * 160.0 + index % 2 * 60.0,
             0.0, if (index % 2 == 0) 60.0 else 100.0) else Rect(0.0, 40.0 * index, 0.0, 40.0)
 
-        private fun Ui.files() {
-            scrollArea("body", "Files", scroll) { viewport ->
+        private fun Ui.files(size: Size = Size.Grow) {
+            scrollArea("body", "Files", scroll, size) { viewport ->
                 val rows = (count + columns - 1) / columns
                 val range = if (mixed) viewport.rows(rows, 1, ::rowBox) else viewport.rows(rows, 40.0, extra = 1)
                 val n = CollectionNavigation(40.0, columns, revision = revision,
@@ -181,6 +193,54 @@ class CollectionKeyboardTest {
                 }
             }
         }
+    }
+
+    @Test fun aStableDialogKeepsItsOwnCollectionFocusAndImmediateActivation() {
+        val prefix = "picker/body/"
+        for (mode in listOf(Mode.WINDOW, Mode.EMBEDDED)) Page(mode, columns = 2).use { page -> with(page) {
+            picker("first")
+            draw()
+            key("f6")
+            key("tab")
+            verify(0, prefix)
+            key("down")
+            verify(2, prefix)
+            key("right")
+            key("pageDown")
+            key("enter")
+            assertEquals(listOf("file-9"), opened)
+            verify(9, prefix)
+            assertTrue(ui.focusItem(prefix + "files", "file-48"))
+            key("space")
+            verify(48, prefix)
+            assertEquals(listOf("file-9", "file-48"), opened)
+            key("escape")
+            draw()
+            assertNull(dialogSubject)
+        } }
+    }
+
+    @Test fun aNewReplacedOrDismissedDialogCannotInheritAPendingMove() {
+        Page(Mode.EMBEDDED).use { page -> with(page) {
+            draw()
+            key("f6")
+            key("right")
+            picker("first")
+            surface.invalidate()
+            key("enter")
+            draw()
+            assertNull(surface.semantics.focus)
+            assertTrue(opened.isEmpty())
+            for (next in listOf("second", null)) {
+                assertTrue(ui.focusItem("picker/body/files", 1))
+                dialogSubject = next
+                surface.invalidate()
+                key("enter")
+                draw()
+                assertNull(surface.semantics.focus)
+                assertTrue(opened.isEmpty())
+            }
+        } }
     }
 
     @Test fun oneFrameMatchesPixelsReaderAndPressEvenWithoutAnInterveningPaint() {
@@ -337,6 +397,28 @@ class CollectionKeyboardTest {
             surface.blur()
             flush()
             assertEquals(listOf("file-3"), opened)
+        } }
+        Page(Mode.DEFERRED).use { page -> with(page) {
+            picker("first")
+            draw()
+            key("f6")
+            key("tab")
+            key("down")
+            key("pageDown")
+            key("space")
+            assertTrue(opened.isEmpty())
+            verify(4, "picker/body/")
+            flush()
+            assertEquals(listOf("file-4"), opened)
+            draw()
+            key("right")
+            key("enter")
+            verify(5, "picker/body/")
+            dialogSubject = "other"
+            draw()
+            flush()
+            assertEquals(listOf("file-4"), opened)
+            assertNull(surface.semantics.focus)
         } }
     }
 }

@@ -87,9 +87,17 @@ internal class SurfaceRegions(private val surface: Surface) {
 
     val pendingLayer get() = !surface.hasModal && priority() != null
 
+    /** A named dialog owns traversal just as it owns its Tab order. Never
+     * forward a move to the covered page, a menu, or a sibling region. */
+    fun canMoveFocus(owner: InputOwner): Boolean {
+        if (collecting || surface.inputCovered || find(owner) == null) return false
+        if (surface.hasModal) return surface.access.navigable && surface.modalInput === owner
+        return priority() == null
+    }
+
     fun moveFocus(owner: InputOwner, event: Key, from: SemanticNode?, destination: Any?): Boolean {
+        if (!canMoveFocus(owner)) return false
         val slot = find(owner) ?: return false
-        if (priority() != null || surface.inputCovered) return false
         val provider = slot.receiver as? FocusTraversal ?: return false
         return provider.moveFocus(event, from, destination)
     }
