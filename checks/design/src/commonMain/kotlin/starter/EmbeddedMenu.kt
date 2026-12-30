@@ -29,6 +29,11 @@ class EmbeddedMenu(surface: Surface) : AutoCloseable {
         at: Pt, subject: String, selected: Int, available: Boolean, choose: (String, Int) -> Unit,
     ) = ui.showMenu("density", "行间距", Rect(at.x, at.y, 0.0, 0.0), entries(subject, selected, available, choose))
 
+    fun more(anchor: Rect, subject: String, selected: Int, available: Boolean, choose: (String, Int) -> Unit) =
+        ui.showMenu("more", "更多", anchor, listOf(MenuEntry("spacing", "行间距") {
+            ui.showMenu("density", "行间距", anchor, entries(subject, selected, available, choose))
+        }))
+
     private fun entries(subject: String, selected: Int, available: Boolean, choose: (String, Int) -> Unit) =
         listOf("紧凑", "标准", "宽松").mapIndexed { index, name ->
             MenuEntry("spacing-$index", name, checked = selected == index,

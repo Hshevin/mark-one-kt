@@ -450,7 +450,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val pointerBusy get() = !canAct || pressed || peer.composing
     private val contextBusy get() = pointerBusy || inContext
     // A context callback may present a menu, but never during composition or a captured press.
-    internal val canPresentPopup get() = !pointerBusy && !access.blocksContent
+    internal fun canPresentPopup(replacing: InputOwner?) = !pointerBusy && !inputCovered &&
+        (!access.modal || replacing != null && access.modalOwner === replacing)
     internal val contextBlocked get() = contextBusy || needsFrame || access.blocksContent
 
     /** Request a menu without capturing the pointer, activating a control or ending an edit.

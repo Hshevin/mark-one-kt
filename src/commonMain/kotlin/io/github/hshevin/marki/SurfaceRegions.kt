@@ -79,8 +79,11 @@ internal class SurfaceRegions(private val surface: Surface) {
     }
 
     /** Only a published mount can open a new layer. Include menus waiting for their first paint. */
-    fun canPresentPopup(owner: InputOwner): Boolean =
-        !collecting && surface.canPresentPopup && find(owner) != null && priority() == null
+    fun canPresentPopup(owner: InputOwner, replacing: Boolean = false): Boolean {
+        if (collecting || find(owner) == null) return false
+        val previous = if (replacing) owner else null
+        return surface.canPresentPopup(previous) && priority()?.owner === previous
+    }
 
     val pendingLayer get() = !surface.hasModal && priority() != null
 

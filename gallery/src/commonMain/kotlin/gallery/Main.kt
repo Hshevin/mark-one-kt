@@ -60,10 +60,21 @@ private fun preview(options: Options) {
         model.appearanceChanged = { window.appearance = it }
         model.copy = window::copy
         val state = UiState(window)
+        val menuAnchor = object : LayoutObserver {
+            var box: Rect? = null
+            override fun placed(item: Placement) {
+                if (item.id == "actions") box = item.bounds.intersection(item.viewport)
+            }
+        }
+        model.destinations = { entries ->
+            menuAnchor.box?.let { state.showMenu("destinations", "移动到", it, entries) } == true
+        }
         if (options.smoke) window.after(600) { window.requestClose() }
         object : WindowContent {
             override fun paint(scene: Scene, bounds: Rect) {
-                state.paint(scene, bounds, model.resolve(window.dark)) { gallery(model, bounds.w) }
+                menuAnchor.box = null
+                val observer = menuAnchor.takeIf { model.page == "MenuButton" }
+                state.paint(scene, bounds, model.resolve(window.dark), observer) { gallery(model, bounds.w) }
                 painted = true
             }
             override fun key(event: Key) = state.key(event)

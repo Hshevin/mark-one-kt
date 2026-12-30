@@ -56,23 +56,41 @@ class UiState(
     internal fun invalidate() { host?.invalidateContent() }
 
     /** True from the opening action until dismissal, including the interval before the first menu paint. */
-    val menuOpen: Boolean get() = popup != null && liveInputs
+    val menuOpen: Boolean get() = popup != null && popup !== choosing && liveInputs
 
     private var openingMenu = false
+    private var choosing: Popup? = null
+
+    // The old menu is closed to the application, but reserves the input layer
+    // until the command returns. Blur, Escape and unmount revoke that reservation.
+    internal fun choose(source: Popup, entry: MenuEntry) {
+        if (popup !== source || !liveInputs) return
+        val previous = choosing
+        choosing = source
+        try { entry.choose() } finally {
+            dismiss(source)
+            choosing = previous
+        }
+    }
 
     /**
      * Open a snapshot of [entries] on the last mounted page. [anchor] is in Surface logical
      * coordinates, including a zero-size rectangle for a context click. Only an untransformed
-     * host with a visible popup viewport can present it. Call [blur] to dismiss without choosing.
+     * host with a visible popup viewport can present it. A menu entry's synchronous
+     * [MenuEntry.choose] can replace its own menu once. Call [blur] to dismiss without choosing.
      */
     fun showMenu(id: String, name: String, anchor: Rect, entries: List<MenuEntry>): Boolean {
         require(id.isNotBlank() && name.isNotBlank()) { "Give the menu an ID and a readable name" }
         if (openingMenu || collecting || entries.isEmpty() || !input.acceptsPopup(anchor)) return false
+        fun available() = choosing?.let {
+            popup === it && it.scope == input.scope && host?.focused == null && !dialogs.present
+        } ?: true
+        if (!available()) return false
         val mount = binding.popupOwner ?: return false
         val subject = input.scope
         fun current(): Boolean {
             if (host?.inputValidity?.staleModel == true && !host.refreshActions()) return false
-            return binding.popupOwner === mount && input.scope == subject && input.acceptsPopup(anchor)
+            return available() && binding.popupOwner === mount && input.scope == subject && input.acceptsPopup(anchor)
         }
         openingMenu = true
         try {
@@ -82,7 +100,7 @@ class UiState(
                 host.finishText()
                 if (host.focused != null || !current()) return false
             }
-            popup = Popup(id, name, subject, MenuState(snapshot), ::dismiss, ::invalidate, anchor)
+            popup = Popup(this, id, name, subject, snapshot, anchor)
             invalidate()
             return menuOpen
         } finally { openingMenu = false }
@@ -254,12 +272,18 @@ class UiState(
             popup.surfaceAnchor.popupAnchorIn(clip)?.translate(-origin.x, -origin.y)
         } else popup.anchor?.translate(bounds.x, bounds.y)?.intersection(bounds)
         if (anchor == null) return dismiss()
+        // A synchronous refresh inside choose must not publish controls behind
+        // the closed menu. The next layout will display its successor or the page.
+        if (popup === choosing) {
+            if (registry.dialog == null) scene.modal()
+            return
+        }
         // Restore the incoming clip before applying the popup's viewport. A toolbar
         // may occupy only one row at the bottom of a much larger drawing.
         scene.inside(limit) {
             scene.foreground {
                 popup.menu.paint(scene, "${popup.id}.menu", popup.name,
-                    anchor.translate(-limit.x, -limit.y), Rect(0.0, 0.0, limit.w, limit.h), ::dismiss, ::invalidate)
+                    anchor.translate(-limit.x, -limit.y), Rect(0.0, 0.0, limit.w, limit.h), popup::dismiss, ::invalidate)
             }
         }
     }
@@ -267,11 +291,12 @@ class UiState(
     internal fun open(id: String, name: String, subject: String?, entries: List<MenuEntry>) {
         host?.cancelPointer()
         host?.finishText()
-        popup = Popup(id, name, subject, MenuState(entries), ::dismiss, ::invalidate)
+        popup = Popup(this, id, name, subject, entries)
         invalidate()
     }
 
     private fun dismiss() { popup = null }
+    internal fun dismiss(source: Popup) { if (popup === source) dismiss() }
 
     internal fun selectRegion(wheel: Boolean = false) = binding.select(wheel)
     override fun fieldKey(field: TextField, event: Key) = binding.offered() && input.fieldKey(field, event)

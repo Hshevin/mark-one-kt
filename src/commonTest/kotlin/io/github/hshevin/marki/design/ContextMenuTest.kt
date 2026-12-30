@@ -188,4 +188,158 @@ class ContextMenuTest {
         assertEquals(1, h.choices)
         assertFalse(h.ui.menuOpen)
     }
+
+    @Test fun choosingCanReplaceItsOwnMenuWithoutReusingAnOldHitOrReaderAction() {
+        for (trigger in listOf("pointer", "key", "reader")) Host().use { h ->
+            val surface = h.surface
+            var first = 0
+            var accepted = false
+            h.entries[0] = MenuEntry("action", "More") {
+                first++
+                assertFalse(h.ui.menuOpen)
+                assertFalse(h.show(h.secondary))
+                val second = listOf(MenuEntry("action", "Move") { h.choices++ })
+                accepted = h.ui.showMenu("options", "Position", h.anchor, second)
+                assertFalse(h.show())
+            }
+            h.draw()
+            assertTrue(h.show())
+            h.draw()
+            val row = h.node("action")
+            val menu = h.node("options.menu")
+            val at = row.info.at.center
+            when (trigger) {
+                "pointer" -> { surface.press(at); surface.release(at) }
+                "key" -> { assertTrue(surface.key(Key("home"))); assertTrue(surface.key(Key("enter"))) }
+                else -> assertTrue(surface.perform(row.serial, Act.PRESS))
+            }
+            assertEquals(1, first)
+            assertTrue(accepted, trigger)
+            assertTrue(h.ui.menuOpen)
+            // Same location, parent ID, item ID and role. The old down and the old
+            // reader serial must not transfer to the new menu at this position.
+            surface.press(at)
+            surface.release(at)
+            h.draw()
+            assertFalse(surface.perform(menu.serial, Act.DISMISS))
+            assertFalse(surface.perform(row.serial, Act.PRESS))
+            assertEquals("Position", h.node("options.menu").info.name)
+            assertEquals("Move", h.node("action").info.name)
+            assertEquals(0, h.choices + h.underlying)
+            assertTrue(surface.perform(h.node("action").serial, Act.PRESS))
+            assertEquals(1, h.choices)
+            assertFalse(h.ui.menuOpen)
+        }
+    }
+
+    @Test fun replacementTakesEscapeBeforeAnotherDisplayEvenWithoutASynchronousHost() = Host().use { h ->
+        h.entries[0] = MenuEntry("more", "More") {
+            assertTrue(h.ui.showMenu("next", "Next", h.anchor, listOf(MenuEntry("move", "Move") { h.choices++ })))
+        }
+        h.draw()
+        assertTrue(h.show())
+        h.draw()
+        h.surface.refreshForInput = null
+        val at = h.node("more").info.at.center
+        h.surface.press(at)
+        h.surface.release(at)
+        assertTrue(h.ui.menuOpen)
+        assertTrue(h.surface.key(Key("escape")))
+        assertFalse(h.ui.menuOpen)
+        h.draw()
+        assertFalse(h.surface.semantics.nodes.any { it.info.role == Role.MENU })
+        assertEquals(0, h.choices + h.underlying)
+    }
+
+    @Test fun onlyAnUninterruptedCommandMayContinueOnTheOriginalMount() {
+        val interruptions = listOf<Host.() -> Unit>(
+            { ui.blur() }, { surface.blur() }, { assertTrue(surface.key(Key("escape"))) },
+            { surface.overlay(Controls {}) }, { composing = true },
+            { scope = "workspace B"; surface.invalidate() },
+            { ui.clear(); draw() }, { mounted = false; draw(); mounted = true; draw() },
+            { limit = bounds; draw() }, { surface.close() },
+        )
+        for ((index, interrupt) in interruptions.withIndex()) Host().use { h ->
+            var accepted: Boolean? = null
+            h.entries[0] = MenuEntry("more", "More") {
+                h.interrupt()
+                accepted = h.show()
+            }
+            h.draw()
+            assertTrue(h.show())
+            h.draw()
+            val at = h.node("more").info.at.center
+            h.surface.press(at)
+            h.surface.release(at)
+            assertEquals(false, accepted, "interruption $index")
+            assertFalse(h.ui.menuOpen)
+            assertEquals(0, h.underlying)
+        }
+    }
+
+    @Test fun aReplacementCannotOutliveItsScopeOrGiveAnotherCommandTheOldPermission() {
+        for (change in listOf("scope", "blur", "unmount", "clip", "escape")) Host().use { h ->
+            h.entries[0] = MenuEntry("more", "More") {
+                assertTrue(h.ui.showMenu("next", "Next", h.anchor,
+                    listOf(MenuEntry("move", "Move") { h.choices++ })))
+                if (change == "escape") {
+                    assertTrue(h.surface.key(Key("escape")))
+                    assertFalse(h.show())
+                }
+            }
+            h.draw()
+            assertTrue(h.show())
+            h.draw()
+            assertTrue(h.surface.perform(h.node("more").serial, Act.PRESS))
+            when (change) {
+                "scope" -> h.scope = "workspace B"
+                "blur" -> h.surface.blur()
+                "unmount" -> h.mounted = false
+                "clip" -> h.limit = h.bounds
+            }
+            h.draw()
+            assertFalse(h.ui.menuOpen, change)
+            assertFalse(h.surface.semantics.nodes.any { it.info.role == Role.MENU })
+            assertEquals(0, h.choices + h.underlying)
+        }
+    }
+
+    @Test fun thePermissionEndsWhenChooseReturnsOrThrows() {
+        for (throws in listOf(false, true)) Host().use { h ->
+            h.entries[0] = MenuEntry("more", "More") { if (throws) error("command failed") }
+            h.draw()
+            assertTrue(h.show())
+            h.draw()
+            val row = h.node("more")
+            fun choose() = h.surface.perform(row.serial, Act.PRESS)
+            if (throws) assertFailsWith<IllegalStateException> { choose() } else assertTrue(choose())
+            assertFalse(h.ui.menuOpen)
+            assertFalse(h.show())
+            h.draw()
+            assertTrue(h.show())
+            assertFalse(h.show())
+        }
+    }
+
+    @Test fun aSynchronousLayoutInChooseNeverPublishesTheBackgroundAsAnInputTarget() = Host().use { h ->
+        h.entries[0] = MenuEntry("more", "More") {
+            h.draw()
+            assertFalse(h.surface.semantics.nodes.any { it.info.id == "base" || it.info.id == "behind" })
+            h.surface.press(h.point)
+            h.surface.release(h.point)
+            assertEquals(0, h.underlying)
+            assertTrue(h.show())
+        }
+        h.draw()
+        assertTrue(h.show())
+        h.draw()
+        val at = h.node("more").info.at.center
+        h.surface.press(at)
+        h.surface.release(at)
+        assertTrue(h.ui.menuOpen)
+        h.draw()
+        assertTrue(h.surface.key(Key("escape")))
+        assertFalse(h.ui.menuOpen)
+        assertEquals(0, h.underlying)
+    }
 }

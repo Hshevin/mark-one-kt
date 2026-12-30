@@ -174,4 +174,19 @@ override fun context(at: Pt, hit: Hit?): Boolean {
 
 返回 `true` 表示本次菜单已接管输入。未挂载、绘制中、已有模态层、指针被捕获、输入法组字中、位置无效或菜单项为空时返回 `false`。首次绘制前同样可以按 Esc 取消。菜单项列表在打开时复制，ID 必须唯一且名称不能为空。使用不同的菜单标识和菜单项标识。
 
+### 选择命令后打开另一个菜单
+
+同一个 `UiState` 可以在当前菜单项的 `choose` 回调中直接调用一次 `showMenu`。第一层可以来自 `menuButton`、`openMenu` 或 `showMenu`。传入当前的表面锚点，框架会保留输入遮挡，直到新菜单接管或回调结束。
+
+```kotlin
+fun more(ui: UiState, anchor: Rect, move: () -> Unit): Boolean {
+    val position = MenuEntry("position", "位置") {
+        ui.showMenu("position-menu", "位置", anchor, listOf(MenuEntry("center", "居中", choose = move)))
+    }
+    return ui.showMenu("tools", "更多", anchor, listOf(position))
+}
+```
+
+在回调入口 `menuOpen` 已为 `false`，接续成功后立即为 `true`。按 Esc 关闭当前菜单，不会退回第一层。无需调用 `blur()`、手动刷新或排队重试。失焦、切换作用域、撤下区域或关闭窗口会撤销接续。需要区分文档时，绘制区域使用稳定的 `scene.scope`，实际执行命令前仍应核对业务对象。回调返回以后再次调用遵循普通菜单规则。
+
 [完整的嵌入菜单示例](../../checks/design/src/commonMain/kotlin/starter/EmbeddedMenu.kt) 可用同一份 MarkI 库单独编译。

@@ -162,6 +162,25 @@ class HostInputTest {
         }
     }
 
+    @Test fun aMenuButtonCanHandOffToAnIndependentMenuAcrossAllLayoutDrivers() = all {
+        var selected = 0
+        val next = listOf(MenuEntry("apply", "Apply") { selected++ })
+        body = {
+            menuButton("options", "Options") {
+                listOf(MenuEntry("more", "More") {
+                    assertTrue(ui.showMenu("next", "Next", Rect(18.0, 14.0, 0.0, 0.0), next))
+                })
+            }
+        }
+        draw()
+        surface.press(point("options"))
+        surface.release(point("options"))
+        draw()
+        for (key in listOf("home", "enter", "home", "enter")) assertTrue(surface.key(Key(key)), "$driver $key")
+        assertEquals(1, selected, driver.name)
+        assertFalse(ui.menuOpen)
+    }
+
     @Test fun keyboardNavigationIsOptInAndLeavesHostShortcutsAndCompositionAlone() = all {
         val chosen = mutableListOf<String>()
         body = {

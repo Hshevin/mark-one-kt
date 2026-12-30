@@ -30,6 +30,9 @@ class MenuEntry(
 }
 
 class MenuState(val entries: List<MenuEntry>) {
+    // A mounted region can close the originating menu and run the command as
+    // one operation. Unmanaged menus keep the ordinary dismiss-then-choose order.
+    internal var onChoose: ((MenuEntry) -> Unit)? = null
     private val scroll = ScrollState()
     private val subject = "menu-${++serial}"
     private var cursor = -1
@@ -43,9 +46,14 @@ class MenuState(val entries: List<MenuEntry>) {
     private fun close(dismiss: () -> Unit, invalidate: () -> Unit, entry: MenuEntry? = null) {
         if (closed || entry?.enabled == false) return
         closed = true
-        dismiss()
-        entry?.choose?.invoke()
-        invalidate()
+        val select = onChoose
+        try {
+            if (entry != null && select != null) select(entry)
+            else {
+                dismiss()
+                entry?.choose?.invoke()
+            }
+        } finally { invalidate() }
     }
 
     private fun focus(index: Int, invalidate: () -> Unit) {

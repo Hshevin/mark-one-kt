@@ -19,7 +19,7 @@ internal val examples = listOf(
     Example("Keyed", "稳定键", "交换两项的位置，再操作同一项，确认它仍对应原来的记录。", Ui::exampleKeyed),
     Example("IconButton", "图标按钮", "图标使用矢量路径。悬停显示名称，读屏也会读出此名称。", Ui::exampleIconButton),
     Example("Switch", "开关", "开关按复选框发布选中状态，按空格也能切换。", Ui::exampleSwitch),
-    Example("MenuButton", "菜单", "用方向键移动，回车确认。按 Esc 关闭并保留当前页面。", Ui::exampleMenuButton),
+    Example("MenuButton", "菜单", "选择“移动到”打开位置菜单。用方向键移动，回车确认，Esc 关闭。", Ui::exampleMenuButton),
     Example("SearchField", "搜索框", "输入文件名的一部分，查看筛选结果。", Ui::exampleSearchField),
     Example("TextField", "单行输入", "点击或按 Tab 进入系统编辑器，编辑时可使用输入法和撤销。", Ui::exampleTextField),
     Example("List", "虚拟列表", "试用翻页键与 Home、End。仅访问视口附近的行。", Ui::exampleList),

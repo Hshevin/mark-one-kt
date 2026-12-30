@@ -50,6 +50,7 @@ internal class GalleryModel(private val options: Options) {
     var status = "尚未执行操作"
     var appearanceChanged: (Appearance) -> Unit = {}
     var copy: (String) -> Boolean = { false }
+    var destinations: (List<MenuEntry>) -> Boolean = { false }
     val longText = options.state == "long"
     val tableData by lazy { DataExample(false, longText, options.row) }
     val treeData by lazy { DataExample(true, longText, options.row) }

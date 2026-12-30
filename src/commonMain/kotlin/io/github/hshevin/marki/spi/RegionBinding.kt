@@ -61,10 +61,25 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
         }
     }
 
+    private var choosing: InputOwner? = null
+
+    /** Only the selected entry may replace its own modal, on the original mount.
+     * Never clear the surface's modal barrier between the two presentations. */
+    fun menu(entries: List<MenuEntry>, choose: (MenuEntry) -> Unit) = MenuState(entries).also { menu ->
+        menu.onChoose = { entry ->
+            val previous = choosing
+            choosing = owner
+            try { choose(entry) } finally { choosing = previous }
+        }
+    }
+
     /** A menu presented from outside the declaration must still belong to this mount
      * after any synchronous edit or layout callbacks. */
-    val popupOwner: RegionLifetime? get() = owner?.takeIf {
-        active && !receiver.hasPriority && host?.regions?.canPresentPopup(it) != false
+    val popupOwner: RegionLifetime? get() {
+        val mounted = owner ?: return null
+        val replacing = choosing != null
+        if (!active || (if (replacing) choosing !== mounted else receiver.hasPriority)) return null
+        return mounted.takeIf { host?.regions?.canPresentPopup(it, replacing) != false }
     }
 
     fun owns(lifetime: RegionLifetime) = owner === lifetime

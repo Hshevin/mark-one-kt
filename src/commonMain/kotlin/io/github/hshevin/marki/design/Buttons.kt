@@ -15,14 +15,16 @@ internal fun Rect.popupAnchorIn(area: Rect): Rect? {
 }
 
 internal class Popup(
-    val id: String, var name: String, val subject: String?, val menu: MenuState,
-    private val dismiss: () -> Unit, private val invalidate: () -> Unit,
-    val surfaceAnchor: Rect? = null,
+    private val state: UiState, val id: String, var name: String, val subject: String?,
+    entries: List<MenuEntry>, val surfaceAnchor: Rect? = null,
 ) : InputLayer {
+    val scope = state.input.scope
+    val menu = state.binding.menu(entries) { state.choose(this, it) }
     var anchor: Rect? = null
+    fun dismiss() = state.dismiss(this)
     override fun escape(): Boolean {
         dismiss()
-        invalidate()
+        state.invalidate()
         return true
     }
     override fun key(event: Key): Boolean {
@@ -30,9 +32,10 @@ internal class Popup(
             escape()
             return false
         }
-        return menu.key(event, dismiss, invalidate)
+        if (!state.menuOpen) return if (event.name == "escape") escape() else true
+        return menu.key(event, ::dismiss, state::invalidate)
     }
-    override fun wheel(delta: Double) { if (menu.scroll(delta)) invalidate() }
+    override fun wheel(delta: Double) { if (menu.scroll(delta)) state.invalidate() }
 }
 
 internal fun Frame.anchorPopup(at: Rect) {

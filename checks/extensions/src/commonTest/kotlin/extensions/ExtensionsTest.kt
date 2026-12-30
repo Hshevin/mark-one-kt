@@ -409,6 +409,38 @@ class ExtensionsTest {
         assertFalse(s.surface.perform(choice.serial, Act.PRESS))
     }
 
+    @Test fun aSmallToolbarReplacesItsOverflowMenuWithoutAnExtraHostFrame() = Screen().use { s ->
+        s.width = 285.0
+        s.height = 590.0
+        val anchor = Rect(250.0, 40.0, 0.0, 0.0)
+        var applied = 0
+        val entries = listOf(MenuEntry("next", "Position") {
+            assertTrue(s.ui.showMenu("position", "Position", anchor,
+                listOf(MenuEntry("center", "Center") { applied++ })))
+        })
+        s.body = { button("more", "More") { assertTrue(s.ui.showMenu("tools", "Tools", anchor, entries)) } }
+        s.draw()
+        s.click("more")
+        s.draw()
+        val old = s.node("next").serial
+        s.click("next")
+        assertTrue(s.ui.menuOpen)
+        s.draw()
+        assertFalse(s.surface.perform(old, Act.PRESS))
+        assertEquals(listOf("position.menu"), s.surface.semantics.nodes.filter { it.info.role == Role.MENU }.map { it.info.id })
+        s.press("home")
+        s.press("enter")
+        assertEquals(1, applied)
+        assertFalse(s.ui.menuOpen)
+        s.draw()
+        s.click("more")
+        s.draw()
+        s.click("next")
+        s.press("escape")
+        assertFalse(s.ui.menuOpen)
+        assertEquals(1, applied)
+    }
+
     @Test fun replacingTheSubjectWithdrawsPointerAndMenuActions() = Screen().use { s ->
         val subject = stateOf("first")
         s.body = {

@@ -30,11 +30,11 @@ fun Ui.exampleMenuButton(rename: () -> Unit) {
 }
 ```
 
-每次打开都根据当前数据构建菜单，避免保留已关闭的 MenuState。
+每次打开都根据当前数据构建菜单。在 choose 内可用同一 UiState 的 showMenu 直接打开下一菜单。
 
 ```sh
 ./marki preview MenuButton
 ./marki inspect MenuButton --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Buttons.kt#L61) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L39) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Buttons.kt#L64) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L39) · [组件索引](README.md) · [接入指南](../README.md)

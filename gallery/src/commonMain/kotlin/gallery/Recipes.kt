@@ -78,6 +78,11 @@ internal fun Ui.exampleMenuButton(model: GalleryModel) {
                 MenuEntry("pin", "固定到顶部", checked = model.pinned) { model.pinned = !model.pinned },
                 MenuEntry("share", "共享", enabled = false) {},
                 MenuEntry("duplicate", "创建副本") { model.status = "已创建副本" },
+                MenuEntry("move", "移动到") {
+                    model.destinations(listOf("收件箱", "归档").mapIndexed { index, folder ->
+                        MenuEntry("folder.$index", folder) { model.status = "已移至$folder" }
+                    })
+                },
                 MenuEntry("delete", "移至废纸篓", danger = true) { model.status = "已移除示例" },
             )
         }

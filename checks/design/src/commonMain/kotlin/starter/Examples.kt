@@ -35,7 +35,7 @@ fun Ui.exampleSwitch(enabled: Boolean, update: (Boolean) -> Unit) {
     switch("auto", "自动保存", enabled, onChange = update)
 }
 
-// 每次打开都根据当前数据构建菜单，避免保留已关闭的 MenuState。
+// 每次打开都根据当前数据构建菜单。在 choose 内可用同一 UiState 的 showMenu 直接打开下一菜单。
 fun Ui.exampleMenuButton(rename: () -> Unit) {
     menuButton("actions", "操作") {
         listOf(MenuEntry("rename", "重命名", choose = rename))
