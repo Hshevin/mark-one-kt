@@ -17,6 +17,7 @@ MarkI 是一个 Kotlin/Native 桌面 UI 框架。用同一份 Kotlin 代码描�
 - [等高线图块](docs/tiles.md) 演示按视口生成图像、后台交付、缩放预览与过期结果回收。它仅使用通用绘图接口。
 - [可选 PDFium 模块](pdfium/README.md)可独立打开 PDF，或借用宿主已有的页面绘制图块。应用按需引入，Core 和普通窗口不加载 PDFium。
 - [PDF 批注页查询](docs/pdf-annotations.md)按偏移读取不可变快照的页树，找出仍需核查的页面。独立 C 头文件可供已有阅读器使用，无需引入 PDFium 模块。
+- [PDF 图片成本估算](docs/pdf-image-cost.md)借用宿主已加载的 PDFium 页面，按原始图像尺寸估算缓存成本，支持嵌套 Form。
 - [可选 WebView 模块](webview/README.md)用系统引擎显示静态 HTML 或明确允许的 HTTPS 页面。运行 `./marki docs WebView` 查询签名，示例使用独立构建。
 - [独立接入检查](checks/consumer) 是另一个 Gradle 构建。只通过公开 API 打开窗口、测量文字、绘制分栏并定时关窗。
 - [三端验证与性能回归](docs/validation.md) 可对照指定提交，检查公开接口、旧应用、窗口交互、首帧、滚动、图块复用和内存。实机、虚拟机和 Wine 分开记录。

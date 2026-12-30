@@ -8,6 +8,7 @@
 | Git 查询、提交图的排布、差异解析、搜索结果和历史导航 | 改 Git 查看器。把能独立复现的通用能力需求交给 MarkI |
 | 可复用的 PDFium 只读打开、页面尺寸和像素输出 | 改独立的 [PDFium 模块](pdfium/README.md)。Core 不链接 PDFium，宿主可传入已有页面 |
 | 从不可变快照排除确定无批注的页面 | 维护[独立 C 头文件](include/marki/pdf-annotations.h)，使用[合成文档检查](docs/pdf-annotations.md#验证)对照原引擎 |
+| 估算已加载 PDF 页的图片成本 | 维护[独立 C 头文件](include/marki/pdf-image-cost.h)，用[独立消费端](docs/pdf-image-cost.md#验证)核对真实 PDFium 的读取次数和超限处理 |
 | PDF 阅读与缓存策略、画布、批注、命令、保存和文档锁 | 改 Rhenium。应用自己核实操作对象和数据生命周期 |
 | 一个需求需要同时改框架和应用 | 先商定最小接口和一个能复现的场景。两个仓库分别提交，框架推送后应用再升级 |
 
