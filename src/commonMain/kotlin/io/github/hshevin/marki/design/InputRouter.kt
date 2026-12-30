@@ -11,6 +11,8 @@ internal interface InputTarget {
     val activation: Any? get() = null
     val keyboard: Boolean get() = false
     val whenAlone: Boolean get() = false
+    /** A page scroll owner is a last resort, after a list or table has claimed keys. */
+    val pageFallback: Boolean get() = false
     val scrollable: Boolean get() = false
     fun key(event: Key, focus: KeyFocus): Boolean = false
     fun wheel(dx: Double, dy: Double): Boolean = false
@@ -49,6 +51,7 @@ internal class InputRoute(
 ) : WheelArea {
     override val owner get() = this
     val handlesKeys: Boolean = target.keyboard || parent?.handlesKeys == true
+    val visible get() = area != null
     override fun contains(point: Pt) = area != null && (mapping?.inside(point, area) ?: area.contains(point))
     fun replaces(old: InputRoute) = id == old.id && scope == old.scope && target.identity === old.target.identity
 }
@@ -227,8 +230,13 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         }
     }
 
-    private fun atKeyboard(serial: Long?) = if (serial != null) keyboardFocus(serial)
-        else active ?: current.entries.values.singleOrNull { it.target.whenAlone }
+    private fun atKeyboard(serial: Long?): InputRoute? {
+        if (serial != null) return keyboardFocus(serial)
+        active?.let { return it }
+        val candidates = current.entries.values
+        if (candidates.any { it.target.whenAlone }) return candidates.singleOrNull { it.target.whenAlone }
+        return candidates.singleOrNull { it.visible && it.target.pageFallback }
+    }
 
     override fun key(event: Key): Boolean {
         if (collecting || !state.liveInputs) return false

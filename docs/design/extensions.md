@@ -66,6 +66,8 @@ control("spacing", "行距 · $value", subject = documentId, measure = {
 
 ## 让卡片和网格保留集合语义
 
+只读行用 [collectionText](components/CollectionText.md) 表达一条完整名称，例如命令和对应键位。支持相邻行揭示，不产生按钮或 Tab 停靠点。
+
 用 [collection](components/Collection.md) 声明名称和总数，再把 [collectionItem](components/CollectionItem.md) 放进 `row`、`column` 或自定义 `layout`。集合本身按无间距纵列排列，不增加 ID 前缀，也不创建第二份选择或滚动状态。选择值、数据和封面加载由应用管理。条目可以与独立的“更多”按钮、图标及自绘区域一起排版。
 
 ```kotlin

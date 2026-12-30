@@ -47,7 +47,7 @@ internal inline fun firstRow(count: Int, past: (Int) -> Boolean): Int {
     return lo
 }
 
-/** 在页内建立纵向滚动区。按最终可用宽高声明内容，保留子项 ID。每个区域单独持有 ScrollState。 */
+/** 在页内建立纵向滚动区。按最终可用宽高声明内容，保留子项 ID。每个区域单独持有 ScrollState。只读宿主可转交 UiState.key 和 wheel 并主动重画。 */
 fun Ui.scrollArea(
     id: String, name: String, scroll: ScrollState, size: Size = Size.Grow, content: Ui.(ScrollViewport) -> Unit,
 ) {
@@ -106,6 +106,7 @@ internal class ScrollInput(
 ) : InputTarget {
     override val identity get() = scroll
     override val keyboard get() = true
+    override val pageFallback get() = scroll.maximum > 0
     override val scrollable get() = true
     override fun wheel(dx: Double, dy: Double): Boolean {
         if (!scroll.scroll(dy)) return false

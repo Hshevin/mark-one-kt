@@ -37,8 +37,31 @@ fun Ui.collectionItem(
     onKey: (ControlAction.(Key) -> Boolean)? = null, onWheel: ((dx: Double, dy: Double) -> Boolean)? = null,
     draw: ControlDraw.() -> Unit,
 ) {
+    val member = member(id, name, index, Role.ITEM, enabled, selected, hint, subject)
+    control(null, id, name, Role.ITEM, enabled, selected, hint, subject, size, measure, onPress, onKey, onWheel,
+        member, draw)
+}
+
+/** 只读集合行。可分列绘制，读屏只描述一条完整名称。行不参与点击和焦点遍历，屏外相邻行只提供滚入操作。 */
+fun Ui.collectionText(
+    id: String, name: String, index: Int, hint: String? = null, subject: String? = null, size: Size = Size.Natural,
+    measure: ControlMeasure.() -> ControlSize = { ControlSize(textWidth(name), theme.sizes.row, 0.0) },
+    draw: ControlDraw.() -> Unit = { text(name) },
+) {
+    val item = member(id, name, index, Role.TEXT, true, false, hint, subject)
+    measuredControl(id, "CollectionText", name, null, Role.TEXT, true, false, subject, size,
+        measure, draw, item.parent) { key, at ->
+        if (scene.describing) scene.describe(ControlInfo(key, at, name, Role.TEXT, parent = item.parent,
+            hint = hint, index = index, count = item.count, subject = subject))
+    }
+}
+
+private fun Ui.member(
+    id: String, name: String, index: Int, role: Role, enabled: Boolean,
+    selected: Boolean, hint: String?, subject: String?,
+): CollectionMember {
     require(name.isNotBlank()) { "Give the item a readable name" }
-    val scope = requireNotNull(registry.collection) { "Declare collectionItem inside collection" }
+    val scope = requireNotNull(registry.collection) { "Declare an item inside a collection" }
     // A cached collection can replay as a whole. A cached child of a freshly declared
     // collection needs to register its membership and total against that new parent.
     if (scope.region !== registry.recording) registry.recording?.restrict(RegionPolicy.REDECLARE)
@@ -46,10 +69,9 @@ fun Ui.collectionItem(
     require(index in 0 until list.count && scope.indices.add(index)) {
         "Invalid or duplicate index $index in '${list.id}' (count ${list.count})"
     }
-    val member = CollectionMember(list.id, index, list.count, name, enabled, selected, hint, subject)
+    val member = CollectionMember(list.id, index, list.count, name, role, enabled, selected, hint, subject)
     list.items[ids[id]] = member
-    control(null, id, name, Role.ITEM, enabled, selected, hint, subject, size, measure, onPress, onKey, onWheel,
-        member, draw)
+    return member
 }
 
 internal class CollectionScope(val list: ItemCollection, val region: Region?) {
@@ -58,7 +80,7 @@ internal class CollectionScope(val list: ItemCollection, val region: Region?) {
 
 /** Only value metadata, never the painter, action or item model. */
 internal class CollectionMember(
-    val parent: String, val index: Int, val count: Int, val name: String, val enabled: Boolean,
+    val parent: String, val index: Int, val count: Int, val name: String, val role: Role, val enabled: Boolean,
     val selected: Boolean, val hint: String?, val subject: String?,
 )
 
@@ -113,7 +135,7 @@ internal class NeighborRow(private val above: Boolean) {
             top = at.top
             cells.clear()
         }
-        cells += ControlInfo(id, at, item.name, Role.ITEM, item.enabled, item.selected, parent = item.parent,
+        cells += ControlInfo(id, at, item.name, item.role, item.enabled, item.selected, parent = item.parent,
             index = item.index, count = item.count, hint = item.hint, subject = item.subject,
             offscreen = true, acts = setOf(Act.REVEAL))
     }

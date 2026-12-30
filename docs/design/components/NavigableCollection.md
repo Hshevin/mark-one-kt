@@ -1,7 +1,7 @@
 <!-- 由 ./marki generate 从公开 API 和独立消费端生成 -->
 # NavigableCollection · 集合键盘导航
 
-为列表或多列网格提供方向键、整行翻页和焦点揭示。只需声明可见行和相邻行，激活复用 collectionItem 的 onPress。
+为列表或多列网格提供方向键、整行翻页和焦点揭示。只需声明可见行和相邻行，激活复用 collectionItem 的 onPress。嵌入宿主需开启 Surface.keyboardNavigation 并转交按键。
 
 ```kotlin
 fun Ui.navigableCollection(
@@ -57,4 +57,4 @@ fun Ui.exampleNavigableCollection(files: List<String>, revision: Long, scroll: S
 ./marki inspect NavigableCollection --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/CollectionNavigation.kt#L82) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L353) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/CollectionNavigation.kt#L82) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L367) · [组件索引](README.md) · [接入指南](../README.md)

@@ -88,9 +88,13 @@ class ScrollAreaTest {
         paint()
         assertEquals(160.0, first.offset)
         assertEquals(89.0, second.offset)
+        assertTrue(surface.perform(node("right-1").serial, Act.FOCUS))
+        paint()
+        assertEquals(50.0, second.offset)
+        assertEquals(50.0, box("right-1").h)
         assertTrue(surface.perform(node("right-2").serial, Act.FOCUS))
         assertTrue(surface.key(Key("pageDown")))
-        assertEquals(242.0, second.offset)
+        assertEquals(203.0, second.offset)
         assertEquals(160.0, first.offset)
         assertEquals(0.0, ui.scroll.offset)
     } }
@@ -190,6 +194,85 @@ class ScrollAreaTest {
         }
         assertFailsWith<IllegalArgumentException> { paint() }
         assertEquals(100.0, first.viewport)
+    } }
+
+    @Test fun readOnlyHostCanPageTheOnlyAreaAndKeepsSeparateWheelOwnership() {
+        val controls = Controls {}
+        val ui = UiState(animate = false)
+        val left = ScrollState()
+        val right = ScrollState()
+        val area = Rect(12.5, 13.25, 300.0, 120.0)
+        fun paint(both: Boolean) {
+            val theme = Theme(false)
+            val scene = controls.scene(MeasuredCanvas(), theme.palette.colors(), 1.25)
+            controls.describe(scene, area) {
+                ui.paint(scene, area, theme) {
+                    row("panes", gap = Space.NONE, wrap = false, align = Align.STRETCH, size = Size.Grow) {
+                        if (both) scrollArea("left", "Left", left) { custom("a", Size(height = 500.0)) {} }
+                        scrollArea("right", "Right", right) { custom("b", Size(height = 500.0)) {} }
+                    }
+                }
+            }
+        }
+        paint(true)
+        assertFalse(ui.key(Key("pageDown")))
+        paint(false)
+        assertTrue(ui.key(Key("pageDown")))
+        assertEquals(102.0, right.offset)
+        paint(true)
+        ui.wheel(Pt(20.5, 70.0), 0.0, 25.5, false)
+        paint(true)
+        assertTrue(ui.key(Key("down")))
+        assertEquals(61.5, left.offset)
+        assertEquals(102.0, right.offset)
+        ui.clear()
+        assertFalse(ui.key(Key("end")))
+    }
+
+    @Test fun readOnlyRowsHaveOneNameAndCanOnlyRevealTheNeighbors() = Host().use { h -> with(h) {
+        val middle = ScrollState()
+        var section = "keys"
+        body = {
+            button("before", "Before", size = Size(height = 40.0)) {}
+            scrollArea("guide", "Guide", middle, Size(height = 90.0)) {
+                collection("keys", "Commands", 20) {
+                    repeat(20) { i ->
+                        collectionText("entry-$i", "Command $i, F$i", i, subject = section, size = Size(height = 30.0)) {
+                            text("Command $i", Rect(0.0, 0.0, 160.0, bounds.h))
+                            text("F$i", Rect(160.0, 0.0, 80.0, bounds.h))
+                        }
+                    }
+                }
+            }
+            button("after", "After", size = Size(height = 40.0)) {}
+        }
+        paint()
+        val rows = surface.semantics.nodes.filter { it.parent == node("keys").serial }
+        assertEquals(listOf(0, 1, 2, 3), rows.map { it.info.index })
+        assertEquals(4, surface.semantics.nodes.count { it.info.role == Role.TEXT })
+        for (row in rows) {
+            assertEquals(Role.TEXT, row.info.role)
+            assertEquals(20, row.info.count)
+            assertEquals("Command ${row.info.index}, F${row.info.index}", row.info.name)
+            assertEquals(if (row.info.offscreen) setOf(Act.REVEAL) else emptySet(), row.info.acts)
+            assertFalse(surface.perform(row.serial, Act.PRESS))
+            assertFalse(surface.perform(row.serial, Act.FOCUS))
+        }
+        assertTrue(surface.targets.none { it.id.startsWith("entry-") })
+        assertTrue(surface.key(Key("f6")))
+        assertTrue(surface.key(Key("tab")))
+        paint()
+        assertEquals(node("after").serial, surface.semantics.focus)
+        val next = rows.last().serial
+        assertTrue(surface.perform(next, Act.REVEAL))
+        paint()
+        assertEquals(30.0, middle.offset)
+        assertFalse(node("entry-3").info.offscreen)
+        assertTrue(node("entry-0").info.offscreen)
+        val old = node("entry-4").serial
+        section = "new"
+        surface.invalidate()
+        assertFalse(surface.perform(old, Act.REVEAL))
     } }
 
     @Test fun rowQueriesAreBoundedAndHandleFractionalGapsAndShrink() {

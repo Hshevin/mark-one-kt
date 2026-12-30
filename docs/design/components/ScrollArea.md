@@ -1,7 +1,7 @@
 <!-- 由 ./marki generate 从公开 API 和独立消费端生成 -->
 # ScrollArea · 独立滚动区
 
-在页内建立纵向滚动区。按最终可用宽高声明内容，保留子项 ID。每个区域单独持有 ScrollState。
+在页内建立纵向滚动区。按最终可用宽高声明内容，保留子项 ID。每个区域单独持有 ScrollState。只读宿主可转交 UiState.key 和 wheel 并主动重画。
 
 ```kotlin
 fun Ui.scrollArea(
@@ -45,4 +45,4 @@ fun Ui.exampleScrollArea(left: ScrollState, right: ScrollState) {
 ./marki inspect ScrollArea --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/ScrollArea.kt#L51) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L338) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/ScrollArea.kt#L51) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L352) · [组件索引](README.md) · [接入指南](../README.md)

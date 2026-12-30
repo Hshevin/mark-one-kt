@@ -24,6 +24,8 @@ fun Ui.reader(side: ScrollState, pages: ScrollState, chapters: Ui.() -> Unit, bo
 - 内容声明发生在外层分配尺寸后，每次布局一次。`ScrollViewport.bounds` 相对本次 `UiState.paint` 的内容原点，`width`、`height` 是可用尺寸，已预留宽 10 个逻辑单位的滚动条槽，极窄时至多留四分之一。`offset` 是声明时的滚动位置。若要嵌入另一个宿主，可通过 `LayoutObserver.placed` 取分配位置，观察器的 `bounds` 包含传给 `paint` 的原点。
 - 滚轮先交给命中位置的最内层，不能再滚动时交给祖先，最后交给页面或宿主。子内容、命中、读屏和字段注册共用同一裁剪范围。指针拖动滚动条时按 Esc 恢复。页面弹层使用自己的输入优先级。
 
+**只读面板**　使用 `Controls.scene` 和 `UiState(animate = false)` 时，可由宿主转交 `ui.key(event)` 和 `ui.wheel(point, dx, dy, false)`，然后主动安排绘制。滚轮使用场景根坐标和逻辑单位。在没有焦点或此前目标时，优先交给唯一的列表或表格。没有这类控件且只有一个可见、可滚动的区域时，它可以接收首个翻页键。多个区域并列时先让滚轮选定其中一个。完整的 F6 导航、原生编辑和延后激活需要挂载到 `Surface`。
+
 ## 只声明可见行和相邻行
 
 [完整单列用例](components/NavigableCollection.md) 与[多列网格](../../gallery/src/commonMain/kotlin/gallery/ScrollingRecipes.kt) 都直接使用公开组件。给 `layout` 传完整的内容高度，按全局行号放置实际声明的子项。对于按行排列的多列网格，`rows` 接收总行数，`navigableCollection` 接收总条目数。
@@ -51,6 +53,8 @@ val keys = CollectionNavigation(
 `rowBounds` 的参数是行号，使用矩形的 y 和高度。传给导航时相对集合顶部，传给 `viewport.rows` 时相对滚动内容顶部。若集合前还有固定内容，取可见行时加上这段内容的高度。等高模式将 `rowHeight`、`rowGap`、`top` 分开传入。传入 `rowBounds` 后以实际位置为准，`rowHeight` 仍需为正。
 
 ## 键盘焦点、选择与激活
+
+快捷键、对照表等只读内容可以在普通 `collection` 中使用 [collectionText](components/CollectionText.md)。一个条目可在 `draw` 里画多列，只发布一条完整的 `Role.TEXT` 名称、全局索引和总数。它没有点击、聚焦或回车动作，Tab 会跳过，屏外相邻行仅支持 `REVEAL`。对于可操作集合，`CollectionNavigation.item` 只指向主操作，独立的辅助按钮和说明文字放在索引之外。
 
 1. 保留原来的 `collectionItem`、自绘和辅助按钮。将需要键盘移动的 `collection` 改为 `navigableCollection`，给出列数、位置和按全局序号查询的 `CollectionTarget`。普通 `collection` 维持原键盘行为。辅助按钮仍有自己的 Tab 位置，不占集合索引。
 2. `CollectionTarget` 和对应条目的本地 `id`、`subject`、`enabled` 必须一致。用稳定键标识数据，按键回调只查询轻量元数据。排序、过滤或换数据源时更新不可变的 `revision`，让上一批未完成的按键失效。业务数据变化仍应使用 `stateOf` 或显式请求更新。

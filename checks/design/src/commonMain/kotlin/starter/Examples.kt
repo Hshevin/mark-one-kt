@@ -334,6 +334,20 @@ fun Ui.exampleCollectionItem(selected: String, select: (String) -> Unit) {
     }
 }
 
+// 只读行用完整名称描述两列，不注册空点击动作。
+fun Ui.exampleCollectionText() {
+    val commands = listOf("确认" to "Enter", "取消" to "Esc")
+    collection("commands", "快捷键", commands.size) {
+        commands.forEachIndexed { index, (label, key) ->
+            collectionText("key-$key", "$label，$key", index) {
+                val half = bounds.w / 2
+                text(label, Rect(0.0, 0.0, half, bounds.h))
+                text(key, Rect(half, 0.0, half, bounds.h), theme.type.label)
+            }
+        }
+    }
+}
+
 // 两栏各用一个持久的 ScrollState，列内标题放在滚动区上方。
 fun Ui.exampleScrollArea(left: ScrollState, right: ScrollState) {
     row("columns", align = Align.STRETCH, wrap = false, size = Size.Grow) {

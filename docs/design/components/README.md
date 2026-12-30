@@ -39,9 +39,10 @@
 | [ColorPicker · 颜色选择器](ColorPicker.md) | 可嵌入的 RGBA 选择器。状态保存在声明块外，确认后读取 value，取消还原草稿。 |
 | [Layout · 自定义布局](Layout.md) | 按自定义策略测量并放置真实子控件。坐标相对容器，内容、命中和读屏范围一起裁剪。 |
 | [Collection · 自定义集合](Collection.md) | 为条目提供读屏集合和总数。子项按无间距纵列排列，可嵌套 layout。保留原有 ID 和页面滚动。 |
-| [NavigableCollection · 集合键盘导航](NavigableCollection.md) | 为列表或多列网格提供方向键、整行翻页和焦点揭示。只需声明可见行和相邻行，激活复用 collectionItem 的 onPress。 |
-| [ScrollArea · 独立滚动区](ScrollArea.md) | 在页内建立纵向滚动区。按最终可用宽高声明内容，保留子项 ID。每个区域单独持有 ScrollState。 |
+| [NavigableCollection · 集合键盘导航](NavigableCollection.md) | 为列表或多列网格提供方向键、整行翻页和焦点揭示。只需声明可见行和相邻行，激活复用 collectionItem 的 onPress。嵌入宿主需开启 Surface.keyboardNavigation 并转交按键。 |
+| [ScrollArea · 独立滚动区](ScrollArea.md) | 在页内建立纵向滚动区。按最终可用宽高声明内容，保留子项 ID。每个区域单独持有 ScrollState。只读宿主可转交 UiState.key 和 wheel 并主动重画。 |
 | [CollectionItem · 集合项](CollectionItem.md) | 带集合位置的自定义控件。index 是整个集合的零基索引。声明可见行及上下相邻行，让读屏按需滚入相邻项。 |
+| [CollectionText · 只读集合行](CollectionText.md) | 只读集合行。可分列绘制，读屏只描述一条完整名称。行不参与点击和焦点遍历，屏外相邻行只提供滚入操作。 |
 | [Control · 自定义控件](Control.md) | 自定义可操作控件。按分配宽度测高，在局部坐标绘制，点击、回车、空格和读屏使用同一个 onPress。 |
 | [RangeControl · 拖动数值](RangeControl.md) | 自定义可拖动数值控件。按起始局部坐标预览，松开提交，Esc 取消。提供键盘与读屏调节。 |
 | [InputGroup · 输入分组](InputGroup.md) | 按焦点或命中接收子项未处理的按键、字段命令和滚轮。返回 false 可传给外层，子项按无间距纵列排列。 |

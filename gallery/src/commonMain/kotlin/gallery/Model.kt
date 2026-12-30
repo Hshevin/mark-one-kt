@@ -40,6 +40,7 @@ internal class GalleryModel(private val options: Options) {
     val folders = ScrollState()
     val documents = ScrollState()
     val grid = ScrollState()
+    val shortcuts = ScrollState()
     var revision = 0
     var autoSave = true
     var notifications = true

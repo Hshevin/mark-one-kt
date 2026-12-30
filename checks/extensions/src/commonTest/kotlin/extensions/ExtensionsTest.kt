@@ -157,6 +157,42 @@ class ExtensionsTest {
         }
     }
 
+    @Test fun aReadOnlyScrollAreaCanPageAndRevealWithoutAnyFakeButtons() {
+        val guide = ScrollState()
+        Screen().use { s ->
+            s.body = {
+                scrollArea("sheet", "Help", guide, Size(height = 90.0)) { view ->
+                    val rows = view.rows(1000, 30.0, extra = 1)
+                    collection("shortcuts", "Shortcuts", 1000) {
+                        layout("rows", LayoutPolicy { m ->
+                            for (i in m.indices) m.measure(i, m.width)
+                            LayoutResult(30_000.0) { for (i in indices) place(i, 0.0, (rows.first + i) * 30.0) }
+                        }) {
+                            for (index in rows)
+                                collectionText("key-$index", "Command $index, F$index", index, size = Size(height = 30.0))
+                        }
+                    }
+                }
+            }
+            s.draw()
+            val item = s.node("key-0")
+            assertEquals(Role.TEXT, item.info.role)
+            assertTrue(item.info.acts.isEmpty())
+            assertEquals("Command 0, F0", item.info.name)
+            assertTrue(s.surface.targets.none { it.id.startsWith("key-") })
+            val next = s.node("key-3")
+            assertEquals(setOf(Act.REVEAL), next.info.acts)
+            assertTrue(s.surface.perform(next.serial, Act.REVEAL))
+            s.draw()
+            assertFalse(s.node("key-3").info.offscreen)
+            s.press("end")
+            s.draw()
+            assertEquals(999, s.node("key-999").info.index)
+            assertEquals(1000, s.node("key-999").info.count)
+            assertNull(s.surface.semantics.focus)
+        }
+    }
+
     @Test fun changingLanguagePreservesCollectionFocusAndDistinguishesTheTwoMenuAnchors() {
         val previous = MarkILocale.tag
         try {

@@ -3,6 +3,22 @@ package gallery
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
+internal fun Ui.exampleCollectionText(model: GalleryModel) {
+    val shortcuts = listOf("控件导航" to "F6", "下一个控件" to "Tab", "上一个控件" to "Shift+Tab",
+        "确认" to "Enter", "激活" to "Space", "取消" to "Esc", "首项" to "Home", "末项" to "End")
+    scrollArea("guide", "快捷键", model.shortcuts, Size(height = 196.0)) {
+        collection("commands", "命令", shortcuts.size) {
+            shortcuts.forEachIndexed { i, (name, chord) ->
+                collectionText("key-$chord", "$name，$chord", i, size = Size(height = theme.sizes.control)) {
+                    val w = bounds.w * .55
+                    text(name, Rect(0.0, 0.0, w, bounds.h))
+                    text(chord, Rect(w, 0.0, bounds.w - w, bounds.h), theme.type.label, theme.palette.muted)
+                }
+            }
+        }
+    }
+}
+
 internal fun Ui.exampleScrollArea(model: GalleryModel) {
     row("panes", gap = Space.SM, align = Align.STRETCH, wrap = false, size = Size(height = 248.0)) {
         column("side", gap = Space.XS, size = Size(width = 87.0)) {

@@ -103,8 +103,10 @@ private class ControlInput(
     private fun live() = owner.liveInputs && owner.input[id] === this && owner.popup == null &&
         owner.host?.inputValidity?.staleModel != true
 
-    fun focus() {
-        if (live()) owner.input.activate(id)
+    fun focus(port: ScrollPort?, at: Rect) {
+        if (!live()) return
+        owner.input.activate(id)
+        if (port?.reveal(at.top, at.bottom) == true) owner.invalidate()
     }
 
     private inline fun dispatch(block: ControlAction.() -> Boolean): Boolean {
@@ -161,9 +163,10 @@ internal fun Ui.control(
         val input = if (enabled && state.input.collecting && scene.acceptsInput && scene.nativeClip(at) != null)
             ControlInput(state, key, scene.scoped(subject), name, role, onPress, onKey, onWheel) else null
         if (input != null) bind(key, at, input, subject)
+        val viewport = port.takeIf { it.outer != null && scene.inputProjection == null }
         scene.item(key, at, name, selected, enabled, member?.parent, member?.index ?: -1, member?.count ?: 0,
             subject = subject, role = role, hint = hint,
-            onFocus = input?.let { it::focus }) { input?.press() }
+            onFocus = input?.let { target -> { target.focus(viewport, at) } }) { input?.press() }
     }
 }
 
@@ -179,7 +182,7 @@ fun Ui.rangeControl(
     }
 }
 
-private fun Ui.measuredControl(
+internal fun Ui.measuredControl(
     id: String, type: String, name: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
     subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize, draw: ControlDraw.() -> Unit,
     listId: String? = null, register: Frame.(String, Rect) -> Unit,

@@ -78,7 +78,7 @@ class CollectionNavigation(
     }
 }
 
-/** 为列表或多列网格提供方向键、整行翻页和焦点揭示。只需声明可见行和相邻行，激活复用 collectionItem 的 onPress。 */
+/** 为列表或多列网格提供方向键、整行翻页和焦点揭示。只需声明可见行和相邻行，激活复用 collectionItem 的 onPress。嵌入宿主需开启 Surface.keyboardNavigation 并转交按键。 */
 fun Ui.navigableCollection(
     id: String, name: String, count: Int, navigation: CollectionNavigation,
     size: Size = Size.Natural, content: Ui.() -> Unit,
@@ -119,6 +119,9 @@ internal class CollectionInput(
         if (index !in 0 until list.count) return false
         val target = navigation.item(index)
         if (!target.enabled || expected != null && expected != target.id) return false
+        val declared = list.items[ids[target.id]]
+        if (declared != null && (declared.role != Role.ITEM || !declared.enabled ||
+                declared.index != index || declared.subject != target.subject)) return false
         val next = destination(index, target)
         return state.binding.requestFocus(next) {
             port.reveal(box.y + next.row.top, box.y + next.row.bottom)
