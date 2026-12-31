@@ -58,4 +58,4 @@ fun Ui.exampleCollectionItem(selected: String, select: (String) -> Unit) {
 ./marki inspect CollectionItem --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Collection.kt#L33) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L322) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Collection.kt#L34) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L322) · [组件索引](README.md) · [接入指南](../README.md)

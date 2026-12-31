@@ -97,7 +97,7 @@ val design = DesignSystem { dark ->
 
 普通独立窗口使用 `design.content` 会自动连接事件。已有 `WindowContent` 可跨帧保留 `val ui = UiState(window)`，在 `paint` 调用 `ui.paint(scene, bounds, design.theme(window.dark)) { … }`。已有 `Surface` 的宿主改用 `UiState(surface)`，继续通过 `surface.frame` 和 `surface.describe` 传入本帧场景。将原生事件交给 `surface`，替换区域时调用 `ui.clear()`。同一窗口中为各区域指定独立根标识，如 `UiState(window, regionId = "left")`，并确保所有控件 ID 全局唯一。根标识与其 `.scroll` 后缀由区域保留。[表面输入路由](extensions.md#同一表面的多个区域)统一处理焦点、菜单和滚轮。
 
-F6 让独立窗口进入控件导航，Tab 和 Shift+Tab 按声明顺序前后切换可用控件，Enter 或空格执行，Esc 或 F6 退出。普通 Tab 只切换原生字段。页面、滚动区和弹窗会自动滚到目标，长表单提交时也会定位到第一个错误字段。列表使用方向键、Home、End 和翻页键。嵌入模式沿用宿主快捷键约定。文字输入法组字时优先交给系统编辑器处理。
+F6 让独立窗口进入控件导航，Tab 和 Shift+Tab 按声明顺序前后切换可用控件，Enter 或空格执行，Esc 或 F6 退出。普通 Tab 只切换原生字段。页面、滚动区和弹窗会自动滚到目标，长表单提交时也会定位到第一个错误字段。Tab 可以进入视口外的列表、表格和树。用方向键、Home、End 和翻页键浏览更多行。嵌入模式沿用宿主快捷键约定。文字输入法组字时优先交给系统编辑器处理。
 
 嵌入宿主可用 `surface.keyboardNavigationActive` 决定下一个按键交给谁。`keyboardNavigation` 控制是否启用，`keyboardNavigationActive` 只读当前遍历状态。按 F6 进入或 `focusItem` 成功后立即为真，等待目标滚入视口时仍为真。按 Esc 或 F6 退出时立即为假。读取不会触发布局。读屏单独请求 `FOCUS` 不会启动键盘遍历。`semantics.focus` 记录上一次发布的焦点，可能要到下一帧才变化。
 

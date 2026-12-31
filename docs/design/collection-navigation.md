@@ -56,12 +56,14 @@ val keys = CollectionNavigation(
 
 快捷键、对照表等只读内容可以在普通 `collection` 中使用 [collectionText](components/CollectionText.md)。一个条目可在 `draw` 里画多列，只发布一条完整的 `Role.TEXT` 名称、全局索引和总数。它没有点击、聚焦或回车动作，Tab 会跳过，屏外相邻行仅支持 `REVEAL`。对于可操作集合，`CollectionNavigation.item` 只指向主操作，独立的辅助按钮和说明文字放在索引之外。
 
-1. 保留原来的 `collectionItem`、自绘和辅助按钮。将需要键盘移动的 `collection` 改为 `navigableCollection`，给出列数、位置和按全局序号查询的 `CollectionTarget`。普通 `collection` 维持原键盘行为。辅助按钮仍有自己的 Tab 位置，不占集合索引。
+1. 保留原来的 `collectionItem`、自绘和辅助按钮。将需要键盘移动的 `collection` 改为 `navigableCollection`，给出列数、位置和按全局序号查询的 `CollectionTarget`。普通 `collection` 中，Tab 可逐个到达已声明的可操作条目。离屏条目先滚入，再获得焦点。辅助按钮仍有自己的 Tab 位置，不占集合索引。
 2. `CollectionTarget` 和对应条目的本地 `id`、`subject`、`enabled` 必须一致。用稳定键标识数据，按键回调只查询轻量元数据。排序、过滤或换数据源时更新不可变的 `revision`，让上一批未完成的按键失效。业务数据变化仍应使用 `stateOf` 或显式请求更新。
-3. 独立窗口按 F6 进入，Tab 和 Shift+Tab 按声明顺序切换可用控件，首尾循环。页面和嵌套滚动区会把目标滚入视口。普通 Tab 只在字段间移动。虚拟列表、表格和集合仍只遍历已显示的可操作项。嵌入宿主设置 `surface.keyboardNavigation = true`，将未接管的按键传给 `surface.key(event, composing)`。输入法组字和原生编辑保持原有优先级。左右按全局顺序跨行，上下按列移动，Home、End、PageUp、PageDown 按可用目标移动。回车和空格由框架执行当前项的 `onPress`。Esc 或再次按 F6 退出。
+3. 独立窗口按 F6 进入，Tab 和 Shift+Tab 按声明顺序切换可用控件，首尾循环。页面和嵌套滚动区会把目标滚入视口。普通 Tab 只在字段间移动。滚动后若没有当前焦点，正向从视口内第一项进入，反向从最后一项进入。嵌入宿主设置 `surface.keyboardNavigation = true`，将未接管的按键传给 `surface.key(event, composing)`。输入法组字和原生编辑保持原有优先级。左右按全局顺序跨行，上下按列移动，Home、End、PageUp、PageDown 按可用目标移动。回车和空格由框架执行当前项的 `onPress`。Esc 或再次按 F6 退出。
 4. 若需从事件中显式定位，可用 `ui.focusItem("files", 42)` 或 `ui.focusItem("files", "file-abc")`。前者按全局零基序号，后者按条目本地 ID。离屏身份查询须提供 `indexOf`。传入作用域解析后的集合 ID。返回 `true` 表示接受请求，下一次有效布局仍会核实目标。不要在声明、测量或绘制时发焦点命令。
 5. 当前控件的 `ControlDraw.state.focused` 与语义焦点使用同一目标。`selected` 只表示业务选择。焦点移动时不触发选择或打开。无需自行缓存读屏序号、排队补焦点或模拟 F6。
 6. 有同步输入布局时，快速回车会先核实新目标。暂时不能出帧的嵌入宿主可以继续合并移动，激活要等发布新布局并回到主事件循环。撤下目标、替换身份、禁用、切换焦点、打开菜单或关闭表面会撤销不再有效的动作。没有可用布局时不会回放旧坐标。
+
+遇到离屏的列表、表格、树、`navigableCollection` 或自绘区域，Tab 先滚到区域顶部，进入第一个可操作项。Shift+Tab 从底部进入最后一项。没有可操作项就跳过。虚拟控件内部只遍历已显示的可操作项，更远的行用方向键到达。
 
 在打开的 `dialog` 里也可以放置集合和独立滚动区。F6 先到关闭按钮，用 Tab 进入集合后，方向键和翻页键只移动这个弹窗中的焦点。显式定位时可在弹窗正文里用 `ids["files"]` 取得完整集合 ID，传给事件里的 `ui.focusItem`。相同区域、外层作用域和弹窗身份在下一次布局时延续导航。首开、退出、替换 `subject` 或换到另一个区域会撤销未完成的移动与激活。不要在不同对象间复用同一弹窗身份。
 
