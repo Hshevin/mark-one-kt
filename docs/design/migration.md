@@ -38,4 +38,6 @@ fun showNote(ui: UiState, at: Pt, open: () -> Unit) =
 
 开启 `surface.keyboardNavigation`，将指针、滚轮、按键各交给 Surface 一次。F6 进入导航，Tab 到关闭按钮，左右键移动标签焦点，空格选择。菜单关闭后继续处理未消费的快捷键。宿主自管的 F1、F11 可先调用 `ui.blur()` 收起菜单。卸载用 `ui.clear()`。
 
+若窗口分开绘制文档和菜单，先调用 `ui.menuBounds(viewport)`，把返回值作为底层视图的遮挡区。传入裁剪后的 Surface 视口。该查询只适用于 `showMenu`，按钮菜单的锚点在布局中产生。参见 [Windows 消费端](../../checks/design/native/mingwX64/ReaderOverlay.kt)。
+
 Win32 下 `WinView` 负责 `textField` 的 EDIT 和 UI Automation。宿主转交 WM_GETOBJECT 给 `WinView.accessibility`。自有 EDIT 可用 [nativeView](../native-views.md) 与[原生适配器](../../checks/design/native/mingwX64/Entry.kt)，用 `WinView.observeEditor` 设置名称，输入法组字期间不要重复转发按键。
