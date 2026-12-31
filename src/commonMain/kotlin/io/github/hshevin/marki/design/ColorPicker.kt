@@ -63,9 +63,9 @@ private fun Scene.paintPicker(
         scope("picker-$session") {
             val box = Rect(0.0, 0.0, width, height)
             shield("$id.background", box)
-            if (!measuringLayout) { outlined(box, ink.paper, ink.hairline, 12.0, 1.0) }
+            controlInk { outlined(box, ink.paper, ink.hairline, 12.0, 1.0) }
             if (width < 150 || height < 230) {
-                if (!measuringLayout) { label(DesignStrings.tooSmall.text, box, color = ink.secondary, center = true) }
+                controlInk { label(DesignStrings.tooSmall.text, box, color = ink.secondary, center = true) }
                 return@scope
             }
             val inset = if (width < 225) 8.0 else 14.0
@@ -73,7 +73,7 @@ private fun Scene.paintPicker(
             val line = (height - 104.0) / 6
             val fieldHeight = minOf(line - 4, 32.0)
             val swatch = (inner - 10.0) / 2
-            if (!measuringLayout) {
+            controlInk {
                 label(DesignStrings.current.text, Rect(inset, 7.0, swatch, 20.0), 12.0, ink.secondary)
                 label(DesignStrings.preview.text, Rect(inset + swatch + 10, 7.0, swatch, 20.0), 12.0, ink.secondary)
                 swatch(Rect(inset, 30.0, swatch, 30.0), picker.value, ink)
@@ -83,14 +83,14 @@ private fun Scene.paintPicker(
                 Role.STATUS, value = "RGBA " + picker.draft.toList().joinToString()))
             val hexLeft = if (inner >= 225) 96.0 else 34.0
             val hexLabel = if (inner >= 225) "#AARRGGBB" else "HEX"
-            if (!measuringLayout) { label(hexLabel, Rect(inset, 68.0, hexLeft, line), 12.0, ink.secondary, strong = true) }
+            controlInk { label(hexLabel, Rect(inset, 68.0, hexLeft, line), 12.0, ink.secondary, strong = true) }
             val first = 68 + (line - fieldHeight) / 2
             pickerField(id, picker, ColorInput.HEX, Rect(inset + hexLeft, first, inner - hexLeft, fieldHeight),
                 ink, dark, host, onEdit)
             val digits = minOf(60.0, inner * .33)
             for ((i, channel) in channels.withIndex()) {
                 val y = first + line * (i + 1)
-                if (!measuringLayout) { label("RGBA"[i].toString(), Rect(inset, y, 20.0, fieldHeight), 13.0, ink.text, strong = true) }
+                controlInk { label("RGBA"[i].toString(), Rect(inset, y, 20.0, fieldHeight), 13.0, ink.text, strong = true) }
                 val track = Rect(inset + 22, y, inner - digits - 32, fieldHeight)
                 pickerTrack("$id/$channel.track", picker, channel, track, ink, host)
                 pickerField(id, picker, channel, Rect(width - inset - digits, y, digits, fieldHeight),
@@ -103,7 +103,7 @@ private fun Scene.paintPicker(
             }
             if (warning != null) {
                 val at = Rect(inset, 68 + line * 5, inner, 22.0)
-                if (!measuringLayout) { label(warning, at, 12.0, ink.danger) }
+                controlInk { label(warning, at, 12.0, ink.danger) }
                 if (describing) describe(ControlInfo("$id/error", at, warning, Role.STATUS))
             }
             val buttons = (inner - 8) / 2
@@ -121,7 +121,7 @@ private fun Scene.paintPicker(
 private fun Scene.pickerButton(
     id: String, name: String, at: Rect, ink: Colors, primary: Boolean, enabled: Boolean, action: () -> Unit,
 ) {
-    if (!measuringLayout) {
+    controlInk {
         val fill = when {
             !enabled -> ink.hover
             primary -> if (active(id)) ink.strong.mix(ink.text, .1) else ink.strong
@@ -141,7 +141,7 @@ private fun Scene.pickerField(
 ) {
     val id = "$prefix/$input"
     val field = picker.field(input)
-    if (!measuringLayout) {
+    controlInk {
         val focus = host?.focused === field
         val edge = when {
             picker.invalid(input) -> ink.danger
@@ -170,7 +170,9 @@ private fun Scene.pickerField(
             }
         }
     }
-    if (!measuringLayout) { if (host?.editing !== field) fixed(field.text, edit, 13.0, ink.text, center = input != ColorInput.HEX) }
+    controlInk {
+        if (host?.editing !== field) fixed(field.text, edit, 13.0, ink.text, center = input != ColorInput.HEX)
+    }
 }
 
 private fun Scene.pickerTrack(
@@ -180,7 +182,7 @@ private fun Scene.pickerTrack(
     val color = picker.draft
     val rail = Rect(box.x + 8, box.centerY - 5, box.w - 16, 10.0)
     if (rail.w < 1) return
-    if (!measuringLayout) {
+    controlInk {
         fill(rail.outset(1.0), ink.hairline)
         if (input == ColorInput.ALPHA) checker(rail)
         val count = (rail.w * density).roundToInt().coerceIn(2, 96)
@@ -218,7 +220,6 @@ private fun Scene.pickerTrack(
 }
 
 private fun Scene.swatch(at: Rect, color: Rgba, ink: Colors) {
-    if (measuringLayout) return
     fill(at.outset(1.0), ink.outline)
     if (color.a < 255) checker(at)
     fill(at, color)

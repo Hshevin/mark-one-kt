@@ -55,12 +55,7 @@ internal class Frame(
     val inputs = ControlRegistration(this)
     private val visuals = ControlInk(this)
 
-    // A retained host may also be measuring damage during a layout pass.
-    // Only that pass borrows an ink trace. Normal paints run directly.
-    inline fun ink(crossinline paint: ControlInk.() -> Unit) {
-        if (scene.measuringLayout) state.layoutInk.paint(scene, false) { visuals.paint() }
-        else visuals.paint()
-    }
+    inline fun ink(crossinline paint: ControlInk.() -> Unit) = scene.controlInk { visuals.paint() }
 
     private var ancestor: InputRoute? = null
 

@@ -1,6 +1,17 @@
 package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.VisualRecord
+import io.github.hshevin.marki.spi.measuringLayout
+
+// Layout passes never write a visual record. With reuse disabled this only
+// distinguishes a damage comparison (needs all commands) from an input pass.
+private val layoutInk = VisualRecord()
+
+internal inline fun Scene.controlInk(crossinline paint: () -> Unit) {
+    if (measuringLayout) layoutInk.paint(this, false) { paint() }
+    else paint()
+}
 
 @DslMarker
 internal annotation class FrameDsl

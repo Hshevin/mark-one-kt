@@ -35,7 +35,6 @@ class UiState(
     init { require(regionId.isNotBlank()) }
 
     val scroll = ScrollState()
-    internal val layoutInk = VisualRecord()
     internal val textMeasurements = TextMeasurements()
     internal val input = InputRouter(this) { popup }
     private val rollback = mutableListOf<() -> Unit>()

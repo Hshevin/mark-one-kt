@@ -29,6 +29,8 @@ python3 -B tools/validation/layers.py macosArm64 --repository "$PWD/tmp/maven"
 
 ## 模块之间传递什么
 
+- 设计层的 `ControlLayout` 保存声明顺序和滚动位置。Core 的 `ControlTable` 按需关联当前登记的动作和字段，`SurfaceTraversal` 负责键盘遍历，`SurfaceAccess` 负责读屏请求和通知。
+- `Scene` 保留应用自绘入口，命中、描述和模态撤销交给 `ControlRegistry`。设计层控件用不同的作用域登记交互和绘图。
 - [RegionBinding](../../src/commonMain/kotlin/io/github/hshevin/marki/spi/RegionBinding.kt) 在 Core 内部完成输入登记和异常撤销。控件层接收挂载身份和有效性，不能编辑表面的命中表。聚焦、重绘和版本判断继续由同一个 `Surface` 维护。
 - [绘制作用域](../../src/commonMain/kotlin/io/github/hshevin/marki/spi/PaintGroup.kt) 负责裁剪、变换、离屏上限与回收。可保留已经完成的图像。测量和绘制复用只保存身份及范围。可变画布、原生句柄、登记表和本帧布局节点留在所属层。
 - [窗口操作](../../src/commonMain/kotlin/io/github/hshevin/marki/spi/WindowContent.kt) 每次重新检查窗口是否存在。跨屏计算使用不可变几何，字段观察仅覆盖本次绘制的面板。
