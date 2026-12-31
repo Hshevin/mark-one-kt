@@ -57,4 +57,4 @@ fun Ui.exampleNavigableCollection(files: List<String>, revision: Long, scroll: S
 ./marki inspect NavigableCollection --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/CollectionNavigation.kt#L82) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L367) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/CollectionNavigation.kt#L116) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L367) · [组件索引](README.md) · [接入指南](../README.md)

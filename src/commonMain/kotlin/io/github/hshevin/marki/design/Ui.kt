@@ -99,4 +99,6 @@ class Ui internal constructor(
             scene.inside(at) { scene.draw(Rect(0.0, 0.0, at.w, at.h)) }
         }))
     }
+
+    internal val childCount get() = container.childCount
 }

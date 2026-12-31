@@ -193,13 +193,14 @@ fun Ui.rangeControl(
 internal inline fun Ui.measuredControl(
     id: String, type: String, name: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
     subject: String?, size: Size, noinline measure: (ControlMeasure.() -> ControlSize)?, noinline draw: ControlDraw.() -> Unit,
-    member: CollectionMember? = null, crossinline register: ControlRegistration.(ControlEntry, Rect) -> Unit,
+    member: CollectionMember? = null, noinline custom: (Scene.(Rect) -> Unit)? = null,
+    crossinline register: ControlRegistration.(ControlEntry, Rect) -> Unit,
 ) {
     val key = member?.id ?: ids[id]
     val entry = member ?: ControlEntry(key, role, subject, enabled = enabled)
     val style = theme
     val clipped = skin == null
-    add(Node(key, skin?.component ?: type, style, size, ink = skin?.ink ?: InkBounds.box,
+    add(Node(key, skin?.component ?: type, style, size, customDrawing = custom != null, ink = skin?.ink ?: InkBounds.box,
         unboundedInk = skin?.unbounded == true, measure = skin ?: { scene ->
             val natural = ControlMeasure(scene, style, null).run(checkNotNull(measure))
             Extent(natural.width, natural.height, natural.minimumWidth)
@@ -211,13 +212,15 @@ internal inline fun Ui.measuredControl(
                 it.surfaceAnchor == null && it.id == key && it.subject == scope
             } == true
             if (open) {
-                anchorPopup(at)
+                anchorPopup(entry.box)
                 state.popup?.name = name
             }
-            register(inputs, entry, at)
+            register(inputs, entry, entry.box)
             val status = control(key, entry.enabled, selected, role, entry.subject, entry.parent)
             ink {
                 control(key, at, style, background, status, open, clipped, draw)
             }
+            // Like Ui.custom, host artwork may include native drawing and additional hits.
+            if (custom != null) scene.inside(at) { scene.custom(Rect(0.0, 0.0, at.w, at.h)) }
         }).also { it.controls = entry })
 }

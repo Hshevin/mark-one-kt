@@ -42,7 +42,8 @@
 | [Collection · 自定义集合](Collection.md) | 为条目提供读屏集合和总数。子项按无间距纵列排列，可嵌套 layout。保留原有 ID 和页面滚动。 |
 | [NavigableCollection · 集合键盘导航](NavigableCollection.md) | 为列表或多列网格提供方向键、整行翻页和焦点揭示。只需声明可见行和相邻行，激活复用 collectionItem 的 onPress。嵌入宿主需开启 Surface.keyboardNavigation 并转交按键。 |
 | [ScrollArea · 独立滚动区](ScrollArea.md) | 在页内建立纵向滚动区。按最终可用宽高声明内容，保留子项 ID。每个区域单独持有 ScrollState。只读宿主可转交 UiState.key 和 wheel 并主动重画。 |
-| [CollectionItem · 集合项](CollectionItem.md) | 带集合位置的自定义控件。index 是整个集合的零基索引。声明可见行及上下相邻行，让读屏按需滚入相邻项。 |
+| [CollectionItem · 集合项](CollectionItem.md) | index 是全局零基索引。hit 是行内局部命中框。custom 在整行的 Scene 中自绘并可注册子操作，draw 只绘制。声明可见行和相邻行以支持读屏滚动。 |
+| [CollectionRows · 按行框布局](CollectionRows.md) | 按内容坐标放置可见行和相邻行，保留完整滚动高度。每个索引声明一个子项，rowBounds 可与视口和导航共用。 |
 | [CollectionText · 只读集合行](CollectionText.md) | 只读集合行。可分列绘制，读屏只描述一条完整名称。行不参与点击和焦点遍历，屏外相邻行只提供滚入操作。 |
 | [Control · 自定义控件](Control.md) | 自定义可操作控件。按分配宽度测高，在局部坐标绘制，点击、回车、空格和读屏使用同一个 onPress。 |
 | [RangeControl · 拖动数值](RangeControl.md) | 自定义可拖动数值控件。按起始局部坐标预览，松开提交，Esc 取消。提供键盘与读屏调节。 |

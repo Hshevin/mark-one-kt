@@ -49,6 +49,7 @@ internal val examples = listOf(
     Example("NavigableCollection", "集合键盘导航", "用 F6 和 Tab 进入文件区，试用方向键和翻页键。回车或空格打开当前项。", Ui::exampleNavigableCollection),
     Example("ScrollArea", "独立滚动区", "将鼠标放在任一列上滚动。两栏独立滚动，标题固定在顶部。", Ui::exampleScrollArea),
     Example("CollectionItem", "集合项", "用方向明确的焦点边框和勾选标记区分当前焦点与选择。", Ui::exampleCollectionItem),
+    Example("CollectionRows", "按行框布局", "每行容纳不同数量的摘录。左右按顺序移动，上下选择相邻行中水平最近的一项。", Ui::exampleCollectionRows),
     Example("CollectionText", "只读集合行", "左右两列组成一条读屏名称。滚动浏览，Tab 会跳过这些说明行。", Ui::exampleCollectionText),
     Example("Control", "自定义控件", "按实际字宽测量的提醒开关。点按或按空格切换，读屏可查询当前状态。", Ui::exampleControl),
     Example("RangeControl", "拖动数值", "拖动调整显示亮度，Esc 还原。按 F6 后用方向键微调，Home 和 End 跳到两端。", Ui::exampleRangeControl),

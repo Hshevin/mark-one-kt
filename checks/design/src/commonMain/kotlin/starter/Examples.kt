@@ -407,3 +407,18 @@ fun Ui.exampleAnchoredPopup(open: Boolean, anchor: Rect, note: String, dismiss: 
         text("words", note)
     }
 }
+
+// 复用同一份行框。custom 可以使用宿主的 Scene，命中区域可与整行绘制范围不同。
+fun Ui.exampleCollectionRows(scroll: ScrollState, open: (Int) -> Unit) {
+    scrollArea("notes", "批注", scroll) { view ->
+        val box = { i: Int -> Rect(0.0, i * 56.0, view.width, 52.0) }
+        val keys = CollectionNavigation(52.0, rowBounds = box) { CollectionTarget("note-$it") }
+        navigableCollection("comments", "批注列表", 500, keys) {
+            collectionRows("rows", 28000.0, view.rows(500, 1, box), box) { i ->
+                val title = "第 ${i + 1} 条批注"
+                collectionItem("note-$i", title, i, hit = box(i).copy(y = 0.0, h = 40.0),
+                    onPress = { open(i) }, custom = { row -> label(title, row, color = theme.palette.text) })
+            }
+        }
+    }
+}
