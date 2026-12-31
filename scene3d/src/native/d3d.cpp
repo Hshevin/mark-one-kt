@@ -193,20 +193,20 @@ const char *mk3_map(void *handle, int part, int slot, int w, int h,
   D3D11_TEXTURE2D_DESC t = {};
   t.Width = w;
   t.Height = h;
-  t.MipLevels = t.ArraySize = t.SampleDesc.Count = 1;
+  t.ArraySize = t.SampleDesc.Count = 1;
   t.Format = slot == 0 || slot == 3 ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
                                     : DXGI_FORMAT_R8G8B8A8_UNORM;
-  t.Usage = D3D11_USAGE_IMMUTABLE;
-  t.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-  D3D11_SUBRESOURCE_DATA data = {};
-  data.pSysMem = pixels;
-  data.SysMemPitch = w * 4;
+  t.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+  t.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
   ComPtr<ID3D11Texture2D> tex;
-  HRESULT hr = r->d->CreateTexture2D(&t, &data, &tex);
+  HRESULT hr = r->d->CreateTexture2D(&t, nullptr, &tex);
   if (SUCCEEDED(hr))
     hr = r->d->CreateShaderResourceView(tex.Get(), nullptr, &m.maps[slot]);
   if (FAILED(hr))
     return failure(hr, "D3D11 texture allocation failed");
+  r->ctx->UpdateSubresource(tex.Get(), 0, nullptr, pixels, w * 4, 0);
+  if (w > 1 || h > 1)
+    r->ctx->GenerateMips(m.maps[slot].Get());
   D3D11_TEXTURE_ADDRESS_MODE modes[] = {D3D11_TEXTURE_ADDRESS_WRAP,
                                         D3D11_TEXTURE_ADDRESS_CLAMP,
                                         D3D11_TEXTURE_ADDRESS_MIRROR};
@@ -214,7 +214,8 @@ const char *mk3_map(void *handle, int part, int slot, int w, int h,
   s.AddressU = modes[u];
   s.AddressV = modes[v];
   s.AddressW = modes[0];
-  s.Filter = linear ? D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT
+  s.MaxLOD = D3D11_FLOAT32_MAX;
+  s.Filter = linear ? D3D11_FILTER_MIN_MAG_MIP_LINEAR
                     : D3D11_FILTER_MIN_MAG_MIP_POINT;
   s.ComparisonFunc = D3D11_COMPARISON_NEVER;
   s.MaxAnisotropy = 1;

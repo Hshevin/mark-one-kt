@@ -32,6 +32,7 @@ static const char source[] =
   int samples;
   id<MTLCommandBuffer> commands;
   id<MTLRenderCommandEncoder> encoder;
+  id<MTLBlitCommandEncoder> mipmaps;
 }
 @end
 @implementation MK3Renderer
@@ -112,6 +113,7 @@ const char *mk3_open(void **out, int count, int *samples) {
 void mk3_close(void *handle) {
   @autoreleasepool {
     MK3Renderer *r = (__bridge_transfer MK3Renderer *)handle;
+    [r->mipmaps endEncoding];
     [r->encoder endEncoding];
   }
 }
@@ -155,11 +157,20 @@ const char *mk3_map(void *handle, int part, int slot, int w, int h,
                                      texture2DDescriptorWithPixelFormat:fmt
                                                                   width:w
                                                                  height:h
-                                                              mipmapped:NO]];
+                                                              mipmapped:YES]];
     [m->textures[slot] replaceRegion:MTLRegionMake2D(0, 0, w, h)
                          mipmapLevel:0
                            withBytes:pixels
                          bytesPerRow:4 * w];
+    if (m->textures[slot].mipmapLevelCount > 1) {
+      if (!r->mipmaps) {
+        r->commands = [r->queue commandBuffer];
+        r->mipmaps = [r->commands blitCommandEncoder];
+        if (!r->mipmaps)
+          return "Metal mipmap encoder unavailable";
+      }
+      [r->mipmaps generateMipmapsForTexture:m->textures[slot]];
+    }
     MTLSamplerAddressMode modes[] = {MTLSamplerAddressModeRepeat,
                                      MTLSamplerAddressModeClampToEdge,
                                      MTLSamplerAddressModeMirrorRepeat};
@@ -168,6 +179,7 @@ const char *mk3_map(void *handle, int part, int slot, int w, int h,
     s.tAddressMode = modes[v];
     s.minFilter = s.magFilter =
         linear ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
+    s.mipFilter = linear ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNearest;
     m->samplers[slot] = [r->device newSamplerStateWithDescriptor:s];
     return m->textures[slot] && m->samplers[slot]
                ? NULL
@@ -192,6 +204,16 @@ static id<MTLTexture> target(MK3Renderer *r, int w, int h, MTLPixelFormat fmt,
 const char *mk3_begin(void *handle, int w, int h, const float *clear) {
   @autoreleasepool {
     MK3Renderer *r = (__bridge MK3Renderer *)handle;
+    if (r->mipmaps) {
+      [r->mipmaps endEncoding];
+      r->mipmaps = nil;
+      [r->commands commit];
+      [r->commands waitUntilCompleted];
+      if (r->commands.status != MTLCommandBufferStatusCompleted)
+        return r->commands.error.code == MTLCommandBufferErrorOutOfMemory
+                   ? "Metal mipmap out of memory" : "Metal mipmap generation failed";
+      r->commands = nil;
+    }
     if (r->output.width != w || r->output.height != h || !r->depth ||
         !r->color) {
       r->color = r->depth = r->output = nil;

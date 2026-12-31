@@ -154,3 +154,22 @@ class Sharing {
         pixels(face(material)) { assertEquals(255, it.pixel(50,50).a) }
     }
 }
+
+class Mipmaps {
+    @Test fun minifiedSrgbChecker() {
+        val size = 512
+        val bytes = ByteArray(size * size * 4) { i ->
+            if (i % 4 == 3 || ((i / 4 + i / 4 / size) and 1) == 0) -1 else 0
+        }
+        for (linear in listOf(true, false)) {
+            val map = Texture(size, size, bytes, linearFilter = linear)
+            pixels(face(Material(baseColorMap = map, unlit = true))) { image ->
+                for (y in 24..75) for (x in 24..75) {
+                    val p = image.pixel(x,y)
+                    assertTrue(p.r in 185..191 && p.r == p.g && p.r == p.b && p.a == 255,
+                        "linear=$linear ($x,$y) expected sRGB(0.5) at minification, got $p")
+                }
+            }
+        }
+    }
+}

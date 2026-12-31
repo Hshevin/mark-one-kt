@@ -282,11 +282,12 @@ const char *mk3_map(void *handle, int part, int slot, int w, int h,
   glTexImage2D(GL_TEXTURE_2D, 0,
                slot == 0 || slot == 3 ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0,
                GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+  glGenerateMipmap(GL_TEXTURE_2D);
   GLint modes[] = {GL_REPEAT, GL_CLAMP_TO_EDGE, GL_MIRRORED_REPEAT};
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, modes[u]);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, modes[v]);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                  linear ? GL_LINEAR : GL_NEAREST);
+                  linear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
                   linear ? GL_LINEAR : GL_NEAREST);
   const char *error = status();
