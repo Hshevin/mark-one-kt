@@ -40,22 +40,21 @@ internal fun DockView.adjustments(tabs: DockTabs): List<MenuEntry> {
     } ?: return result
     for ((index, divider) in area.dividers.withIndex()) {
         if (!divider.adjustable) continue
-        val split = divider.split
         val node = divider.node
         val inPane = node.pane.tabs(id) != null
         if (!inPane && node.rest.tabs(id) == null) continue
         val sign = if (inPane == node.side.first) 1 else -1
-        val horizontal = split.axis == Axis.HORIZONTAL
+        val horizontal = divider.axis == Axis.HORIZONTAL
         val title = workspace.panels.getValue(node.pane.panels().first()).title
         for (delta in listOf(24, -24)) {
-            val value = (split.position + sign * delta).coerceIn(split.minimum, split.maximum)
+            val value = (divider.position + sign * delta).coerceIn(divider.minimum, divider.maximum)
             val label = if (horizontal) {
                 if (delta > 0) DockStrings.increaseWidth else DockStrings.decreaseWidth
             } else if (delta > 0) DockStrings.increaseHeight else DockStrings.decreaseHeight
             val compact = if (horizontal) {
                 if (delta > 0) DockStrings.widenPane else DockStrings.narrowPane
             } else if (delta > 0) DockStrings.raisePane else DockStrings.lowerPane
-            entry("divider/$index/$delta", label, value != split.position, title, compact) {
+            entry("divider/$index/$delta", label, value != divider.position, title, compact) {
                 base.replace(node, divider.resized(value))
             }
         }

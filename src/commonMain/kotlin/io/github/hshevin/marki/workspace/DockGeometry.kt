@@ -28,7 +28,18 @@ internal fun Rect.fit(area: Rect, minimum: Pt): Rect {
 }
 
 internal data class DockLeaf(val tabs: DockTabs?, val bounds: Rect)
-internal data class DockDivider(val node: DockSplit, val split: SplitPane, val length: Double, val adjustable: Boolean) {
+internal class DockDivider(
+    val node: DockSplit, box: Rect, preferred: Double, minFirst: Double, minSecond: Double, val adjustable: Boolean,
+) {
+    val axis = node.side.axis
+    private val length = axis.length(box)
+    // A squeezed dock shares space proportionally without changing either preference.
+    val minimum = if (minFirst + minSecond > length) length * (minFirst / (minFirst + minSecond)) else minFirst
+    val maximum = if (minFirst + minSecond > length) minimum else maxOf(minimum, length - minSecond)
+    val position = preferred.coerceIn(minimum, maximum)
+    val first = axis.slice(box, 0.0, position)
+    val second = axis.slice(box, position, length - position)
+
     fun resized(position: Double) = node.copy(size = if (node.side.first) position else length - position)
 }
 
@@ -86,10 +97,10 @@ internal class DockGeometry(
             node.side.first -> node.size
             else -> length - node.size
         }
-        val split = SplitPane(box, axis, preferred, minFirst, minSecond)
+        val split = DockDivider(node, box, preferred, minFirst, minSecond, !a.collapsed && !b.collapsed)
         place(area, first, split.first)
         place(area, second, split.second)
-        area.dividers += DockDivider(node, split, length, !a.collapsed && !b.collapsed)
+        area.dividers += split
     }
 
     /** Back to front. A detached window uses its own local origin and has no center. */

@@ -241,24 +241,23 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     }
 
     private fun divider(scene: Scene, layout: DockLayout, divider: DockDivider) {
-        val split = divider.split
-        val axis = split.axis
-        val pane = split.first
+        val axis = divider.axis
+        val pane = divider.first
         // Nested panes can share the same leading panel and side, but not the same membership.
         val members = divider.node.pane.panels()
         val owner = members.first()
         val id = "${prefix}split/${divider.node.side}/${members.size}/$owner"
-        fun track(width: Double) = axis.slice(pane, split.position - width / 2, width)
+        fun track(width: Double) = axis.slice(pane, divider.position - width / 2, width)
         scene.fill(track(1.0), if (scene.active(id)) scene.colors.muted else scene.colors.divider)
-        if (!divider.adjustable || split.maximum <= split.minimum) return
+        if (!divider.adjustable || divider.maximum <= divider.minimum) return
         val options = workspace.docking ?: return
         val box = track(options.grip)
         val title = DockStrings.resize(workspace.panels.getValue(owner).title)
         fun change(value: Double) = layout.replace(divider.node, divider.resized(value))
         if (scene.describing) {
-            val range = ControlRange(split.minimum, split.maximum, split.position,
-                minOf(10.0, split.maximum - split.minimum), axis.other)
-            var position = split.position
+            val range = ControlRange(divider.minimum, divider.maximum, divider.position,
+                minOf(10.0, divider.maximum - divider.minimum), axis.other)
+            var position = divider.position
             var current = layout
             scene.adjustable(id, title, box, Role.SPLITTER, range, null, { position }) {
                 if (workspace.layout === current) {
@@ -269,8 +268,8 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
             }
         }
         resizeDrag(scene, id, box, title, layout) { delta ->
-            val next = (split.position + axis.coordinate(delta)).coerceIn(split.minimum, split.maximum)
-            if (next == split.position) layout else change(next)
+            val next = (divider.position + axis.coordinate(delta)).coerceIn(divider.minimum, divider.maximum)
+            if (next == divider.position) layout else change(next)
         }
     }
 
