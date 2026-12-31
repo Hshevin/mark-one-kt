@@ -30,7 +30,7 @@ internal val Scene.textMeasurements: TextMeasurements?
     get() = Measuring.scope[this]
 
 /** Store the two reflows with and without a scrollbar. Only offsets survive a pass. */
-internal class MeasuredLabel(words: String, style: TextStyle, val advance: Double) {
+internal class MeasuredLabel(words: String, style: TextStyle, val advance: Double, val hash: Int) {
     private val size = style.size
     private val strong = style.strong
     private val italic = style.italic
@@ -106,14 +106,14 @@ internal class TextMeasurements {
         var index = start
         while (index < start + WAYS) {
             val entry = table[index] ?: break
-            if (entry.matches(words, style)) {
+            if (entry.hash == hash && entry.matches(words, style)) {
                 promote(table, start, index, entry)
                 return entry
             }
             index++
         }
         val measured = scene.labelWidth(words, style.size, style.strong, style.italic)
-        val result = MeasuredLabel(words, style, ceil(measured ?: style.size * words.length))
+        val result = MeasuredLabel(words, style, ceil(measured ?: style.size * words.length), hash)
         if (measured == null || !measured.isFinite() || measured < 0.0) clear()
         else promote(table, start, minOf(index, start + WAYS - 1), result)
         return result
