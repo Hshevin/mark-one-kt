@@ -1,0 +1,77 @@
+# 2026-12-31 Windows 11 实机验证
+
+基线 `7ecc1b1bac74867218e8ce7a922a32235a21e8d9`。系统报告 Windows 11 家庭中文版 `10.0.26300.10251`，WMI 构建号 26300。i7-12700H，16 GB，单屏 1920 × 1080，96 DPI，360 Hz。RTX 3070 Laptop 驱动 32.0.15.7688，Iris Xe 驱动 32.0.101.6790。
+
+Mac 上用 JDK 21、Gradle Wrapper 和 `--max-workers=3` 交叉链接。根任务 `:linkDebugTestMingwX64` 同时生成核心和组装测试。独立工程用 `linkDebugExecutableMingwX64`，有测试的另加 `linkDebugTestMingwX64`。渲染探针用 `checks/win-renderer/build.sh`。
+
+SSH 会话 0 只做管理、版本和哈希核对。先检查最后输入时间，首次空闲 405 秒。[启动脚本](../tools/validation/windows-session.py)用当前用户的交互令牌运行临时计划任务。每组记录 `(Get-Process -Id $PID).SessionId`，会话不符即停止。复用时先在远端建立独立目录并上传产物，再运行以下命令。探针脚本负责检查空闲状态、限制子进程时长并在失败时抛错。
+
+```sh
+python3 tools/validation/windows-session.py "$target" "$directory" probe.ps1 -i "$identity" --session 1 --timeout 360
+```
+
+## 结果
+
+按独立用例或命令计数。环境开关未开启而直接返回的用例计入跳过，复跑不重复计数。
+
+| 组 | 会话 | 通过 | 失败 | 跳过 | 说明 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| mingwX64Test | 1 | 695 | 0 | 2 | 测试器报 697 通过。两项独占指针测试未启用 |
+| mingwX64AssemblyTest | 1 | 5 | 0 | 0 | 分层组装 |
+| extensions | 1 | 17 | 0 | 0 | 另测独立窗口焦点和缩放 |
+| consumer 测试 | 1 | 3 | 0 | 1 | 未操作交互式另存为过滤器 |
+| Consumer 普通启动 | 1 | 0 | 1 | 0 | 首次异常，随后独立复跑 3/3 通过 |
+| Consumer --modal-probe | 1 | 1 | 1 | 0 | 定向按键通过，微软拼音中文模式下系统按键失败 |
+| MarkIStarter | 1 | 3 | 0 | 0 | 默认、数据、原生视图三种 smoke |
+| win-renderer | 1 | 2 | 0 | 0 | `--require-hardware` 含软件对照，另跑 `--observe-recovery` |
+| drawing | 1 | 4 | 0 | 0 | 2 项测试，导出 1728 × 1236 PNG，重载并关窗 |
+| tiles | 1 | 2 | 0 | 0 | `--check`、`--smoke` |
+| 交互观察 | 1 | — | — | — | 焦点、拖动、微软拼音按下文记录，无统一通过断言 |
+
+首次核心测试被启动器的 60 秒上限中断。放宽进程时限后完整运行 53.452 秒，退出码 0。另开进程启用 FrameLoop 和剪贴板测试，均通过。剪贴板开始为空，结束后移除清空操作留下的两个 OLE 标记，复核格式数为 0。打印只输出临时 EMF。未启用超大剪贴板压力测试。
+
+## UIA、渲染与帧时钟
+
+- 两项 Wine 失败在实机均通过，两轮结果一致。[系统客户端](../src/mingwX64Test/kotlin/io/github/hshevin/marki/WinWindowTest.kt#L331)取得 Invoke，按钮执行一次，关窗后旧调用失败。[多行 EDIT](../src/mingwX64Test/kotlin/io/github/hshevin/marki/WinViewTest.kt#L578) 的正文为 Draft，UIA 名称为“评论”。未发现需修改的框架或断言，未使用 NVDA。
+- 实际 D3D11 设备为 NVIDIA GeForce RTX 3070 Laptop GPU（10de:249d，FL 11.0）。硬件路径 16 次像素读回，DXGI 接受 14 次，遮挡返回 0 次。强制软件路径 14 次读回。子窗口覆盖和移开、调整尺寸、最小化恢复均通过。观察 1.25 秒始终已提交，无额外重绘。遮挡状态码和设备丢失由探针注入，未观察到真实 DXGI 遮挡恢复。
+- 自有窗口完全覆盖 extensions 窗口后移开，最小化再恢复，连续 62 次 MoveWindow 改变尺寸后仍响应。F6 聚焦“格式 · PDF”，Tab 依次到“确认格式”“导出质量”并回到格式，Esc 返回窗口。焦点由外部 UIA 客户端读取。另用同版 Win32 后端创建窗口，系统鼠标输入命中右下角 HTBOTTOMRIGHT，拖动后宽高分别增加 120、72 像素，硬件路径绘制 25 次。
+- 独立窗口 90 次回调、90 次绘制，嵌入窗口 12 次回调，全部来自 DXGI_VBLANK，无超时或不可用回退。独立窗口首末信号间隔 247.2474 ms，89 个间隔折合 359.96 Hz，中位 2.780 ms。未测屏幕实际呈现帧率。仅有 96 DPI 单屏，合成 144 DPI 消息不计高 DPI 或跨屏验证。
+
+## Consumer 异常与输入法
+
+普通启动首次退出 `0xC000041D`。仅查询本次 Consumer 路径匹配的应用错误，记录为 `RPCRT4.dll+0x2bb37` 的 `0xC0000005` 和 `0xC000041D`。随后三次直接运行、六次带调试器运行都正常绘制并只关闭一次。首次没有调用栈，未能定位到源码行或判定责任方。
+
+模态探针在微软拼音中文模式下通过系统键盘输入 J、7、Tab、回车、J、2、Esc，首次及三次复跑均未在末键后 4 秒内自行退出。另用相同原生后端的自有窗口记录消息，三次 J 均收到 `WM_KEYDOWN / VK_PROCESSKEY (0xE5)`，`ImmGetVirtualKey` 为 0x4A，随后开始组字。根窗口没有活动编辑器时也会发生。[消息循环](../src/nativeInterop/cinterop/win32.cpp#L1089)传入 wParam，[键名映射](../src/nativeInterop/cinterop/win32.cpp#L816)无法得到 j，[模态入口](../checks/consumer/src/commonMain/kotlin/consumer/Modal.kt#L29)因此不会打开。直接向所属 HWND 投递按键的对照组连续三次通过，得到 `page enter 7` 和 `page escape 2`，下层字段未变。对照组不验证输入法。没有把输入法处理中的键强制转成应用快捷键。
+
+另用包含同版 `win32.cpp` 的临时原生探针，TSF 报告“微软拼音”。前台窗口和编辑器焦点匹配后用 SendInput 输入 pin，逐项确认 `marki_composing` 为真。没有发送合成 WM_IME 消息。Tab 后仍在组字，回车结束并得到 pin，Esc 取消后为空，空格提交“平”。[编辑器](../src/nativeInterop/cinterop/win32.cpp#L515)跟踪组字状态，[按键入口](../src/nativeInterop/cinterop/win32.cpp#L806)在组字中让输入法处理按键。
+
+组字中用系统鼠标输入点击自有窗口另一处自绘按钮。首次及三轮复测的第一次点击都结束组字并得到 pin，未进入[框架按下回调](../src/nativeInterop/cinterop/win32.cpp#L936)。三轮复测的第二次点击均触发按钮。直接投递鼠标消息的对照会立即触发回调，不能代替系统输入。尚未区分第一次点击由输入法还是窗口系统消费。失去前台时自动停止输入，未发送按键的轮次不计入结果。
+
+结束时检查随机前缀计划任务和目录下进程均为 0，已删除远端临时目录。
+
+## 产物 SHA-256
+
+两端逐项一致。各套测试的 test.exe 按组重命名。末组为临时诊断程序，不随仓库发布。
+
+```text
+160ec430fd8382556e95c1ff9615211ce95bea2acc1b0d2693269ddbc26313e0  Tiles.exe
+4c2242c81a3f92c96b4c20e2b3d33b9244357497e179473dc69792707e6c834c  MarkIExtensions.exe
+57e7cb11a78ebb43a31b5287890dde7d972ba281c4395142a36bc7fe12f08853  core.exe
+751cebf0f6bc3a0b08bb38e438dee4910296431fe0d626a045ade2ea5548461c  MarkIDrawing.exe
+8f16b643608ab6287118d09cf20821820069fc1ef9bdfb7d8a3923e635119cd5  consumerTests.exe
+98cb034990c7331437108436dfc01c933cf1878debcd80106e811d2173261608  MarkIStarter.exe
+b8034bfab41a5cfeaf60f46485f83c460569baffc53630402e851f8e221f27ba  extensions.exe
+e3701e39529584839887f3dd1e9adb259959c083db6d24840ea46b41e11b5416  MarkIWinTarget.exe
+ed683b5f325c272ae29812bb012f58b61039a35c5847fd9280507f7bc8e091ac  assembly.exe
+f04cb3e996e7d891a9f0f6c2021661653e1fe64df3bb2310dc59661e4a3827df  drawingTests.exe
+fb911220174f0e51894e6400db620ffe79223d019d09e0e98556e30734ab24d1  Consumer.exe
+
+062d80c4a808dceedacd6584dd026c6cb600eb5c3c1d6c78735177b495524663  drag.exe
+4d39e387475f1dc53038ec1df51b3de0112374bc5dc8c1f41f91b13b2dbf8dc7  pinyin.exe
+572fbea865e0913cbdd637f2140e2d62f4febf0b4cc98a04a83648ac43811bcd  ime.exe
+5a25d4d47942b1046cfeb58624a130c071861777106965e52bb4cd3bfcf9db8e  button.exe
+742335b181c3d33a4663d20ba03aaa76c5dbe64fa5ea0b9ac08146d710727060  click2.exe
+e51612e72f4e9a8ed21010e9c61cc414c6976c3401739105a52d18ca4f97c861  click.exe
+ef658a7fcd1f29c3b5dca9ebfba49246defa8d44451bbe58045e431ff0c9fee9  debug.exe
+fb02308e8367cfe0f3231bc50e385f9d0e6cfe012ae191467e0f2a7e9d921093  keys.exe
+```
