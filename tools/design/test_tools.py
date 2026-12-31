@@ -199,7 +199,8 @@ class NativeCliTest(CommandTest):
 
     def test_guide_snippets_still_compile_with_the_public_artifact(self):
         quick = self.guide_sections("README.md", "在自己的窗口中使用")["在自己的窗口中使用"]
-        recipes = self.guide_sections("recipes.md", "查找与重复全选", "设置页", "应用品牌和局部覆盖")
+        recipes = self.guide_sections("recipes.md", "查找与重复全选", "设置页", "应用品牌和局部覆盖",
+                                      "嵌入、自绘和键盘")
         with TemporaryDirectory(dir=catalog.ROOT / "tmp") as tmp:
             # Supply the enclosing state and application callbacks named by each section.
             source = Path(tmp) / "Guide.kt"
@@ -209,6 +210,9 @@ class NativeCliTest(CommandTest):
                               "class Search(val window: Window, val ui: UiState, val query: TextField): SurfaceContent {\n"
                               "fun find(text: String, backwards: Boolean) {}\nfun cancelFind() {}\n" +
                               recipes["查找与重复全选"] +
+                              "\n}\nfun embed(sidebar: Surface, isCurrentPage: () -> Boolean, "
+                              "sidebarHasNativeFocus: () -> Boolean, focusDocument: () -> Unit) {\n" +
+                              recipes["嵌入、自绘和键盘"] +
                               "\n}\nfun preview(): Ui.() -> Unit = { title(\"doc\", \"OK\") }\n",
                               encoding="utf-8")
             self.assertTrue(native.gallery(source).is_file())
