@@ -113,3 +113,58 @@ fb02308e8367cfe0f3231bc50e385f9d0e6cfe012ae191467e0f2a7e9d921093  keys.exe
 在编辑器里用 Ctrl+空格切换到英文，pin 直接写入，组字标志为假。回到画布后 J、空格、回车、Ctrl+K 正常。再通过编辑器切回中文，pin 恢复组字并提交。两版各三轮。正式 Consumer 的 `--modal-probe` 用系统输入连续三轮得到 `page enter 7`、`page escape 2`，下层字段未变。
 
 最终版本 mingwX64Test 报 697 通过，另行启用 FrameLoop。与 Tab 验收同样跳过两项独占指针和一项剪贴板，实跑 694。组装 5/5，MarkIStarter --native --smoke 通过，原生子控件创建和释放各两次。普通 Consumer 正常关闭一次。
+
+## Consumer 关闭异常复查
+
+同一桌面会话 1，每次从独立调试启动器新建 Consumer 进程，等它自行绘制和关窗。外部客户端在启动器的 MTA 线程上用 CUIAutomation 按子进程 PID 核实窗口，重复读取根和首个子元素名称，持有引用直到进程退出。未连接组只关闭本探针的客户端。没有修改 WER。遇到访问冲突、回调异常或未处理异常时，在原机用 MiniDumpWriteDump 写入完整进程内存。
+
+基线未连接组第 149 次报 0xC0000374。转储按 x64 展开表还原 UI 线程，关键调用如下。
+
+```text
+SystemWindow.kt:182 → marki_run → WinUia::Tree::message (DefSubclassProc)
+→ message (WM_CLOSE, Consumer.exe+0x2060be 调用 DestroyWindow)
+→ NtUserDestroyWindow → ImmSetActiveContext → msctf!CtfImeAssociateFocus
+→ msctf.dll+0x52cdd → LocalFree → RtlFreeHeap → 0xC0000374
+```
+
+[关闭入口](../src/nativeInterop/cinterop/win32.cpp#L1004)在销毁有焦点的窗口时进入系统输入法。堆管理器在这里检测到损坏，不能由释放位置推断此前哪条指令写坏了堆。本次调用栈中 Tree 只转发消息，未在执行 UIA 断开，也未出现原先 RPCRT4 的故障位置。
+
+核查 [Tree::message 和 bind](../src/nativeInterop/cinterop/winAccess.h#L385)、[disconnect](../src/nativeInterop/cinterop/winAccess.h#L441) 与 [Element::Release](../src/nativeInterop/cinterop/winAccess.h#L235)。WM_DESTROY 在窗口线程断开，先摘除帧和排队请求，撤掉子类处理，再撤销发布和可用的提供程序，最后释放帧。重复断开遇到空帧返回。仅在本线程成功初始化 COM 后配对反初始化。跨线程的 Element 引用用原子计数，最终析构释放 Tree 引用，不在客户端线程执行 CoUninitialize。未更改 UIA 的断开或释放逻辑。
+
+| 版本 | 外部客户端 | 启动 | 正常退出 | 异常退出 | 确认读到根和子元素 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 7ecc1b1 | 无 | 200 | 199 | 1 | — |
+| 7ecc1b1 | 有 | 200 | 200 | 0 | 200 |
+| c3dc059 | 无 | 220 | 220 | 0 | — |
+| c3dc059 | 有 | 220 | 220 | 0 | 214 |
+
+基线用临时启动器。修复版使用下方保留的启动器，每组先跑 200 次，再补 20 次。外部组分别有 5 次和 1 次未在退出前完成两次读取，启动器两批均返回 1。这 6 次不计入确认连接。当前记录不能区分窗口关闭太快和提供程序不可用。初次测试的 RPCRT4.dll+0x2bb37 在这 840 次中未复现。修复后未再捕获堆异常，但没有证据证明两个故障同源，或此前的内存损坏已根治。仍需留意输入法焦点撤销与 COM 对象退出的时序。
+
+[便携启动器](../tools/validation/windows-consumer.cpp)固定运行当前目录下的 Consumer.exe。用同一套 x64 MinGW 工具链构建，链接 dbghelp、ole32 和 oleaut32。远端独立目录中只放自行构建的应用和探针。下例在会话 1 的 PowerShell 探针里执行，给启动脚本传 `--timeout 1500`。检测到最近 20 秒内有输入会停止下一次启动。每组最多保留两份完整转储，只在原机分析，处理后删除。
+
+```sh
+x86_64-w64-mingw32-g++ -std=c++17 -O2 -static tools/validation/windows-consumer.cpp \
+    -ldbghelp -lole32 -loleaut32 -o windows-consumer.exe
+```
+
+```powershell
+.\windows-consumer.exe 200
+if ($LASTEXITCODE -ne 0) { throw "Consumer validation failed ($LASTEXITCODE)" }
+```
+
+第二轮产物 SHA-256 经两端核对。run 前缀为最终修复版，tab 前缀为只读验收版，page 为同一长页的对照。清理前计划任务 0、目录下运行进程 0、转储 1。删除本轮独立目录后复核目录不存在。
+
+```text
+b644a26ae3fdc70fc48cb887a89a5893eada5acb072be1b5048b59d37a1e13ee  runAssembly.exe
+736f7d17705ed7cb4c6c0551e11b62fe308c4a8c09369cfe138e7629f1aa336f  runConsumer.exe
+512fd2142002769bf11bfbcfd2642b38de2f5488f70d7e611ec9b929cd10592a  runCore.exe
+bd404dfeba1c2ceed37723fb2e4f442266977de22fc1fb1399b82b915f84b907  runStarter.exe
+f4f211c005764016859a673a842043cba4cf2c4378c79aa20dc8a3e5df39705e  runinput.exe
+cc7ba8e1ac2b0f748e04d6db4fed826e8db08aaab801520fcabd017af69d4288  windows-consumer.exe
+8f941d0348beeef6a367a139e57a2b03010bea3ecd26d950cec35766d47d848a  tabAssembly.exe
+5096afd31331edc5210ec159650ed89359e7ba48ef8770dfe1e62ebc23d5b191  tabCore.exe
+41d3ee2011fb422eceeb054b049ee522dbd0f2d267e420b3864f8bf1ab90a2b9  tabExtensions.exe
+053aa82cb05c334f67cbddb33405fc0487927cec794234392c74070106c1c3fb  pagebase.exe
+eb4b8df4d5399a4ff681c922b716eb9c7d70a57a5122a8c101fc37f1f6adcd91  pagetab.exe
+d5c395304e2b28003eb2f9ebb5fc48d2dea6b0ec6eeec9c5eaf008ff711c6ba9  enOld.exe
+```
