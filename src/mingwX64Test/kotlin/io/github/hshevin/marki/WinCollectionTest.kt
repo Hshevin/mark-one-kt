@@ -17,7 +17,11 @@ class WinCollectionTest {
                 SendMessageW(hwnd, WM_PAINT.toUInt(), 0uL, 0)
                 for (key in listOf(VK_F6, VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_RETURN, VK_NEXT, VK_NEXT, VK_SPACE))
                     PostMessageW(hwnd, WM_KEYDOWN.toUInt(), key.toULong(), 0)
-                window.requestClose()
+                // Layout refreshes between keys do not draw. Paint once more to check the visible focus.
+                MainLoop.post {
+                    SendMessageW(hwnd, WM_PAINT.toUInt(), 0uL, 0)
+                    window.requestClose()
+                }
             }
             marki_run(handle)
         }

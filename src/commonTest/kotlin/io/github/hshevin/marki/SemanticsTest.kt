@@ -251,15 +251,15 @@ class SemanticsTest {
         view.enableSemantics()
         draw("one")
         view.move(box.center)
-        assertEquals(listOf("Save"), draw("two"))
+        assertEquals(emptyList(), draw("two"))
         view.move(box.center)
         val waiting = draws
         pump { draws > waiting }
-        assertEquals(listOf("Save", "Save two"), draw("two"))
+        assertEquals(listOf("Save two"), draw("two"))
         assertEquals("save", view.targets.single().id)
         assertEquals("save", view.semantics.nodes.single().info.id)
         view.wheel(box.center, 0.0, 8.0)
-        assertEquals(listOf("Save"), draw("two"))
+        assertEquals(emptyList(), draw("two"))
         view.close()
     }
 
