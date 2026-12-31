@@ -30,7 +30,8 @@ class VirtualListTest {
         drawn.clear()
         val scene = controls.scene(TestCanvas(), palette, 1.5)
         controls.describe(scene, bounds) {
-            list.layout(scene, "items", "列表", panel, count, 20.0, selected, ::row, { invalidations++ }) { i, at ->
+            list.layout(scene, "items", "列表", panel, count, 20.0, selected, ::row, { invalidations++ }) { i, at, entry ->
+                assertEquals("item-$i", entry.id)
                 assertTrue(at.bottom > 0 && at.top < panel.h)
                 drawn += i
             }
@@ -178,7 +179,7 @@ class VirtualListTest {
             list.layout(scene, "list", "列表", panel, 20, 20.0, -1, { i ->
                 val subject = "$objectId-$i"
                 ListRow("row-$i", subject, subject = subject) { fired = subject }
-            }, {}) { _, _ -> }
+            }, {}) { _, _, _ -> }
         }
         val point = Pt(55.0, 80.0)
         paint()
@@ -202,7 +203,7 @@ class VirtualListTest {
         var current = 1
         fun option(i: Int) = ListRow("row-$i", "选项 $i", enabled = i in 1..3) { current = i }
         view.layout(controls.scene(TestCanvas(), palette, 1.0), "list", "列表", panel,
-            5, 20.0, current, ::option, {}) { _, _ -> }
+            5, 20.0, current, ::option, {}) { _, _, _ -> }
         assertTrue(view.key(Key("pageDown"), 5, 20.0, current, ::option))
         assertEquals(3, current)
         assertTrue(view.key(Key("pageUp"), 5, 20.0, current, ::option))
@@ -218,7 +219,7 @@ class VirtualListTest {
             if (!keep) selected = 0
             val visible = mutableListOf<Int>()
             view.layout(controls.scene(TestCanvas(), palette, 1.0), "list", "列表", panel,
-                count, 20.0, selected, ::row, {}) { i, _ -> visible += i }
+                count, 20.0, selected, ::row, {}) { i, _, _ -> visible += i }
             assertTrue(selected in visible)
         }
         checkSelection(false)

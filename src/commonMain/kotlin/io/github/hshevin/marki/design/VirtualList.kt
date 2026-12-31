@@ -62,7 +62,7 @@ internal class ListViewport(val scroll: ScrollState = ScrollState()) {
 
     fun layout(
         scene: Scene, id: String, name: String, area: Rect, count: Int, rowHeight: Double, selected: Int,
-        row: (Int) -> ListRow, invalidate: () -> Unit, visibleRow: (Int, Rect) -> Unit,
+        row: (Int) -> ListRow, invalidate: () -> Unit, visibleRow: (Int, Rect, ListRow) -> Unit,
     ) {
         require(count >= 0 && rowHeight > 0 && rowHeight.isFinite())
         scroll.layout(count * rowHeight, area.h)
@@ -83,7 +83,7 @@ internal class ListViewport(val scroll: ScrollState = ScrollState()) {
                     })
                     scene.item(entry.id, at, entry.name, i == selected, entry.enabled, id, i, count,
                         entry.subject, hint = entry.hint, onFocus = onFocus, action = entry.choose)
-                    visibleRow(i, at)
+                    visibleRow(i, at, entry)
                 } else {
                     scroll.neighbor(scene, ControlInfo(entry.id, at, entry.name, Role.ITEM, entry.enabled, i == selected,
                         parent = id, index = i, count = count, hint = entry.hint, subject = entry.subject), rowHeight, invalidate)

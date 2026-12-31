@@ -554,7 +554,7 @@ class SemanticsTest {
                 override fun paint(scene: Scene, bounds: Rect) {
                     scene.item("new", box, "New", role = Role.BUTTON) { fail() }
                     list.layout(scene, "notes", "Notes", box.translate(0.0, 40.0).copy(h = 140.0),
-                        3, 32.0, selected, ::row, win::invalidate) { _, _ -> }
+                        3, 32.0, selected, ::row, win::invalidate) { _, _, _ -> }
                 }
                 override fun key(event: Key) = list.key(event, 3, 32.0, selected, ::row)
             }

@@ -47,7 +47,7 @@ internal fun DockView.adjustments(tabs: DockTabs): List<MenuEntry> {
         val horizontal = divider.axis == Axis.HORIZONTAL
         val title = workspace.panels.getValue(node.pane.panels().first()).title
         for (delta in listOf(24, -24)) {
-            val value = (divider.position + sign * delta).coerceIn(divider.minimum, divider.maximum)
+            val value = divider.shifted((sign * delta).toDouble())
             val label = if (horizontal) {
                 if (delta > 0) DockStrings.increaseWidth else DockStrings.decreaseWidth
             } else if (delta > 0) DockStrings.increaseHeight else DockStrings.decreaseHeight

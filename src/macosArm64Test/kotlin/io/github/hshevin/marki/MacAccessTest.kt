@@ -132,7 +132,7 @@ class MacAccessTest {
         val list = ListViewport()
         window({ win, scene ->
             list.layout(scene, "list", "Notes", Rect(0.0, 0.0, 175.0, 60.0), 100, 30.0, selected,
-                { i -> ListRow("row-$i", "Row $i") { selected = i; win.invalidate() } }, win::invalidate) { _, _ -> }
+                { i -> ListRow("row-$i", "Row $i") { selected = i; win.invalidate() } }, win::invalidate) { _, _, _ -> }
         }) {
             val root = surface.child("list")
             assertEquals(NSAccessibilityListRole, root.accessibilityRole())

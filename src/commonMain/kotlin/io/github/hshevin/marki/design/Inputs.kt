@@ -114,23 +114,15 @@ fun Ui.list(
         val binding = ListBinding(owner, listId, view, scope, absolute(at), count, rowHeight, selected, row)
         bind(listId, at, binding)
         val frame = this
-        var current: ListRow? = null
         val seen = itemIds?.let { mutableMapOf<String, Int>() }
         view.layout(scene, listId, name, at, count, rowHeight, selected, row = { index ->
             val raw = row(index)
             if (index == selected) binding.trackSelection(raw)
-            val entry = if (itemIds == null) raw else {
-                val qualified = itemIds[raw.id]
-                val first = seen?.put(qualified, index)
-                require(first == null || first == index) { "Duplicate row '$qualified' at indices $first and $index" }
-                ListRow(qualified, raw.name, raw.enabled, raw.hint, raw.subject, raw.choose)
-            }
-            current = entry
-            ListRow(entry.id, entry.name, entry.enabled, entry.hint ?: entry.name, entry.subject) {
-                binding.choose(raw)
-            }
-        }, invalidate = owner::invalidate) { index, box ->
-            val entry = checkNotNull(current)
+            val key = itemIds?.get(raw.id) ?: raw.id
+            val first = seen?.put(key, index)
+            require(first == null || first == index) { "Duplicate row '$key' at indices $first and $index" }
+            ListRow(key, raw.name, raw.enabled, raw.hint ?: raw.name, raw.subject) { binding.choose(raw) }
+        }, invalidate = owner::invalidate) { index, box, entry ->
             frame.ink {
                 val paint = frame.animatedPaint(entry.id, theme, ButtonStyle.QUIET,
                     frame.control(entry.id, entry.enabled, index == selected, Role.ITEM, entry.subject, listId), background)

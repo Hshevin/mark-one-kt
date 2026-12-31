@@ -30,10 +30,9 @@ class MenuEntry(
                 danger: Boolean, choose: () -> Unit) : this(id, label, checked, enabled, detail, danger, null, choose)
 }
 
-internal class MenuSession(private val entries: List<MenuEntry>) : MenuLayer {
-    // A mounted region can close the originating menu and run the command as
-    // one operation. Unmanaged menus keep the ordinary dismiss-then-choose order.
-    internal var onChoose: ((MenuEntry) -> Unit)? = null
+internal class MenuSession(
+    private val entries: List<MenuEntry>, private val onChoose: ((MenuEntry) -> Unit)? = null,
+) : MenuLayer {
     private val scroll = ScrollState()
     private val subject = "menu-${++serial}"
     private var cursor = -1
@@ -47,9 +46,8 @@ internal class MenuSession(private val entries: List<MenuEntry>) : MenuLayer {
     private fun close(dismiss: () -> Unit, invalidate: () -> Unit, entry: MenuEntry? = null) {
         if (closed || entry?.enabled == false) return
         closed = true
-        val select = onChoose
         try {
-            if (entry != null && select != null) select(entry)
+            if (entry != null && onChoose != null) onChoose(entry)
             else {
                 dismiss()
                 entry?.choose?.invoke()

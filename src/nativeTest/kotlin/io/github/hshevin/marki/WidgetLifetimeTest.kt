@@ -22,7 +22,7 @@ class WidgetLifetimeTest {
             } else {
                 ListViewport().layout(scene, "items", "列表", bounds, 30, 30.0, 0, { i ->
                     ListRow("row-$i", "选项 $i") { command.fired = i }
-                }, {}) { _, _ -> }
+                }, {}) { _, _, _ -> }
             }
         }
         return WeakReference(scene)

@@ -40,6 +40,8 @@ internal class DockDivider(
     val first = axis.slice(box, 0.0, position)
     val second = axis.slice(box, position, length - position)
 
+    fun track(width: Double) = axis.slice(first, position - width / 2, width)
+    fun shifted(delta: Double) = (position + delta).coerceIn(minimum, maximum)
     fun resized(position: Double) = node.copy(size = if (node.side.first) position else length - position)
 }
 
