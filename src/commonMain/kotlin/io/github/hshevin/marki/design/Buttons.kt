@@ -77,12 +77,12 @@ private fun Ui.actionButton(
     val gap = if (icon != null && label.isNotEmpty()) theme.space.sm else 0.0
     var advance = 0.0
     val saved = rememberInk()
-    val skin = ControlSkin(component, if (label.isEmpty()) InkBounds.icon else InkBounds.button, label.hasUnboundedInk())
-    control(skin, local, name, Role.BUTTON, enabled, selected, hint, subject, size, measure = {
-        advance = textWidth(label, face)
-        ControlSize(maxOf(theme.sizes.control, advance + 2 * pad + glyph + gap),
+    val skin = ControlSkin(component, if (label.isEmpty()) InkBounds.icon else InkBounds.button, label.hasUnboundedInk()) { scene ->
+        advance = scene.measure(label, face)
+        Extent(maxOf(theme.sizes.control, advance + 2 * pad + glyph + gap),
             maxOf(theme.sizes.control, face.lineHeight, glyph))
-    }, onPress = {
+    }
+    control(skin, local, name, Role.BUTTON, enabled, selected, hint, subject, size, onPress = {
         if (menu == null) action() else menu().takeUnless { it.isEmpty() }?.let(::openMenu)
     }) {
         val at = bounds
@@ -125,11 +125,11 @@ fun Ui.switch(
     val pad = theme.space.sm
     val reserve = 2 * pad + sizes.track + gap
     val saved = rememberInk()
-    val skin = ControlSkin("Switch", InkBounds.toggle, label.hasUnboundedInk())
-    control(skin, id, label, Role.CHECK_BOX, enabled, checked, label, subject, size, measure = {
-        val preferred = textWidth(label, face) + reserve
-        ControlSize(preferred, maxOf(sizes.row, face.lineHeight), minOf(preferred, reserve + face.size * 3))
-    }, onPress = { onChange(!checked) }) {
+    val skin = ControlSkin("Switch", InkBounds.toggle, label.hasUnboundedInk()) { scene ->
+        val preferred = scene.measure(label, face) + reserve
+        Extent(preferred, maxOf(sizes.row, face.lineHeight), minOf(preferred, reserve + face.size * 3))
+    }
+    control(skin, id, label, Role.CHECK_BOX, enabled, checked, label, subject, size, onPress = { onChange(!checked) }) {
         val at = bounds
         val colors = theme.palette
         val paint = buttonPaint(ButtonStyle.QUIET, selected = false)

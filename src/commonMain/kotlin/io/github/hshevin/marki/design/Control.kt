@@ -149,18 +149,20 @@ fun Ui.control(
 }
 
 /** Only owned, fixed-height painters can prove ink outside their boxes and use retained drawing. */
-internal class ControlSkin(val component: String, val ink: InkBounds, val unbounded: Boolean)
+internal class ControlSkin(
+    val component: String, val ink: InkBounds, val unbounded: Boolean, val measure: (Scene) -> Extent,
+)
 
 internal fun Ui.control(
     skin: ControlSkin?, id: String, name: String, role: Role, enabled: Boolean, selected: Boolean,
-    hint: String?, subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize,
+    hint: String?, subject: String?, size: Size, measure: (ControlMeasure.() -> ControlSize)? = null,
     onPress: ControlAction.() -> Unit, onKey: (ControlAction.(Key) -> Boolean)? = null,
     onWheel: ((Double, Double) -> Boolean)? = null, member: CollectionMember? = null,
     draw: ControlDraw.() -> Unit,
 ) {
     val component = if (member == null) "Control" else "CollectionItem"
-    measuredControl(id, component, name, skin, role, enabled, selected, subject, size, measure, draw, member) { key, at ->
-        action(key, at, name, role, enabled, selected, hint, subject, member, onPress, onKey, onWheel)
+    measuredControl(id, component, name, skin, role, enabled, selected, subject, size, measure, draw, member) { entry, at ->
+        action(entry, at, name, selected, hint, member, onPress, onKey, onWheel)
     }
 }
 
@@ -171,38 +173,39 @@ fun Ui.rangeControl(
     draw: ControlDraw.() -> Unit,
 ) {
     require(name.isNotBlank()) { "Give the control a readable name" }
-    measuredControl(id, "RangeControl", name, null, Role.DRAG_HANDLE, enabled, false, subject, size, measure, draw) { key, at ->
-        range(key, name, at, input, enabled, subject, hint)
+    measuredControl(id, "RangeControl", name, null, Role.DRAG_HANDLE, enabled, false, subject, size, measure, draw) { entry, at ->
+        range(entry.id, name, at, input, enabled, subject, hint)
     }
 }
 
 internal fun Ui.measuredControl(
     id: String, type: String, name: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
-    subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize, draw: ControlDraw.() -> Unit,
-    member: CollectionMember? = null, register: ControlRegistration.(String, Rect) -> Unit,
+    subject: String?, size: Size, measure: (ControlMeasure.() -> ControlSize)?, draw: ControlDraw.() -> Unit,
+    member: CollectionMember? = null, register: ControlRegistration.(ControlEntry, Rect) -> Unit,
 ) {
     val key = member?.id ?: ids[id]
     val entry = member ?: ControlEntry(key, role, subject, enabled = enabled)
     val style = theme
+    val clipped = skin == null
     add(Node(key, skin?.component ?: type, style, size, ink = skin?.ink ?: InkBounds.box,
-        unboundedInk = skin?.unbounded == true, measure = { scene ->
-            val natural = ControlMeasure(scene, style, null).run(measure)
+        unboundedInk = skin?.unbounded == true, measure = skin?.measure ?: { scene ->
+            val natural = ControlMeasure(scene, style, null).run(checkNotNull(measure))
             Extent(natural.width, natural.height, natural.minimumWidth)
         }, heightAt = if (skin != null) null else { scene, width ->
-            ControlMeasure(scene, style, width).run(measure).height
+            ControlMeasure(scene, style, width).run(checkNotNull(measure)).height
         }, draw = { _, at, background ->
-            val scope = scene.scoped(subject)
-            val open = enabled && state.popup?.let {
+            val scope = scene.scoped(entry.subject)
+            val open = entry.enabled && state.popup?.let {
                 it.surfaceAnchor == null && it.id == key && it.subject == scope
             } == true
             if (open) {
                 anchorPopup(at)
                 state.popup?.name = name
             }
-            register(inputs, key, at)
+            register(inputs, entry, at)
             val status = control(key, entry.enabled, selected, role, entry.subject, entry.parent)
             ink {
-                control(key, at, style, background, status, open, skin == null, draw)
+                control(key, at, style, background, status, open, clipped, draw)
             }
         }).also { it.controls = entry })
 }

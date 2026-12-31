@@ -52,8 +52,8 @@ fun Ui.collectionText(
 ) {
     val item = member(id, name, index, Role.TEXT, true, false, hint, subject)
     measuredControl(id, "CollectionText", name, null, Role.TEXT, true, false, subject, size,
-        measure, draw, item) { key, at ->
-        if (describing) describe(ControlInfo(key, at, name, Role.TEXT, parent = item.parent,
+        measure, draw, item) { entry, at ->
+        if (describing) describe(ControlInfo(entry.id, at, name, Role.TEXT, parent = item.parent,
             hint = hint, index = index, count = item.count, subject = subject))
     }
 }

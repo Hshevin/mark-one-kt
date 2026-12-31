@@ -16,11 +16,15 @@ internal class ControlRegistration(private val frame: Frame) {
     fun describe(info: ControlInfo) = scene.describe(info)
 
     fun action(
-        key: String, at: Rect, name: String, role: Role, enabled: Boolean, selected: Boolean,
-        hint: String?, subject: String?, member: CollectionMember?, onPress: ControlAction.() -> Unit,
+        entry: ControlEntry, at: Rect, name: String, selected: Boolean,
+        hint: String?, member: CollectionMember?, onPress: ControlAction.() -> Unit,
         onKey: (ControlAction.(Key) -> Boolean)?, onWheel: ((Double, Double) -> Boolean)?,
     ) {
         if (!scene.acceptsInput || scene.nativeClip(at) == null) return
+        val key = entry.id
+        val subject = entry.subject
+        val role = checkNotNull(entry.role)
+        val enabled = entry.enabled
         val input = if (enabled && state.input.collecting)
             ControlInput(state, key, scoped(subject), name, role, onPress, onKey, onWheel) else null
         if (input != null) bind(key, at, input, subject)
