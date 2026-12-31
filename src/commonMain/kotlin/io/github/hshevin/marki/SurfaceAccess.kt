@@ -391,11 +391,7 @@ internal class SurfaceAccess(
         val order = surface.regions.tabOrder(visible.map {
             TabEntry(surface.inputOwner(it.serial), it.info.id, serial = it.serial)
         }, fields = false)
-        // F6 enters at the current viewport, including after manual scrolling.
-        val entry = if (event.name == "f6" && visible.none { it.serial == focus }) {
-            if (event.shift) order.lastOrNull { it.serial != null } else order.firstOrNull { it.serial != null }
-        } else null
-        val next = entry ?: order.nextTab(event.shift) {
+        val next = order.nextTab(event.shift) {
             if (pending != null) it.owner === move?.owner && it.id == pending.id else it.serial != null && it.serial == focus
         }
         if (next == null) {
@@ -404,7 +400,7 @@ internal class SurfaceAccess(
         }
         val stop = next.stop
         if (stop != null && next.owner != null) {
-            val changed = next.reveal?.invoke() == true
+            val changed = next.reveal?.invoke(event.shift) == true
             if (changed || pending != null || next.serial == null || !ready) {
                 requestMove(next.owner, stop) {}
                 return true

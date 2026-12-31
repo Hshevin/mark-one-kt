@@ -114,7 +114,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     var collecting = false
         private set
     fun tabs(layout: TabLayout) { next.tabs = layout }
-    override fun tabStops(fields: Boolean, visit: (TabStop, () -> Boolean) -> Unit) {
+    override fun tabStops(fields: Boolean, visit: (TabStop, (Boolean) -> Boolean) -> Unit) {
         if (!collecting && visible != null && current.layer?.exiting != true) current.tabs?.visit(fields, visit)
     }
     val retained get() = current.tabs != null || current.entries.isNotEmpty() || current.layer != null

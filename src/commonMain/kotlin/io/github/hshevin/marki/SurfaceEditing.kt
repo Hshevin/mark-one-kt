@@ -141,7 +141,7 @@ internal class SurfaceEditing(
         val owner = entry.owner ?: return false
         val stop = entry.stop ?: return false
         if (peer.composing || !surface.canAct || !surface.regions.canMoveFocus(owner)) return true
-        if (entry.reveal?.invoke() != true && access.move?.field == null && !surface.staleBindings) return stop.field !in fields
+        if (entry.reveal?.invoke(false) != true && access.move?.field == null && !surface.staleBindings) return stop.field !in fields
         surface.nativeViews?.releaseFocus()
         finishText()
         if (focused != null || !surface.canAct || !surface.regions.canMoveFocus(owner)) return true
@@ -168,11 +168,11 @@ internal class SurfaceEditing(
     ) {
         if (!surface.open) return
         if (initial == null && active == null && surface.regions.hasTabProvider) {
+            // A new row may have been added since the last declaration. A
+            // host without a layout driver still owns pre-placement requests.
+            if (declared == null && surface.staleModel && field !in fields) surface.refreshActions()
             val entry = declared ?: order().firstOrNull { it.field === field }
             if (entry != null && reveal(entry, selectAll)) return
-            // Preserve pre-layout requests for embedded editors. A settled
-            // declaration cannot grant an absent field any commands.
-            if (entry == null && !surface.staleBindings && field !in fields) return
         }
         // Keep an already published target distinct from a new, pre-layout focus request.
         // Ending another edit can synchronously unmount the page selected by Tab or a reader.
@@ -315,6 +315,10 @@ internal class SurfaceEditing(
         if (field != null && field !== coveredField) {
             val owner = fields[field]?.owner ?: placed?.owner
             if (fieldCommand) {
+                // An editor requested before a region declares it may be
+                // dismissed, but cannot submit an unconfirmed field.
+                if (event.name == "enter" && placed == null && field !in fields &&
+                    surface.regions.hasTabProvider) return true
                 // An embedded host may replace this already mounted editor in its next
                 // frame. Preserve first-paint commands and IME/multiline editing.
                 if (event.name == "enter" && surface.staleModel && field in fields &&

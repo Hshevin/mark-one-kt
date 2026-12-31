@@ -97,6 +97,14 @@ internal class ScrollPort(
 ) {
     val scrollable: Boolean get() = scroll.maximum > 0 || outer?.scrollable == true
 
+    fun side(at: Rect): Int = when {
+        at.bottom <= box.top -> -1
+        at.top >= box.bottom -> 1
+        else -> outer?.side(at.intersection(box) ?: box) ?: 0
+    }
+
+    val availableHeight: Double get() = minOf(box.h, outer?.availableHeight ?: box.h)
+
     fun reveal(top: Double, bottom: Double): Boolean {
         val moved = scroll.reveal(top - box.y + offset, bottom - box.y + offset)
         val delta = scroll.offset - offset

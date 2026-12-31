@@ -8,6 +8,7 @@ class TabRevealTest {
         val area = Rect(0.0, 0.0, 320.0, 120.0)
         val theme = Theme(false)
         var body: Ui.() -> Unit = {}
+        var extra: ((Scene) -> Unit)? = null
         var selected = false
         lateinit var ui: UiState
         override val layoutCanvas: Canvas = object : Canvas by MeasuredCanvas(), TextMeasurementCanvas {
@@ -43,7 +44,10 @@ class TabRevealTest {
             if (window != null) window.paint(layoutCanvas, area, 1.0, false)
             else surface.frame(1.0) { hits, over, pressed ->
                 val scene = Scene(layoutCanvas, theme.palette.colors(), 1.0, hits, over, pressed)
-                surface.describe(scene, area) { ui.paint(scene, area, theme, body = body) }
+                surface.describe(scene, area) {
+                    ui.paint(scene, area, theme, body = body)
+                    extra?.invoke(scene)
+                }
             }
         }
         fun key(name: String, shift: Boolean = false) = assertTrue(surface.key(Key(name, shift = shift)), name)
@@ -288,4 +292,146 @@ class TabRevealTest {
         }
         assertTrue(reads < 100)
     }
+    private fun beforeInvalidate(host: Boolean, sync: Boolean) = Page().use { p ->
+        val f = TextField("rename", "Rename")
+        var show = false
+        if (!sync) p.surface.refreshForInput = null
+        p.body = {
+            if (show && !host) textField(f, size)
+            buttons()
+        }
+        if (host) p.extra = { scene ->
+            if (show) p.surface.field(scene, f, Rect(5.0, 5.0, 120.0, 30.0),
+                FieldStyle(false, scene.colors.paper, scene.colors.text))
+        }
+        p.paint()
+        show = true
+        p.surface.focus(f)
+        assertSame(f, p.surface.focused)
+        p.surface.invalidate()
+        p.paint()
+        assertSame(f, p.surface.editing)
+    }
+
+    @Test fun hostFieldBeforeInvalidate() = beforeInvalidate(true, true)
+    @Test fun uiFieldBeforeInvalidate() = beforeInvalidate(false, true)
+    @Test fun deferredHostFieldBeforeInvalidate() = beforeInvalidate(true, false)
+    @Test fun deferredUiFieldBeforeInvalidate() = beforeInvalidate(false, false)
+
+    private fun appendField(standalone: Boolean) = Page(standalone).use { p ->
+        val rows = MutableList(8) { TextField("f$it", "F$it") }
+        p.body = { for (row in rows) textField(row, size) }
+        p.paint()
+        val last = TextField("new", "New")
+        rows += last
+        if (standalone) {
+            p.surface.focus(last)
+            assertNull(p.surface.focused)
+        }
+        p.surface.invalidate()
+        p.surface.focus(last, selectAll = true)
+        p.paint()
+        assertSame(last, p.surface.editing)
+        assertTrue(p.selected)
+        assertEquals(p.ui.scroll.maximum, p.ui.scroll.offset)
+    }
+
+    @Test fun appendWindowField() = appendField(true)
+    @Test fun appendEmbeddedField() = appendField(false)
+
+    private fun wheelEntry(reverse: Boolean, editors: Boolean, gap: Boolean = false) = Page(true).use { p ->
+        val rows = List(30) { TextField("f$it", "F$it") }
+        p.body = {
+            repeat(30) { i ->
+                if (gap && i in 14..18) text("gap$i", "Space", size = size)
+                else if (editors) textField(rows[i], size)
+                else button("b$i", "B$i", size = size) {}
+            }
+        }
+        p.paint()
+        if (!editors) p.key("f6")
+        p.key("tab")
+        p.paint()
+        p.surface.wheel(Pt(20.0, 50.0), 0.0, 600.0)
+        p.paint()
+        assertEquals(600.0, p.ui.scroll.offset)
+        p.key("tab", reverse)
+        p.paint()
+        val i = if (gap) (if (reverse) 13 else 19) else (if (reverse) 17 else 15)
+        if (editors) assertSame(rows[i], p.surface.editing) else assertEquals("b$i", p.focus()?.id)
+        if (!gap) assertEquals(600.0, p.ui.scroll.offset)
+    }
+
+    @Test fun wheelForward() = wheelEntry(false, false)
+    @Test fun wheelBackward() = wheelEntry(true, false)
+    @Test fun wheelFields() = wheelEntry(false, true)
+    @Test fun wheelFieldsReverse() = wheelEntry(true, true)
+    @Test fun noVisibleControls() = wheelEntry(false, false, true)
+    @Test fun noVisibleFieldsReverse() = wheelEntry(true, true, true)
+
+    private fun block(kind: String, reverse: Boolean = false, delayed: Boolean = false) = Page().use { p ->
+        val model = DataModel(listOf("x", "y"), listOf(DataColumn<String>("name", "Name",
+            comparator = naturalOrder()) { it }), { it })
+        val actions = mutableListOf<String>()
+        val rows: Ui.() -> Unit = {
+            repeat(8) { i -> collectionItem("r$i", "R$i", i, measure = { ControlSize(50.0, 40.0) },
+                onPress = { actions += "r$i" }) {} }
+        }
+        p.body = {
+            repeat(4) { i -> button("a$i", "A$i", size = size) { actions += "a$i" } }
+            when (kind) {
+                "list" -> list("l", "L", 1_000_000, size = Size(height = 100.0)) { i ->
+                    ListRow("r$i", "R$i") { actions += "r$i" }
+                }
+                "nav" -> navigableCollection("l", "L", 8, CollectionNavigation(40.0) { CollectionTarget("r$it") }, content = rows)
+                "plain" -> collection("l", "L", 8, content = rows)
+                "custom" -> custom("c", size) { box -> button("inner", "Inner", box) { actions += "inner" } }
+                "table" -> table("l", "L", model, Size(height = 100.0))
+                "tree" -> tree("l", "L", model, Size(height = 100.0), showHeader = true)
+                "empty" -> custom("empty", size) {}
+            }
+            repeat(4) { i -> button("z$i", "Z$i", size = size) { actions += "z$i" } }
+        }
+        p.surface.keyboardNavigation = true
+        p.paint()
+        p.key("f6")
+        repeat(if (reverse) 4 else 3) { p.key("tab", reverse); p.paint() }
+        assertEquals(if (reverse) "z0" else "a3", p.focus()?.id)
+        if (delayed) p.surface.refreshForInput = null
+        p.key("tab", reverse)
+        if (delayed) {
+            p.key("tab", reverse)
+            p.key("enter")
+        }
+        repeat(3) { p.paint() }
+        val expected = when (kind) {
+            "custom" -> "inner"
+            "table", "tree" -> "l.header.name"
+            "empty" -> if (reverse) "a3" else "z0"
+            else -> if (reverse) "r7" else if (delayed) "r1" else "r0"
+        }
+        assertEquals(expected, p.focus()?.id)
+        assertTrue(actions.isEmpty())
+        if (kind == "plain") {
+            for (i in 1..7) {
+                p.key("tab")
+                p.paint()
+                assertEquals("r$i", p.focus()?.id)
+            }
+        }
+        if (kind == "nav" && !reverse && !delayed) {
+            repeat(3) { p.key("tab"); p.paint() }
+            assertEquals("z0", p.focus()?.id)
+        }
+    }
+
+    @Test fun enterList() = block("list")
+    @Test fun enterTable() = block("table")
+    @Test fun enterTree() = block("tree")
+    @Test fun enterCustom() = block("custom")
+    @Test fun enterPlainCollection() = block("plain")
+    @Test fun enterNavigation() = block("nav")
+    @Test fun enterNavigationReverse() = block("nav", reverse = true)
+    @Test fun delayedListSteps() = block("list", delayed = true)
+    @Test fun skipEmptyBlock() = block("empty")
 }
