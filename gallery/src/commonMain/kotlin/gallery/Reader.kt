@@ -28,10 +28,9 @@ private class Documents(long: Boolean) {
         items = items.filterNot { it.id == id }
         if (current == id) current = items.firstOrNull()?.id.orEmpty()
     }
-    fun drop(intent: DocumentDrop) {
-        val target = items.indexOfFirst { it.id == intent.target }
-        val doc = items.find { it.id == intent.id } ?: return
-        if (target >= 0) items = items.toMutableList().apply { remove(doc); add(target, doc) }
+    fun move(id: String, target: Int) {
+        val doc = items.find { it.id == id } ?: return
+        if (target in items.indices) items = items.toMutableList().apply { remove(doc); add(target, doc) }
     }
 }
 private val documents = LocalKey<Documents>("documents")
@@ -39,7 +38,7 @@ private val documents = LocalKey<Documents>("documents")
 internal fun Ui.exampleDocumentTabs(model: GalleryModel) {
     val docs = remember(documents) { Documents(model.longText) }
     documentTabs("docs", "全部文档", DocumentTabs(docs.items, docs.current),
-        onSelect = docs::select, onClose = docs::close, onDrop = docs::drop)
+        onSelect = docs::select, onClose = docs::close, onMove = docs::move)
     panel("sheet") {
         title("heading", docs.items.find { it.id == docs.current }?.title ?: "没有打开的文档")
         text("total", "共 ${docs.items.size} 份文档", tone = Tone.MUTED)

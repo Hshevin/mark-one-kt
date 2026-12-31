@@ -1,12 +1,14 @@
 <!-- 由 ./marki generate 从公开 API 和独立消费端生成 -->
 # DocumentTabs · 文档标签栏
 
-显示文档和关闭操作。窄窗列出当前文档和全部文档菜单。方向键移动焦点，空格选择，拖放只报告意图。
+显示文档和关闭操作。窄窗列出当前文档和全部文档菜单。方向键移动焦点，空格选择，拖动时 onMove 报告目标索引，取消时回报原索引。drawTab 只绘制，关闭按钮隐藏时仍可用键盘和读屏操作。
 
 ```kotlin
 fun Ui.documentTabs(
     id: String, name: String, tabs: DocumentTabs, size: Size = Size.Natural,
     onSelect: (String) -> Unit, onClose: (String) -> Unit, onDrop: ((DocumentDrop) -> Unit)? = null,
+    onMove: ((id: String, index: Int) -> Unit)? = null,
+    drawTab: (ControlDraw.(DocumentTab, DocumentTabClose?) -> Unit)? = null,
 )
 ```
 
@@ -19,6 +21,8 @@ fun Ui.documentTabs(
 | `onSelect` | `(String) -> Unit` | 必填 |
 | `onClose` | `(String) -> Unit` | 必填 |
 | `onDrop` | `((DocumentDrop) -> Unit)?` | `null` |
+| `onMove` | `((id: String, index: Int) -> Unit)?` | `null` |
+| `drawTab` | `(ControlDraw.(DocumentTab, DocumentTabClose?) -> Unit)?` | `null` |
 
 ## 可编译用例
 
@@ -27,8 +31,8 @@ import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
 fun Ui.exampleDocumentTabs(tabs: DocumentTabs, select: (String) -> Unit, close: (String) -> Unit,
-    drop: (DocumentDrop) -> Unit) {
-    documentTabs("documents", "全部文档", tabs, onSelect = select, onClose = close, onDrop = drop)
+    move: (String, Int) -> Unit, drop: (DocumentDrop) -> Unit) {
+    documentTabs("documents", "全部文档", tabs, onSelect = select, onClose = close, onMove = move, onDrop = drop)
 }
 ```
 

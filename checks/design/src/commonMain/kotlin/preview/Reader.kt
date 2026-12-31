@@ -31,8 +31,11 @@ class Reader(private val detach: (String, Pt) -> Unit) {
     private fun drop(intent: DocumentDrop) {
         val doc = chapters.find { it.key == intent.id } ?: return
         if (intent.outside) return detach(doc.key, intent.point)
-        val target = chapters.indexOfFirst { it.key == intent.target }
-        if (target >= 0) chapters = chapters.toMutableList().apply { remove(doc); add(target, doc) }
+    }
+
+    private fun move(id: String, index: Int) {
+        val doc = chapters.find { it.key == id } ?: return
+        if (index in chapters.indices) chapters = chapters.toMutableList().apply { remove(doc); add(index, doc) }
     }
 
     private fun Ui.paper(doc: Chapter, index: Int) {
@@ -52,12 +55,28 @@ class Reader(private val detach: (String, Pt) -> Unit) {
 
     fun screen(): Ui.() -> Unit = {
         val tabs = DocumentTabs(chapters.map { DocumentTab(it.key, it.title, chapters.size > 1) }, current,
-            DocumentTabStyle(minPitch = 120.0))
+            DocumentTabStyle(minPitch = 120.0, closeVisibility = CloseVisibility.SELECTED_OR_HOVERED))
         column("reader", padding = Space.MD, size = Size.Grow) {
-            documentTabs("documents", "全部文档", tabs, onSelect = ::select, onDrop = ::drop, onClose = { id ->
+            documentTabs("documents", "全部文档", tabs, onSelect = ::select, onDrop = ::drop, onMove = ::move, onClose = { id ->
                 if (chapters.size > 1 && chapters.any { it.key == id }) {
                     chapters = chapters.filterNot { it.key == id }
                     if (current == id) current = chapters.first().key
+                }
+            }, drawTab = { doc, close ->
+                val palette = theme.palette
+                val paper = if (state.selected) palette.surface else if (state.hovered) palette.hover else background
+                panel(bounds, paper, palette.focus.takeIf { state.focused })
+                if (state.selected && !state.focused) {
+                    val corner = theme.shape.corner
+                    fill(bounds.copy(y = bounds.h - corner, h = corner), paper)
+                }
+                val pad = theme.space.sm
+                val end = close?.bounds?.x ?: bounds.w
+                text(doc.title, bounds.copy(x = pad, w = (end - 2 * pad).coerceAtLeast(0.0)),
+                    theme.type.label, if (state.selected) palette.text else palette.muted, paper)
+                if (close != null) {
+                    if (close.state.focused) panel(close.bounds, paper, palette.focus)
+                    icon(Icon.CLOSE, close.bounds, if (close.state.hovered) palette.danger else palette.muted)
                 }
             })
             scrollArea("workspace", "对照阅读", viewport) { view ->

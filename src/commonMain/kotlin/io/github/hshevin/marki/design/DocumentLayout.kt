@@ -6,10 +6,16 @@ data class DocumentTab(val id: String, val title: String, val closable: Boolean 
     init { require(id.isNotBlank() && title.isNotBlank()) }
 }
 
+enum class CloseVisibility { ALWAYS, SELECTED_OR_HOVERED }
+
+/** Local close target, supplied to the painter only while its glyph is visible. */
+class DocumentTabClose internal constructor(val bounds: Rect, val state: ControlState)
+
 /** Pitch includes the trailing gap. The caption reservation is never part of a drop target. */
 data class DocumentTabStyle(
     val minPitch: Double = 96.0, val maxPitch: Double = 200.0, val compactPitch: Double = 320.0,
     val gap: Double = 4.0, val closeWidth: Double = 28.0, val overflowWidth: Double = 36.0,
+    val closeVisibility: CloseVisibility = CloseVisibility.ALWAYS,
 ) {
     init {
         require(minPitch > 0 && minPitch <= maxPitch && maxPitch.isFinite())

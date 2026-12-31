@@ -3,19 +3,41 @@ package io.github.hshevin.marki.design
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.spi.*
 
-/** 显示文档和关闭操作。窄窗列出当前文档和全部文档菜单。方向键移动焦点，空格选择，拖放只报告意图。 */
+/** 显示文档和关闭操作。窄窗列出当前文档和全部文档菜单。方向键移动焦点，空格选择，拖动时 onMove 报告目标索引，取消时回报原索引。drawTab 只绘制，关闭按钮隐藏时仍可用键盘和读屏操作。 */
 fun Ui.documentTabs(
     id: String, name: String, tabs: DocumentTabs, size: Size = Size.Natural,
     onSelect: (String) -> Unit, onClose: (String) -> Unit, onDrop: ((DocumentDrop) -> Unit)? = null,
+    onMove: ((id: String, index: Int) -> Unit)? = null,
+    drawTab: (ControlDraw.(DocumentTab, DocumentTabClose?) -> Unit)? = null,
 ) {
     require(name.isNotBlank())
     val height = maxOf(theme.sizes.control, theme.type.label.lineHeight, theme.type.body.lineHeight)
     val list = ItemCollection(ids[id], name, tabs.items.size)
     val group = Group(documentPolicy(tabs, height))
     group.collection = list
-    val row = Node(list.id, "DocumentTabs", theme, size, group)
-    row.layer = GroupLayer(MotionPose.Identity)
     val path = ids.scope(id)
+    val draggable = onDrop != null || onMove != null
+    val row = Node(list.id, "DocumentTabs", theme, size, group, draw = { node, at, background ->
+        for (slot in tabs.bounds(at).visible) {
+            val doc = tabs.items[slot.index]
+            val key = path["tab.${doc.id}"]
+            val drag = path["drag.${doc.id}"]
+            val status = control(key, true, doc.id == tabs.selected, Role.ITEM, doc.id, list.id)
+            val close = slot.close?.let { control(path["close.${doc.id}"], true, false, Role.BUTTON, doc.id) }
+            ink {
+                val hovered = status.hovered || close?.hovered == true || draggable && active(drag)
+                val face = status.copy(hovered = hovered, pressed = status.pressed || draggable && pressedId == drag)
+                val visible = tabs.style.closeVisibility == CloseVisibility.ALWAYS || hovered ||
+                    face.selected || close?.focused == true || close?.pressed == true
+                val button = if (visible && close != null) DocumentTabClose(
+                    checkNotNull(slot.close).translate(-slot.bounds.x, -slot.bounds.y), close) else null
+                control(key, slot.bounds, node.theme, background, face, false, true) {
+                    if (drawTab == null) paintDocument(doc, button) else drawTab(doc, button)
+                }
+            }
+        }
+    })
+    row.layer = GroupLayer(MotionPose.Identity)
     val order = ControlEntry(list.id, revision = tabs.items.map { it.id })
     row.controls = order
     row.register = { _, at ->
@@ -37,34 +59,36 @@ fun Ui.documentTabs(
                 selected, doc.title, doc.id)
             list.items[key] = member
             val drag = ids["drag.${doc.id}"]
-            if (onDrop != null) reserve(drag, "DocumentDrag")
-            val body = Node(key, "DocumentTab", theme, Size.Natural, ink = InkBounds.box, draw = { node, at, background ->
-                val status = control(key, true, selected, Role.ITEM, doc.id, list.id)
-                ink {
-                    val face = if (onDrop != null && active(drag))
-                        status.copy(hovered = true, pressed = pressedId == drag) else status
-                    control(key, at, node.theme, background, face, false, true) { paintDocument(doc) }
-                }
-            })
+            if (draggable) reserve(drag, "DocumentDrag")
+            val body = Node(key, "DocumentTab", theme, Size.Natural)
             body.controls = member
             body.register = { _, box ->
                 action(member, box, doc.title, selected, doc.title, member, { onSelect(doc.id) }, null, null)
-                if (onDrop != null && box.w > 0 && box.h > 0) {
-                    val owner = state
-                    registerDrop(drag, box, tabs, order.box, doc, { onSelect(doc.id); owner.invalidate() }) {
-                        onDrop(it)
-                        owner.invalidate()
-                    }
-                }
+                if (draggable && box.w > 0 && box.h > 0)
+                    registerDrop(drag, box, tabs, order.box, index, onSelect, onMove, onDrop)
             }
             add(body)
-            if (doc.closable) tabIcon("close.${doc.id}", MarkIStrings.closeNamed(doc.title), Icon.CLOSE,
-                doc.id, selected) { onClose(doc.id) }
+            if (doc.closable) {
+                val close = ControlEntry(ids["close.${doc.id}"], Role.BUTTON, doc.id)
+                val label = MarkIStrings.closeNamed(doc.title)
+                add(Node(close.id, "DocumentClose", theme, Size.Natural).also {
+                    it.controls = close
+                    it.register = { _, box ->
+                        action(close, box, label, false, label, null, { onClose(doc.id) }, null, null)
+                    }
+                })
+            }
         }
-        if (tabs.items.size > 1) tabIcon("all", name, Icon.DOWN, null, false) {
+        if (tabs.items.size > 1) control("all", name, hint = name, measure = { ControlSize(0.0, 0.0) }, onPress = {
             openMenu(tabs.items.map { doc ->
                 MenuEntry(doc.id, doc.title, checked = doc.id == tabs.selected) { onSelect(doc.id) }
             })
+        }) {
+            if (bounds.w > 0 && bounds.h > 0) {
+                val paint = buttonPaint(ButtonStyle.QUIET, menuOpen)
+                panel(bounds, paint.fill ?: background, paint.focus, theme.shape.corner, theme.shape.focus)
+                icon(Icon.DOWN, bounds, paint.ink)
+            }
         }
     }
 }
@@ -86,51 +110,59 @@ private fun documentPolicy(tabs: DocumentTabs, height: Double) = LayoutPolicy { 
     }
 }
 
-private fun ControlDraw.paintDocument(doc: DocumentTab) {
-    if (bounds.w <= 0 || bounds.h <= 0) return
+private fun ControlDraw.paintDocument(doc: DocumentTab, close: DocumentTabClose?) {
     val paint = theme.palette.button(ButtonStyle.QUIET, state)
     val surface = paint.fill ?: background
     panel(bounds, surface, paint.focus, theme.shape.corner, theme.shape.focus)
-    if (doc.closable && state.selected && !state.focused && !state.hovered) {
-        val seam = minOf(theme.shape.corner, bounds.w / 2)
-        fill(bounds.copy(x = bounds.right - seam, w = seam), surface)
-    }
-    val pad = minOf(theme.space.sm, bounds.w / 2)
-    if (bounds.w > 2 * pad) text(doc.title, bounds.copy(x = pad, w = bounds.w - 2 * pad),
+    val end = close?.bounds?.left ?: bounds.w
+    val pad = minOf(theme.space.sm, end / 2)
+    if (end > 2 * pad) text(doc.title, bounds.copy(x = pad, w = end - 2 * pad),
         if (state.selected) theme.type.label else theme.type.body, paint.ink, surface)
-}
-
-private fun Ui.tabIcon(
-    id: String, name: String, icon: Icon, subject: String?, highlighted: Boolean,
-    action: ControlAction.() -> Unit,
-) = control(id, name, hint = name, subject = subject, measure = { ControlSize(0.0, 0.0) },
-    onPress = action) {
-    if (bounds.w > 0 && bounds.h > 0) {
-        val paint = buttonPaint(ButtonStyle.QUIET, highlighted || menuOpen)
-        panel(bounds, paint.fill ?: background, paint.focus, theme.shape.corner, theme.shape.focus)
-        if (highlighted && !state.focused && !state.hovered) {
-            fill(bounds.copy(w = minOf(bounds.w / 2, theme.shape.corner)), paint.fill ?: background)
-        }
-        icon(icon, bounds, paint.ink)
+    if (close != null) {
+        val button = theme.palette.button(ButtonStyle.QUIET, close.state)
+        panel(close.bounds, button.fill ?: surface, button.focus, theme.shape.corner, theme.shape.focus)
+        icon(Icon.CLOSE, close.bounds, button.ink)
     }
 }
 
 private fun ControlRegistration.registerDrop(
-    key: String, box: Rect, tabs: DocumentTabs, row: Rect, doc: DocumentTab,
-    select: () -> Unit, drop: (DocumentDrop) -> Unit,
+    key: String, box: Rect, tabs: DocumentTabs, row: Rect, index: Int, select: (String) -> Unit,
+    move: ((String, Int) -> Unit)?, drop: ((DocumentDrop) -> Unit)?,
 ) {
+    val owner = state
     val offset = origin
+    val doc = tabs.items[index]
+    val pitch = minOf(tabs.style.maxPitch, (row.w - tabs.reserved) / tabs.items.size)
+    val reorder = move != null && tabs.items.size > 1 && !tabs.forceCompact && pitch >= tabs.style.minPitch
     var pressedAt: Pt? = null
     var last = Pt.ZERO
+    var position = index
     var dragging = false
-    preview(key, doc.title, box, doc.id, cancel = {}, finish = {
-        if (dragging) drop(DocumentDrop(doc.id, tabs.bounds(row).tabAt(last)?.id, last + offset, !row.contains(last)))
+    fun relocate(to: Int) {
+        if (position == to) return
+        position = to
+        move?.invoke(doc.id, to)
+        owner.invalidate()
+    }
+    preview(key, doc.title, box, doc.id, cancel = { relocate(index) }, finish = {
+        if (dragging && drop != null) {
+            drop(DocumentDrop(doc.id, tabs.bounds(row).tabAt(last)?.id, last + offset, !row.contains(last)))
+            owner.invalidate()
+        }
     }) { point ->
         val start = pressedAt
         last = point
         if (start == null) {
             pressedAt = point
-            select()
-        } else if (start.distanceTo(point) >= 4.0) dragging = true
+            select(doc.id)
+            owner.invalidate()
+        } else {
+            if (start.distanceTo(point) >= 4.0) dragging = true
+            if (dragging && reorder && kotlin.math.abs(point.y - row.centerY) <= row.h) {
+                // Original press coordinates remain stable across host reorders.
+                val to = kotlin.math.floor(index + (point.x - start.x) / pitch + .5).toInt()
+                relocate(to.coerceIn(tabs.items.indices))
+            }
+        }
     }
 }
