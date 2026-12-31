@@ -75,3 +75,19 @@ e51612e72f4e9a8ed21010e9c61cc414c6976c3401739105a52d18ca4f97c861  click.exe
 ef658a7fcd1f29c3b5dca9ebfba49246defa8d44451bbe58045e431ff0c9fee9  debug.exe
 fb02308e8367cfe0f3231bc50e385f9d0e6cfe012ae191467e0f2a7e9d921093  keys.exe
 ```
+
+## Tab 分支独立验收
+
+只读导出 `08edd3f63cfa09b45b56c8296baed6ef40fa9199`，没有叠加本次输入法修改。同一份临时 Kotlin 应用分别链接两个版本，窗口客户区 420 × 220，每项高 48。会话 1 用系统按键输入，按每个键后读取语义焦点并将 EDIT 屏幕矩形换算到客户区。
+
+| 操作 | 7ecc1b1 | 08edd3f |
+| --- | --- | --- |
+| F6，再 Tab 和 Shift+Tab | 只在 B0 至 B4 循环 | 正向 B0 至 B8 再回 B0，反向次序正确 |
+| 普通 Tab 和 Shift+Tab | 只在 F0 至 F4 循环 | 双向走完 F0 至 F8，原生 EDIT 顶边与字段框一致，滚到底部时 y 为 174 |
+| 追加一行，invalidate 后立即 focus | 仍在 F0 | 新字段获焦，原生 EDIT 在 y 为 174 处 |
+| 弹窗内双向遍历 | 只到 D2，未进入背景 | 关闭按钮和 D0 至 D8 全部可达，未进入背景 |
+| pin 组字中按 Tab，再按 Esc | 保持在 F0，Esc 结束组字 | 保持在新字段，Tab 后仍在组字，Esc 结束组字 |
+
+候选临时应用第一次异常退出，系统记录 ntdll.dll+0x112f75、0xC0000374。相同文件带调试器连续三次完整通过，每次记录 67 个状态。基线 Consumer 也有同一堆错误检测位置，不能据此判定写坏堆的原因相同。
+
+会话 1 的 mingwX64Test 报 735 项通过，含 TabRevealTest 的全部 38 项。另行启用 FrameLoop，未启用独占指针两项和剪贴板一项，实跑 732 项。组装 5/5，extensions 17/17。Tab 功能可以合入，偶发的 Windows 进程异常单独跟踪。
