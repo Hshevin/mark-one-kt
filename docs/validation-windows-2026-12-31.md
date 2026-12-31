@@ -91,3 +91,25 @@ fb02308e8367cfe0f3231bc50e385f9d0e6cfe012ae191467e0f2a7e9d921093  keys.exe
 候选临时应用第一次异常退出，系统记录 ntdll.dll+0x112f75、0xC0000374。相同文件带调试器连续三次完整通过，每次记录 67 个状态。基线 Consumer 也有同一堆错误检测位置，不能据此判定写坏堆的原因相同。
 
 会话 1 的 mingwX64Test 报 735 项通过，含 TabRevealTest 的全部 38 项。另行启用 FrameLoop，未启用独占指针两项和剪贴板一项，实跑 732 项。组装 5/5，extensions 17/17。Tab 功能可以合入，偶发的 Windows 进程异常单独跟踪。
+
+## 独立窗口单键快捷键修复
+
+在同一台实机的会话 1 用 SendInput 重放。TSF 返回“微软拼音”。[独立画布创建后](../src/nativeInterop/cinterop/win32.cpp#L1069)用 ImmAssociateContext 只解除画布 HWND 的输入法关联，保存原 HIMC，在 [WM_NCDESTROY](../src/nativeInterop/cinterop/win32.cpp#L1017) 交还。画布不接收文字，原生 EDIT、其他子窗口和借用的宿主仍保留各自的关联。没有把 VK_PROCESSKEY 还原成应用命令，收到它时输入法已经接管按键，重放可能同时启动组字和快捷键。
+
+| 自有窗口探针 | 7ecc1b1 | 修复后 |
+| --- | --- | --- |
+| 中文模式在画布按 J | 收到 VK_PROCESSKEY，原键 0x4A，开始组字 | 应用收到 j，画布没有开始组字 |
+| 画布空格、回车、Ctrl+K | 应用收到全部三键 | 同左 |
+| 聚焦 EDIT，输入 pin 再按空格 | 组字并提交“平” | 同左 |
+| 退出 EDIT 再按 J | 再次开始组字 | 应用收到 j |
+| 同线程两个独立画布、原生子 EDIT | 均有关联 | 两个画布无关联，子 EDIT 保有原 HIMC |
+
+借用的 WinView 从一个宿主换到另一个再换回、关闭 Surface、借用和关闭 winToolWindow、观察宿主已有的 EDIT 前后，逐次比较原 HIMC 均相同。
+
+中间版本只解除 HIMC，首次按 J 仍会收到 VK_PROCESSKEY。此时 ImmGetContext 为空，ImmGetVirtualKey 也返回 0xE5。换用 ImmAssociateContextEx 或在 WM_SETFOCUS 再次解绑均未解决。另一次试验在每次创建 HWND 时初始化 COM 单线程单元，快捷键恢复，但顺序执行 WinWindowTest.systemAutomationClientInvokesFromAnotherThreadAndLosesTheClosedWindow 和 WinDataAccessTest.automationProvidersReachSortedRowsNativeEditAndDisclosureChildren 时，12 轮有 11 轮找不到 Documents。未改变 COM 初始化时机的对照两组各 12 轮都通过。
+
+最终只在[独立消息循环](../src/nativeInterop/cinterop/win32.cpp#L1083)首次显示窗口前初始化 COM 单线程单元，使 TSF 在首次激活时可用。已有宿主选择其他模型时不强制切换。成功初始化（含 S_FALSE）在[释放原生窗口和图形资源后](../src/nativeInterop/cinterop/win32.cpp#L1113)逐次配对释放。完整回归通过，上述两个 UIA 用例另按原顺序连续六轮通过。
+
+在编辑器里用 Ctrl+空格切换到英文，pin 直接写入，组字标志为假。回到画布后 J、空格、回车、Ctrl+K 正常。再通过编辑器切回中文，pin 恢复组字并提交。两版各三轮。正式 Consumer 的 `--modal-probe` 用系统输入连续三轮得到 `page enter 7`、`page escape 2`，下层字段未变。
+
+最终版本 mingwX64Test 报 697 通过，另行启用 FrameLoop。与 Tab 验收同样跳过两项独占指针和一项剪贴板，实跑 694。组装 5/5，MarkIStarter --native --smoke 通过，原生子控件创建和释放各两次。普通 Consumer 正常关闭一次。
