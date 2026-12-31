@@ -37,8 +37,9 @@ fun Ui.dialog(
     if (open || previous == null) registry.dialog = DialogPlan(action, root, width, scrolls)
 }
 
-internal class DialogPlan(
+internal data class DialogPlan(
     val action: DialogAction, val root: Node, val width: Double, val scrolls: ((Scene, UiState) -> Unit)?,
+    val placement: PopupPlacement? = null,
 )
 
 internal class DialogAction(
@@ -103,10 +104,11 @@ internal class Dialogs(private val state: UiState) : InputLayer {
         val area = page.viewport
         val margin = minOf(theme.space.md, area.w / 8, area.h / 8)
         val width = minOf(plan.width, area.w - 2 * margin)
-        val available = area.h - 2 * margin
+        val available = minOf(area.h - 2 * margin, plan.placement?.maxHeight ?: area.h)
         val bar = root.measurePage(scene, width, available)
         val height = minOf(root.height, available)
-        val box = Rect((area.w - width) * .5, (area.h - height) * .5, width, height)
+        val box = plan.placement?.place(area, margin, theme.space.xs, width, height)
+            ?: Rect((area.w - width) * .5, (area.h - height) * .5, width, height)
         scroll.layout(root.height, height)
         fun arrange() = root.arrange(Rect(box.x, box.y - scroll.offset, width - bar, root.height))
         arrange()
@@ -119,7 +121,7 @@ internal class Dialogs(private val state: UiState) : InputLayer {
         val frame = Frame(scene, state, page.area, page.observer, overlay = box, scroll = scroll)
         scene.beginModal(action.key.takeIf { action.open })
         scene.scope(action.key) {
-            frame.ink { fill(area, Rgba(0, 0, 0, if (theme.dark) 142 else 92)) }
+            if (plan.placement == null) frame.ink { fill(area, Rgba(0, 0, 0, if (theme.dark) 142 else 92)) }
             scene.shield("${action.id}.shade", area, action::shade)
             scene.shield("${action.id}.frame", box)
             if (action.open && scene.describing) {

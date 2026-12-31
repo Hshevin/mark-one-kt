@@ -400,3 +400,10 @@ fun Ui.exampleDocumentTabs(tabs: DocumentTabs, select: (String) -> Unit, close: 
     drop: (DocumentDrop) -> Unit) {
     documentTabs("documents", "全部文档", tabs, onSelect = select, onClose = close, onDrop = drop)
 }
+
+// anchor 使用当前页面视口坐标。批注与聚焦的字段都由应用持有。
+fun Ui.exampleAnchoredPopup(open: Boolean, anchor: Rect, note: String, dismiss: () -> Unit) {
+    anchoredPopup("comment", open, "批注", anchor, onDismiss = dismiss) {
+        text("words", note)
+    }
+}
