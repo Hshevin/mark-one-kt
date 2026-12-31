@@ -12,7 +12,10 @@ private fun CPointer<ByteVar>?.verify() {
 }
 
 /** 同一实例串行使用。创建时上传模型，设备故障后关闭并重新构造。 */
-actual class Renderer actual constructor(model: Model) : AutoCloseable {
+actual class Renderer internal constructor(model: Model, profileVendor: Int?) : AutoCloseable {
+    actual constructor(model: Model) : this(model, null)
+
+    internal val adapter: String
     private var handle: COpaquePointer? = null
     private enum class State { READY, DRAWING, CLOSED }
     private val state = AtomicInt(State.READY.ordinal)
@@ -32,13 +35,16 @@ actual class Renderer actual constructor(model: Model) : AutoCloseable {
         floor = draws.last()
         solid = draws.dropLast(1).filterNot { it.blend }
         transparent = draws.filter { it.blend }
-        samples = memScoped {
+        val info = memScoped {
             val ptr = alloc<COpaquePointerVar>()
             val count = alloc<IntVar>()
-            mk3_open(ptr.ptr, parts.size, count.ptr).verify()
+            val name = if (profileVendor != null) allocArray<ByteVar>(512) else null
+            mk3_open(ptr.ptr, parts.size, count.ptr, profileVendor ?: 0, name).verify()
             handle = ptr.value
-            count.value
+            count.value to name?.toKString().orEmpty()
         }
+        samples = info.first
+        adapter = info.second
         try {
             parts.forEachIndexed { id, part -> upload(id, part, resources) }
         } catch (e: Throwable) {

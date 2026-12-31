@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <pthread.h>
+#include <time.h>
 
 static const char vs[] =
 #include "glsl.h"
@@ -33,6 +34,7 @@ typedef struct {
   EGLenum oldApi;
   int active;
   GLuint program, white, fbo, output, attachments[3];
+  GLuint elapsed;
   GLint uniforms;
   int w, h, samples;
   Part parts[];
@@ -149,9 +151,12 @@ static int supportsFour(Renderer *r) {
     return 0;
   glBindFramebuffer(GL_FRAMEBUFFER, r->fbo);
   attachment(r->attachments[0], 1, 1, 4, GL_RGBA8, GL_COLOR_ATTACHMENT0);
-  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &color);
-  attachment(r->attachments[1], 1, 1, 4, GL_DEPTH_COMPONENT24, GL_DEPTH_ATTACHMENT);
-  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &depth);
+  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES,
+                               &color);
+  attachment(r->attachments[1], 1, 1, 4, GL_DEPTH_COMPONENT24,
+             GL_DEPTH_ATTACHMENT);
+  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES,
+                               &depth);
   return color == 4 && depth == 4 &&
          glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
@@ -219,7 +224,8 @@ static const char *setup(Renderer *r) {
     return "OpenGL sampling probe failed";
   return status();
 }
-const char *mk3_open(void **out, int count, int *samples) {
+const char *mk3_open(void **out, int count, int *samples, int vendor,
+                     char *name) {
   Renderer *r = calloc(1, sizeof(Renderer) + count * sizeof(Part));
   if (!r)
     return "EGL allocation failed";
@@ -227,6 +233,11 @@ const char *mk3_open(void **out, int count, int *samples) {
   if (error) {
     mk3_close(r);
     return error;
+  }
+  (void)vendor;
+  if (name) {
+    snprintf(name, 512, "%s", (const char *)glGetString(GL_RENDERER));
+    glGenQueries(1, &r->elapsed);
   }
   leave(r);
   for (int i = 0; i < count; i++)
@@ -320,6 +331,8 @@ const char *mk3_begin(void *handle, int w, int h, const float *clear) {
     r->h = h;
     glViewport(0, 0, w, h);
   }
+  if (r->elapsed)
+    glBeginQuery(GL_TIME_ELAPSED, r->elapsed);
   glDepthMask(GL_TRUE);
   glClearColor(clear[0], clear[1], clear[2], clear[3]);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -350,7 +363,6 @@ const char *mk3_draw(void *handle, int part, const float *q, int cull,
   return status();
 }
 const char *mk3_read(void *handle, void *pixels, int stride, double *timing) {
-  (void)timing;
   Renderer *r = handle;
   if (r->samples > 1) {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, r->output);
@@ -358,8 +370,21 @@ const char *mk3_read(void *handle, void *pixels, int stride, double *timing) {
                       GL_NEAREST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, r->output);
   }
+  struct timespec start, end;
+  if (r->elapsed) {
+    GLuint64 ns = 0;
+    glEndQuery(GL_TIME_ELAPSED);
+    glGetQueryObjectui64v(r->elapsed, GL_QUERY_RESULT, &ns);
+    timing[0] = ns * 1e-6;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+  }
   glPixelStorei(GL_PACK_ROW_LENGTH, stride / 4);
   glReadPixels(0, 0, r->w, r->h, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
+  if (r->elapsed) {
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    timing[1] = (end.tv_sec - start.tv_sec) * 1000. +
+                (end.tv_nsec - start.tv_nsec) * 1e-6;
+  }
   const char *error = status();
   leave(r);
   return error;

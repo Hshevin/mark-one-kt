@@ -34,7 +34,8 @@ struct Renderer {
   Part *parts = nullptr;
   int samples = 1, w = 0, h = 0;
   ~Renderer() { delete[] parts; }
-  HRESULT init();
+  ComPtr<ID3D11Query> frequency, start, rendered, copied;
+  HRESULT init(int vendor, char *name);
   HRESULT resize(int width, int height);
 };
 
@@ -52,10 +53,44 @@ static const char *failure(HRESULT hr, const char *fallback) {
     if (FAILED(hr_))                                                           \
       return hr_;                                                              \
   } while (0)
-HRESULT Renderer::init() {
+// Production uses the OS default hardware adapter. Only the test binary
+// supplies a vendor ID or requests timestamp queries.
+HRESULT Renderer::init(int vendor, char *name) {
+  ComPtr<IDXGIAdapter1> adapter;
+  if (vendor) {
+    ComPtr<IDXGIFactory1> factory;
+    TRY(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+    for (UINT i = 0;; i++) {
+      TRY(factory->EnumAdapters1(i, &adapter));
+      DXGI_ADAPTER_DESC1 desc{};
+      TRY(adapter->GetDesc1(&desc));
+      if (desc.VendorId == (UINT)vendor &&
+          !(desc.Flags & 2u /* DXGI_ADAPTER_FLAG_SOFTWARE */))
+        break;
+    }
+  }
   D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
-  TRY(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &level,
-                        1, D3D11_SDK_VERSION, &d, nullptr, &ctx));
+  TRY(D3D11CreateDevice(
+      adapter.Get(),
+      vendor ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
+      &level, 1, D3D11_SDK_VERSION, &d, nullptr, &ctx));
+  if (name) {
+    ComPtr<IDXGIDevice> dxgi;
+    ComPtr<IDXGIAdapter> actual;
+    DXGI_ADAPTER_DESC desc{};
+    TRY(d.As(&dxgi));
+    TRY(dxgi->GetAdapter(&actual));
+    TRY(actual->GetDesc(&desc));
+    if (!WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, 512,
+                             nullptr, nullptr))
+      return E_FAIL;
+    D3D11_QUERY_DESC query{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+    TRY(d->CreateQuery(&query, &frequency));
+    query.Query = D3D11_QUERY_TIMESTAMP;
+    TRY(d->CreateQuery(&query, &start));
+    TRY(d->CreateQuery(&query, &rendered));
+    TRY(d->CreateQuery(&query, &copied));
+  }
   UINT a = 0, b = 0;
   if (SUCCEEDED(d->CheckMultisampleQualityLevels(DXGI_FORMAT_B8G8R8A8_UNORM, 4,
                                                  &a)) &&
@@ -124,11 +159,12 @@ HRESULT Renderer::init() {
   return S_OK;
 }
 
-const char *mk3_open(void **out, int count, int *samples) {
+const char *mk3_open(void **out, int count, int *samples, int vendor,
+                     char *name) {
   auto r = new (std::nothrow) Renderer;
   if (!r)
     return "D3D11 allocation failed";
-  HRESULT hr = r->init();
+  HRESULT hr = r->init(vendor, name);
   if (FAILED(hr)) {
     delete r;
     return failure(hr, "D3D11 hardware device or shader unavailable");
@@ -215,8 +251,8 @@ const char *mk3_map(void *handle, int part, int slot, int w, int h,
   s.AddressV = modes[v];
   s.AddressW = modes[0];
   s.MaxLOD = D3D11_FLOAT32_MAX;
-  s.Filter = linear ? D3D11_FILTER_MIN_MAG_MIP_LINEAR
-                    : D3D11_FILTER_MIN_MAG_MIP_POINT;
+  s.Filter =
+      linear ? D3D11_FILTER_MIN_MAG_MIP_LINEAR : D3D11_FILTER_MIN_MAG_MIP_POINT;
   s.ComparisonFunc = D3D11_COMPARISON_NEVER;
   s.MaxAnisotropy = 1;
   hr = r->d->CreateSamplerState(&s, &m.samplers[slot]);
@@ -264,6 +300,10 @@ const char *mk3_begin(void *handle, int w, int h, const float *clear) {
     if (FAILED(hr))
       return failure(hr, "D3D11 target allocation failed");
   }
+  if (r->frequency) {
+    r->ctx->Begin(r->frequency.Get());
+    r->ctx->End(r->start.Get());
+  }
   r->ctx->ClearRenderTargetView(r->rtv.Get(), clear);
   r->ctx->ClearDepthStencilView(r->dsv.Get(), D3D11_CLEAR_DEPTH, 1, 0);
   return nullptr;
@@ -287,22 +327,57 @@ const char *mk3_draw(void *handle, int part, const float *q, int cull,
   c->DrawIndexed(m.count, 0, 0);
   return nullptr;
 }
-const char *mk3_read(void *handle, void *pixels, int stride, double *) {
+const char *mk3_read(void *handle, void *pixels, int stride, double *timing) {
   auto r = static_cast<Renderer *>(handle);
   auto c = r->ctx.Get();
   if (r->samples > 1)
     c->ResolveSubresource(r->resolve.Get(), 0, r->color.Get(), 0,
                           DXGI_FORMAT_B8G8R8A8_UNORM);
+  if (r->frequency)
+    c->End(r->rendered.Get());
   c->CopyResource(r->staging.Get(),
                   r->samples > 1 ? r->resolve.Get() : r->color.Get());
+  if (r->frequency) {
+    c->End(r->copied.Get());
+    c->End(r->frequency.Get());
+  }
   D3D11_MAPPED_SUBRESOURCE map = {};
   HRESULT hr = c->Map(r->staging.Get(), 0, D3D11_MAP_READ, 0, &map);
   if (FAILED(hr))
     return failure(hr, "D3D11 readback failed");
+  LARGE_INTEGER before, after, ticks;
+  if (r->frequency)
+    QueryPerformanceCounter(&before);
   for (int y = 0; y < r->h; y++)
     memcpy((char *)pixels + y * stride, (char *)map.pData + y * map.RowPitch,
            r->w * 4);
   c->Unmap(r->staging.Get(), 0);
+  if (r->frequency) {
+    QueryPerformanceCounter(&after);
+    QueryPerformanceFrequency(&ticks);
+    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT clock{};
+    UINT64 start, rendered, copied;
+    timing[0] = timing[1] = -1;
+    // Map waits for CopyResource, but the trailing timestamps may still be pending.
+    const DWORD deadlineStart = GetTickCount();
+    auto ready = [&](ID3D11Query *query, void *data, UINT size) {
+      HRESULT status;
+      while ((status = c->GetData(query, data, size, 0)) == S_FALSE) {
+        if (GetTickCount() - deadlineStart >= 50)
+          return false;
+        SwitchToThread();
+      }
+      return status == S_OK;
+    };
+    if (ready(r->frequency.Get(), &clock, sizeof(clock)) && !clock.Disjoint &&
+        clock.Frequency && ready(r->start.Get(), &start, sizeof(start)) &&
+        ready(r->rendered.Get(), &rendered, sizeof(rendered)) &&
+        ready(r->copied.Get(), &copied, sizeof(copied))) {
+      timing[0] = (rendered - start) * 1000. / clock.Frequency;
+      timing[1] = (copied - rendered) * 1000. / clock.Frequency +
+                  (after.QuadPart - before.QuadPart) * 1000. / ticks.QuadPart;
+    }
+  }
   hr = r->d->GetDeviceRemovedReason();
   return FAILED(hr) ? failure(hr, "D3D11 device lost") : nullptr;
 }

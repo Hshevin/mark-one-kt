@@ -17,7 +17,7 @@ private fun face(material: Material, z: Float = 0f, reverse: Boolean = false): P
 }
 
 private fun pixels(vararg parts: Part, check: (RasterImage) -> Unit) {
-    Renderer(Model(parts.toList(), bounds)).use { it.render(camera, 100, 100).use(check) }
+    testRenderer(Model(parts.toList(), bounds)).use { it.render(camera, 100, 100).use(check) }
 }
 
 class Pixels {
@@ -50,7 +50,7 @@ class Pixels {
             intArrayOf(0,4,5,5,1,0, 2,6,7,7,3,2, 1,5,6,6,2,1, 3,7,4,4,0,3))
         val cube = Model(listOf(face(red,1f), Part(sides, green), face(green,-1f,true), face(green)), bounds)
         repeat(2) {
-            val r = Renderer(cube)
+            val r = testRenderer(cube)
             r.use {
                 assertTrue(r.samples in listOf(1,4))
                 r.render(camera, 100, 100).use {
@@ -85,7 +85,7 @@ class Pixels {
     }
 
     @Test fun wireframeBackgroundAndInvalidSize() {
-        Renderer(Model(listOf(face(red)), bounds)).use { r ->
+        testRenderer(Model(listOf(face(red)), bounds)).use { r ->
             assertFailsWith<IllegalArgumentException> { r.render(camera, Int.MAX_VALUE, 1) }
             assertFailsWith<IllegalArgumentException> { r.render(camera, 8192, 8192) }
             val background = Rgba(0,255,0,128)
@@ -135,7 +135,7 @@ class Sharing {
         assertEquals(16_777_216L, plan.pixels)
         assertEquals(22_369_621L, plan.mipPixels)
         repeat(2) {
-            Renderer(model).use { r ->
+            testRenderer(model).use { r ->
                 r.render(camera, 32, 32).use { assertEquals(Rgba(255,0,0), it.pixel(16,16)) }
             }
         }
@@ -179,7 +179,7 @@ class Recovery {
         val model = Model(listOf(face(red)), bounds)
         for ((fault, message) in listOf(Renderer.Fault.ALLOCATION to "out of memory",
             Renderer.Fault.DEVICE_LOST to "device lost")) {
-            val renderer = Renderer(model)
+            val renderer = testRenderer(model)
             renderer.render(camera, 32, 32).use { assertEquals(255, it.pixel(16,16).r) }
             renderer.fault = fault
             val error = assertFailsWith<IllegalStateException> { renderer.render(camera, 64, 64) }
@@ -187,7 +187,7 @@ class Recovery {
             val closed = assertFailsWith<IllegalStateException> { renderer.render(camera, 32, 32) }
             assertContains(closed.message.orEmpty(), "closed")
             renderer.close()
-            Renderer(model).use { fresh ->
+            testRenderer(model).use { fresh ->
                 fresh.render(camera, 64, 64).use { assertEquals(Rgba(255,0,0), it.pixel(32,32)) }
             }
         }

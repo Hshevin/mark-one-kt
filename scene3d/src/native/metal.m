@@ -90,7 +90,8 @@ static const char *setup(MK3Renderer *r) {
   return r->white && r->sampler ? NULL
                                 : "Metal default texture allocation failed";
 }
-const char *mk3_open(void **out, int count, int *samples) {
+const char *mk3_open(void **out, int count, int *samples, int vendor,
+                     char *name) {
   @autoreleasepool {
     MK3Renderer *r = [MK3Renderer new];
     const char *e = setup(r);
@@ -105,6 +106,9 @@ const char *mk3_open(void **out, int count, int *samples) {
       }
       [r->parts addObject:m];
     }
+    (void)vendor;
+    if (name)
+      snprintf(name, 512, "%s", r->device.name.UTF8String);
     *samples = r->samples;
     *out = (__bridge_retained void *)r;
     return NULL;
@@ -179,7 +183,8 @@ const char *mk3_map(void *handle, int part, int slot, int w, int h,
     s.tAddressMode = modes[v];
     s.minFilter = s.magFilter =
         linear ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
-    s.mipFilter = linear ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNearest;
+    s.mipFilter =
+        linear ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNearest;
     m->samplers[slot] = [r->device newSamplerStateWithDescriptor:s];
     return m->textures[slot] && m->samplers[slot]
                ? NULL
@@ -211,7 +216,8 @@ const char *mk3_begin(void *handle, int w, int h, const float *clear) {
       [r->commands waitUntilCompleted];
       if (r->commands.status != MTLCommandBufferStatusCompleted)
         return r->commands.error.code == MTLCommandBufferErrorOutOfMemory
-                   ? "Metal mipmap out of memory" : "Metal mipmap generation failed";
+                   ? "Metal mipmap out of memory"
+                   : "Metal mipmap generation failed";
       r->commands = nil;
     }
     if (r->output.width != w || r->output.height != h || !r->depth ||

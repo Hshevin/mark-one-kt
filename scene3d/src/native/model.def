@@ -3,4 +3,4 @@ headers = model.h
 headerFilter = model.h
 linkerOpts.osx = -framework Metal -framework Foundation
 linkerOpts.linux = -lEGL -lGL
-linkerOpts.mingw = -ld3d11 -ld3dcompiler_47
+linkerOpts.mingw = -ld3d11 -ldxgi -ld3dcompiler_47
