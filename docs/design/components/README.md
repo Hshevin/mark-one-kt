@@ -26,6 +26,7 @@
 | [MotionLayer · 组合动效](MotionLayer.md) | 以自定义进度控制整组的透明度、位移、缩放与旋转。透明度为零时组内不接收输入。 |
 | [AnimatedLayout · 布局过渡](AnimatedLayout.md) | 在新旧排版矩形间平滑过渡。按当前宽度重新布局子控件，命中和读屏边界随之移动。 |
 | [Dialog · 编辑别名](Dialog.md) | 在页面之上展示一个模态对话框。保留声明并切换 open，遮罩持续到退出动画结束。 |
+| [AnchoredPopup · 锚定浮层](AnchoredPopup.md) | 在当前页面的锚点旁展示可滚动内容。anchor 相对页面视口，支持零面积的点。点击外侧或按 Esc 请求关闭。 |
 | [NativeView · 原生子视图](NativeView.md) | 在布局内放置真实平台子视图。为无宿主、无法创建及暂时不能合成的情况提供替代说明。自定义说明在屏外也可能求值。 |
 | [Form · 表单](Form.md) | 把已有的单行原生字段组成表单。显示校验提示，提交按钮和字段回车都重新检查当前对象。 |
 | [Navigation · 导航与详情](Navigation.md) | 用稳定键连接导航列表与详情，宽窗分栏，窄窗依次排列。选中项和数据由调用方持有。 |
@@ -41,10 +42,13 @@
 | [Collection · 自定义集合](Collection.md) | 为条目提供读屏集合和总数。子项按无间距纵列排列，可嵌套 layout。保留原有 ID 和页面滚动。 |
 | [NavigableCollection · 集合键盘导航](NavigableCollection.md) | 为列表或多列网格提供方向键、整行翻页和焦点揭示。只需声明可见行和相邻行，激活复用 collectionItem 的 onPress。嵌入宿主需开启 Surface.keyboardNavigation 并转交按键。 |
 | [ScrollArea · 独立滚动区](ScrollArea.md) | 在页内建立纵向滚动区。按最终可用宽高声明内容，保留子项 ID。每个区域单独持有 ScrollState。只读宿主可转交 UiState.key 和 wheel 并主动重画。 |
-| [CollectionItem · 集合项](CollectionItem.md) | 带集合位置的自定义控件。index 是整个集合的零基索引。声明可见行及上下相邻行，让读屏按需滚入相邻项。 |
+| [CollectionItem · 集合项](CollectionItem.md) | index 是全局零基索引。hit 是行内局部命中框。custom 在整行的 Scene 中自绘并可注册子操作，draw 只绘制。声明可见行和相邻行以支持读屏滚动。 |
+| [CollectionRows · 按行框布局](CollectionRows.md) | 按内容坐标放置可见行和相邻行，保留完整滚动高度。每个索引声明一个子项，rowBounds 可与视口和导航共用。 |
 | [CollectionText · 只读集合行](CollectionText.md) | 只读集合行。可分列绘制，读屏只描述一条完整名称。行不参与点击和焦点遍历，屏外相邻行只提供滚入操作。 |
 | [Control · 自定义控件](Control.md) | 自定义可操作控件。按分配宽度测高，在局部坐标绘制，点击、回车、空格和读屏使用同一个 onPress。 |
 | [RangeControl · 拖动数值](RangeControl.md) | 自定义可拖动数值控件。按起始局部坐标预览，松开提交，Esc 取消。提供键盘与读屏调节。 |
+| [SplitView · 可调分栏](SplitView.md) | 两栏共用扣除分隔条后的空间。拖动调用 onPreview，取消时传回原比例，松开、双击复位和键盘调节调用 onCommit。 |
+| [DocumentTabs · 文档标签栏](DocumentTabs.md) | 显示文档和关闭操作。窄窗列出当前文档和全部文档菜单。方向键移动焦点，空格选择，拖动时 onMove 报告目标索引，取消时回报原索引。drawTab 只绘制，关闭按钮隐藏时仍可用键盘和读屏操作。 |
 | [InputGroup · 输入分组](InputGroup.md) | 按焦点或命中接收子项未处理的按键、字段命令和滚轮。返回 false 可传给外层，子项按无间距纵列排列。 |
 | [Custom · 自绘区域](Custom.md) | 在裁剪后的局部坐标绘制画布。内部的语义和命中由绘制者通过 Scene 注册。 |
 

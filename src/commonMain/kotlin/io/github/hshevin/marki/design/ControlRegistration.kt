@@ -37,6 +37,22 @@ internal class ControlRegistration(private val frame: Frame) {
     fun range(key: String, name: String, at: Rect, input: RangeInput, enabled: Boolean, subject: String?, hint: String?) =
         scene.rangeInput(key, name, at, input, enabled, subject, hint)
 
+    val origin get() = scene.offset
+
+    fun preview(
+        id: String, name: String, at: Rect, subject: String, cancel: () -> Unit, finish: () -> Unit,
+        resizeAxis: Axis? = null, reset: (() -> Unit)? = null, move: (Pt) -> Unit,
+    ) = scene.scope(subject) {
+        scene.previewGesture(id, at, name, cancel, finish, resizeAxis, reset, move)
+    }
+
+    fun slider(
+        id: String, name: String, at: Rect, subject: String, values: ControlRange,
+        position: () -> Double, change: (Double) -> Unit,
+    ) = scene.scope(subject) {
+        scene.adjustable(id, name, at, Role.DRAG_HANDLE, values, null, position, change = change)
+    }
+
     fun editor(id: String, field: TextField, at: Rect, edit: Rect, style: FieldStyle) {
         val host = state.host
         if (host != null) host.placeField(scene, id, field, at, edit, style) { host.focus(field) }

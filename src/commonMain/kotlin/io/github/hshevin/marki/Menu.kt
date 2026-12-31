@@ -98,7 +98,7 @@ internal class MenuSession(
 
     /** The popup box in the same coordinates as [anchor] and [bounds], without laying out the
      * scroll state or registering controls. A closed menu or empty host has no area. */
-    fun frame(anchor: Rect, bounds: Rect): Rect {
+    override fun frame(anchor: Rect, bounds: Rect): Rect {
         if (closed || bounds.w <= 0 || bounds.h <= 0) return Rect(bounds.x, bounds.y, 0.0, 0.0)
         val width = minOf(252.0, (bounds.w - 16).coerceAtLeast(bounds.w / 2))
         val viewport = minOf(entries.size * ROW, (bounds.h - 72).coerceIn(0.0, 396.0))

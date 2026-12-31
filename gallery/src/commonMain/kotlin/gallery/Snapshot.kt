@@ -82,9 +82,11 @@ internal fun render(options: Options): Snapshot {
             frame()
             if (options.state !in listOf("normal", "long")) {
                 val candidates = snapshot.placements.filter { item ->
-                    val action = if (options.state == "menu") item.component == "MenuButton"
-                        else item.component in listOf("Button", "IconButton", "Switch", "MenuButton", "ListRow",
-                            "ColumnHeader", "Disclosure", "DataCell")
+                    val action = if (options.state == "menu") {
+                        // A named custom control can open a menu via ControlAction.openMenu.
+                        item.component == "MenuButton" || item.component == "Control" && item.id == options.target
+                    } else item.component in listOf("Button", "IconButton", "Switch", "MenuButton", "ListRow",
+                        "ColumnHeader", "Disclosure", "DataCell")
                     action && (item.id == options.target || item.parent != "header" && item.parent != "catalog.list")
                 }
                 val id = options.target ?: candidates.firstOrNull { p ->
@@ -103,7 +105,7 @@ internal fun render(options: Options): Snapshot {
                     }
                     "focus" -> check(surface.perform(target.serial, Act.FOCUS)) { "Cannot focus $id" }
                     "menu" -> {
-                        check(candidates.any { it.id == id } && surface.perform(target.serial, Act.PRESS)) {
+                        check(candidates.any { it.id == id } && surface.perform(target.serial, Act.PRESS) && state.menuOpen) {
                             "Cannot open menu $id"
                         }
                         state.key(Key("down"))

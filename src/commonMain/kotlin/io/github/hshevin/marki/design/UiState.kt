@@ -22,6 +22,13 @@ fun DesignSystem.content(window: Window, body: Ui.() -> Unit): WindowContent {
 class UiState(
     internal val host: Surface? = null, private val regionId: String = "ui", animate: Boolean = true,
 ) : SurfaceContent {
+    /** A standalone Controls owner can schedule a repaint for reader, key and wheel actions. */
+    constructor(regionId: String = "ui", onRedraw: () -> Unit) : this(null, regionId, false) {
+        standaloneRedraw = onRedraw
+    }
+
+    private var standaloneRedraw: (() -> Unit)? = null
+
     constructor(window: Window, regionId: String = "ui", animate: Boolean = true) :
         this(window.contentSurface, regionId, animate)
 
@@ -53,7 +60,7 @@ class UiState(
     internal var popup: Popup? = null
         private set
 
-    internal fun invalidate() { host?.invalidateContent() }
+    internal fun invalidate() { host?.invalidateContent() ?: standaloneRedraw?.invoke() }
 
     /** True from the opening action until dismissal, including the interval before the first menu paint. */
     val menuOpen: Boolean get() = popup != null && popup !== choosing && liveInputs

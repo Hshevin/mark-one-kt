@@ -387,3 +387,38 @@ fun Ui.exampleNavigableCollection(files: List<String>, revision: Long, scroll: S
         }
     }
 }
+
+// 在声明外保留比例，预览只更新画面，提交时再保存。
+fun Ui.exampleSplitView(ratio: Double, preview: (Double) -> Unit, save: (Double) -> Unit) {
+    splitView("compare", "调整文档分栏", ratio, SplitLayout(minFirst = 96.0, minSecond = 96.0),
+        onPreview = preview, onCommit = save,
+        first = { title("title", "原文") }, second = { title("title", "译文") })
+}
+
+// 原生标题栏与声明共用同一个快照。宿主在处理拖放前重新核对源文档与目标。
+fun Ui.exampleDocumentTabs(tabs: DocumentTabs, select: (String) -> Unit, close: (String) -> Unit,
+    move: (String, Int) -> Unit, drop: (DocumentDrop) -> Unit) {
+    documentTabs("documents", "全部文档", tabs, onSelect = select, onClose = close, onMove = move, onDrop = drop)
+}
+
+// anchor 使用当前页面视口坐标。批注与聚焦的字段都由应用持有。
+fun Ui.exampleAnchoredPopup(open: Boolean, anchor: Rect, note: String, dismiss: () -> Unit) {
+    anchoredPopup("comment", open, "批注", anchor, onDismiss = dismiss) {
+        text("words", note)
+    }
+}
+
+// 复用同一份行框。custom 可以使用宿主的 Scene，命中区域可与整行绘制范围不同。
+fun Ui.exampleCollectionRows(scroll: ScrollState, open: (Int) -> Unit) {
+    scrollArea("notes", "批注", scroll) { view ->
+        val box = { i: Int -> Rect(0.0, i * 56.0, view.width, 52.0) }
+        val keys = CollectionNavigation(52.0, rowBounds = box) { CollectionTarget("note-$it") }
+        navigableCollection("comments", "批注列表", 500, keys) {
+            collectionRows("rows", 28000.0, view.rows(500, 1, box), box) { i ->
+                val title = "第 ${i + 1} 条批注"
+                collectionItem("note-$i", title, i, hit = box(i).copy(y = 0.0, h = 40.0),
+                    onPress = { open(i) }, custom = { row -> label(title, row, color = theme.palette.text) })
+            }
+        }
+    }
+}

@@ -6,6 +6,7 @@ import io.github.hshevin.marki.*
  * the lifetime of a command belong to the Core implementation. */
 @FrameworkApi
 interface MenuLayer {
+    fun frame(anchor: Rect, bounds: Rect): Rect
     fun scroll(by: Double): Boolean
     fun key(event: Key, dismiss: () -> Unit, invalidate: () -> Unit): Boolean
     fun paint(

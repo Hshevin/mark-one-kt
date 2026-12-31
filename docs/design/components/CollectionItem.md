@@ -1,15 +1,15 @@
 <!-- 由 ./marki generate 从公开 API 和独立消费端生成 -->
 # CollectionItem · 集合项
 
-带集合位置的自定义控件。index 是整个集合的零基索引。声明可见行及上下相邻行，让读屏按需滚入相邻项。
+index 是全局零基索引。hit 是行内局部命中框。custom 在整行的 Scene 中自绘并可注册子操作，draw 只绘制。声明可见行和相邻行以支持读屏滚动。
 
 ```kotlin
 fun Ui.collectionItem(
     id: String, name: String, index: Int, enabled: Boolean = true, selected: Boolean = false,
     hint: String? = null, subject: String? = null, size: Size = Size.Natural,
-    measure: ControlMeasure.() -> ControlSize, onPress: ControlAction.() -> Unit,
+    measure: ControlMeasure.() -> ControlSize = { ControlSize(0.0, 0.0) }, onPress: ControlAction.() -> Unit,
     onKey: (ControlAction.(Key) -> Boolean)? = null, onWheel: ((dx: Double, dy: Double) -> Boolean)? = null,
-    draw: ControlDraw.() -> Unit,
+    hit: Rect? = null, custom: (Scene.(Rect) -> Unit)? = null, draw: ControlDraw.() -> Unit = {},
 )
 ```
 
@@ -23,11 +23,13 @@ fun Ui.collectionItem(
 | `hint` | `String?` | `null` |
 | `subject` | `String?` | `null` |
 | `size` | `Size` | `Size.Natural` |
-| `measure` | `ControlMeasure.() -> ControlSize` | 必填 |
+| `measure` | `ControlMeasure.() -> ControlSize` | `{ ControlSize(0.0, 0.0) }` |
 | `onPress` | `ControlAction.() -> Unit` | 必填 |
 | `onKey` | `(ControlAction.(Key) -> Boolean)?` | `null` |
 | `onWheel` | `((dx: Double, dy: Double) -> Boolean)?` | `null` |
-| `draw` | `ControlDraw.() -> Unit` | 必填 |
+| `hit` | `Rect?` | `null` |
+| `custom` | `(Scene.(Rect) -> Unit)?` | `null` |
+| `draw` | `ControlDraw.() -> Unit` | `{}` |
 
 ## 可编译用例
 

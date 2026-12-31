@@ -24,7 +24,7 @@ fun Ui.reader(side: ScrollState, pages: ScrollState, chapters: Ui.() -> Unit, bo
 - 内容声明发生在外层分配尺寸后，每次布局一次。`ScrollViewport.bounds` 相对本次 `UiState.paint` 的内容原点，`width`、`height` 是可用尺寸，已预留宽 10 个逻辑单位的滚动条槽，极窄时至多留四分之一。`offset` 是声明时的滚动位置。若要嵌入另一个宿主，可通过 `LayoutObserver.placed` 取分配位置，观察器的 `bounds` 包含传给 `paint` 的原点。
 - 滚轮先交给命中位置的最内层，不能再滚动时交给祖先，最后交给页面或宿主。子内容、命中、读屏和字段注册共用同一裁剪范围。指针拖动滚动条时按 Esc 恢复。页面弹层使用自己的输入优先级。
 
-**只读面板**　使用 `Controls.scene` 和 `UiState(animate = false)` 时，可由宿主转交 `ui.key(event)` 和 `ui.wheel(point, dx, dy, false)`，然后主动安排绘制。滚轮使用场景根坐标和逻辑单位。在没有焦点或此前目标时，优先交给唯一的列表或表格。没有这类控件且只有一个可见、可滚动的区域时，它可以接收首个翻页键。多个区域并列时先让滚轮选定其中一个。完整的 F6 导航、原生编辑和延后激活需要挂载到 `Surface`。
+**只读面板**　使用 `Controls.scene` 和 `UiState(animate = false)` 时，可由宿主转交 `ui.key(event)` 和 `ui.wheel(point, dx, dy, false)`，然后主动安排绘制。也可以用 `UiState(onRedraw = { controls.invalidateSemantics(); redraw() })` 同时接收读屏滚动、按键和滚轮触发的重画请求。滚轮使用场景根坐标和逻辑单位。在没有焦点或此前目标时，优先交给唯一的列表或表格。没有这类控件且只有一个可见、可滚动的区域时，它可以接收首个翻页键。多个区域并列时先让滚轮选定其中一个。完整的 F6 导航、原生编辑和延后激活需要挂载到 `Surface`。
 
 ## 只声明可见行和相邻行
 
@@ -50,7 +50,9 @@ val keys = CollectionNavigation(
 ) { index -> CollectionTarget(ids[index], subject = subjects[index], enabled = enabled(index)) }
 ```
 
-`rowBounds` 的参数是行号，使用矩形的 y 和高度。传给导航时相对集合顶部，传给 `viewport.rows` 时相对滚动内容顶部。若集合前还有固定内容，取可见行时加上这段内容的高度。等高模式将 `rowHeight`、`rowGap`、`top` 分开传入。传入 `rowBounds` 后以实际位置为准，`rowHeight` 仍需为正。
+[collectionRows](components/CollectionRows.md) 可以直接根据这些矩形放置可见行。`collectionItem(hit = …, custom = …)` 可以保留宿主整行自绘，同时缩小点击和读屏区域。完整用例见[阅读器迁移](migration.md)。
+
+等宽网格的 `rowBounds` 参数是行号，使用矩形的 y 和高度。每行列数不同时保持 `columns = 1`，按顺序提供每个条目的矩形。相同 y 的条目从左到右排列，上下键移动到相邻行内横向中心最近的可用项。传给导航时相对集合顶部，传给 `viewport.rows` 时相对滚动内容顶部。若集合前还有固定内容，取可见行时加上这段内容的高度。等高模式将 `rowHeight`、`rowGap`、`top` 分开传入。传入 `rowBounds` 后以实际位置为准，`rowHeight` 仍需为正。
 
 ## 键盘焦点、选择与激活
 

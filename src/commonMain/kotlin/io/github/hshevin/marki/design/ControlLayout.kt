@@ -21,7 +21,7 @@ internal open class ControlEntry(
         list += child
     }
 
-    fun place(at: Rect, layer: GroupLayer?, motion: Boolean) {
+    open fun place(at: Rect, layer: GroupLayer?, motion: Boolean) {
         box = at
         clips = layer != null || motion
         hidden = layer?.exiting == true || layer?.pose?.hidden == true

@@ -31,17 +31,20 @@ internal fun Ui.declareCollection(
     try { child(node).content() } finally { registry.collection = outer }
 }
 
-/** 带集合位置的自定义控件。index 是整个集合的零基索引。声明可见行及上下相邻行，让读屏按需滚入相邻项。 */
+/** index 是全局零基索引。hit 是行内局部命中框。custom 在整行的 Scene 中自绘并可注册子操作，draw 只绘制。声明可见行和相邻行以支持读屏滚动。 */
 fun Ui.collectionItem(
     id: String, name: String, index: Int, enabled: Boolean = true, selected: Boolean = false,
     hint: String? = null, subject: String? = null, size: Size = Size.Natural,
-    measure: ControlMeasure.() -> ControlSize, onPress: ControlAction.() -> Unit,
+    measure: ControlMeasure.() -> ControlSize = { ControlSize(0.0, 0.0) }, onPress: ControlAction.() -> Unit,
     onKey: (ControlAction.(Key) -> Boolean)? = null, onWheel: ((dx: Double, dy: Double) -> Boolean)? = null,
-    draw: ControlDraw.() -> Unit,
+    hit: Rect? = null, custom: (Scene.(Rect) -> Unit)? = null, draw: ControlDraw.() -> Unit = {},
 ) {
-    val member = member(id, name, index, Role.ITEM, enabled, selected, hint, subject)
-    control(null, id, name, Role.ITEM, enabled, selected, hint, subject, size, measure, onPress, onKey, onWheel,
-        member, draw)
+    require(hit == null || hit.right.isFinite() && hit.bottom.isFinite() && hit.w > 0 && hit.h > 0)
+    val member = member(id, name, index, Role.ITEM, enabled, selected, hint, subject, hit)
+    measuredControl(id, "CollectionItem", name, null, Role.ITEM, enabled, selected, subject, size, measure,
+        draw, member, custom) { entry, at ->
+        action(entry, at, name, selected, hint, member, onPress, onKey, onWheel)
+    }
 }
 
 /** 只读集合行。可分列绘制，读屏只描述一条完整名称。行不参与点击和焦点遍历，屏外相邻行只提供滚入操作。 */
@@ -60,7 +63,7 @@ fun Ui.collectionText(
 
 private fun Ui.member(
     id: String, name: String, index: Int, role: Role, enabled: Boolean,
-    selected: Boolean, hint: String?, subject: String?,
+    selected: Boolean, hint: String?, subject: String?, hit: Rect? = null,
 ): CollectionMember {
     require(name.isNotBlank()) { "Give the item a readable name" }
     val scope = requireNotNull(registry.collection) { "Declare an item inside a collection" }
@@ -71,7 +74,7 @@ private fun Ui.member(
     require(index in 0 until list.count && scope.indices.add(index)) {
         "Invalid or duplicate index $index in '${list.id}' (count ${list.count})"
     }
-    val member = CollectionMember(ids[id], list.id, index, list.count, name, role, enabled, selected, hint, subject)
+    val member = CollectionMember(ids[id], list.id, index, list.count, name, role, enabled, selected, hint, subject, hit)
     list.items[member.id] = member
     return member
 }
@@ -84,7 +87,15 @@ internal class CollectionScope(val list: ItemCollection, val region: Region?) {
 internal class CollectionMember(
     id: String, parent: String, val index: Int, val count: Int, val name: String, role: Role, enabled: Boolean,
     val selected: Boolean, val hint: String?, subject: String?,
-) : ControlEntry(id, role, subject, parent = parent, enabled = enabled)
+    private val hit: Rect? = null,
+) : ControlEntry(id, role, subject, parent = parent, enabled = enabled) {
+    override fun place(at: Rect, layer: GroupLayer?, motion: Boolean) {
+        // Traversal, pointer activation, menu anchors and reader neighbors use the same clip.
+        val target = if (hit == null) at else hit.translate(at.x, at.y).intersection(at)
+            ?: Rect(at.x, at.y, 0.0, 0.0)
+        super.place(target, layer, motion)
+    }
+}
 
 internal class ItemCollection(val id: String, private val name: String, val count: Int) {
     val items = mutableMapOf<String, CollectionMember>()
@@ -109,7 +120,7 @@ internal class ItemCollection(val id: String, private val name: String, val coun
                     layer.pose != MotionPose.Identity)) return
             val member = items[node.id]
             if (member != null) {
-                val at = node.bounds.intersection(clip) ?: return
+                val at = member.box.intersection(clip) ?: return
                 if (at.right <= left || at.left >= right) return
                 when {
                     at.bottom <= visible.top - scene.offset.y -> above.include(node.id, member, at)

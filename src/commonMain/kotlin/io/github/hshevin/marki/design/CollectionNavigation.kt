@@ -11,6 +11,8 @@ data class CollectionTarget(val id: String, val subject: String? = null, val ena
 
 /** Row-major, zero-based navigation. [rowHeight] excludes [rowGap]. For unequal rows
  * [rowBounds] supplies their actual y and height relative to the collection instead.
+ * With columns = 1, equal top coordinates in [rowBounds] form a visual line of
+ * variable-width cells. Supply one rectangle per item, sorted by top then left.
  * Use a stable, immutable [revision] for the current ordering and filter. */
 class CollectionNavigation(
     val rowHeight: Double, val columns: Int = 1, val rowGap: Double = 0.0, val top: Double = 0.0,
@@ -28,6 +30,37 @@ class CollectionNavigation(
         return at
     }
 
+    /** Binary-search the adjacent line, then inspect only that line's enabled cells.
+     * Preserve ordinary single-column skipping when neither line is a grid. */
+    private fun adjacent(current: Int, count: Int, step: Int): Int? {
+        val origin = row(current)
+        val neighbor = current + step
+        if (neighbor !in 0 until count) return current
+        val sameLine = row(neighbor).top == origin.top
+        val index = when {
+            !sameLine -> neighbor
+            step > 0 -> firstRow(count) { row(it).top > origin.top }
+            else -> firstRow(count) { row(it).top >= origin.top } - 1
+        }
+        if (index !in 0 until count) return current
+        val top = row(index).top
+        if (!sameLine && (index + step !in 0 until count || row(index + step).top != top)) return null
+        var best = current
+        var distance = Double.POSITIVE_INFINITY
+        var i = index
+        while (i in 0 until count) {
+            val cell = row(i)
+            if (cell.top != top) break
+            val dx = kotlin.math.abs(cell.centerX - origin.centerX)
+            if (dx < distance && item(i).enabled) {
+                distance = dx
+                best = i
+            }
+            i += step
+        }
+        return best
+    }
+
     internal fun next(key: String, current: Int, count: Int, height: Double): Int {
         val last = count - 1
         val step = if (key == "left" || key == "up" || key == "pageUp" || key == "end") -1 else 1
@@ -43,6 +76,7 @@ class CollectionNavigation(
             "end" -> last
             "left", "right" -> current + step
             "up", "down" -> {
+                if (columns == 1 && rowBounds != null) adjacent(current, count, step)?.let { return it }
                 val line = start + step
                 if (line !in 0..lastRow) return current
                 cell(line)
