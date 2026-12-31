@@ -28,7 +28,7 @@ class EmbeddedRefreshTest {
 
         fun scene(body: Scene.() -> Unit) {
             val render = { hits: MutableList<Hit>, hover: String?, pressed: String? ->
-                val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, hover, pressed)
+                val scene = Scene(canvas, theme.palette, 1.0, hits, hover, pressed)
                 view.describe(scene, area) { scene.body() }
             }
             if (retained) view.frameRetained(1.0, null, render) else view.frame(1.0, render)
@@ -362,7 +362,7 @@ class EmbeddedRefreshTest {
         for (remount in listOf(false, true)) {
             draw(page)
             if (remount) view.focus(field)
-            else view.focus(field, area, FieldStyle(false, palette.paper, palette.text))
+            else view.focus(field, area, FieldStyle(false, palette.surface, palette.text))
             assertSame(field, view.editing)
             val old = editToken
             if (remount) scene {
@@ -414,7 +414,7 @@ class EmbeddedRefreshTest {
         view.enableSemantics()
         fun render() = scene {
             item("first", Rect(0.0, 0.0, 52.0, 20.0), "First", role = Role.BUTTON) { before++ }
-            view.field(this, prior, Rect(0.0, 24.0, 160.0, 32.0), FieldStyle(false, palette.paper, palette.text))
+            view.field(this, prior, Rect(0.0, 24.0, 160.0, 32.0), FieldStyle(false, palette.surface, palette.text))
             owner.paint(this, Rect(0.0, 60.0, 420.0, 200.0), theme) {
                 region("box", Unit) {
                     button("gone", "Gone", enabled = enabled.value) { fail("revoked action") }

@@ -18,7 +18,7 @@ class EmbeddedPicker(
     val accessibility: AccessibilitySource get() = controls
     private var editing: ColorInput? = null
 
-    fun draw(canvas: Canvas, colors: Colors, density: Double, bounds: Rect, panel: Rect) {
+    fun draw(canvas: Canvas, colors: SceneStyle, density: Double, bounds: Rect, panel: Rect) {
         val scene = controls.scene(canvas, colors, density)
         controls.describe(scene, bounds) {
             scene.colorPicker("ink", panel, picker) { input, rect ->

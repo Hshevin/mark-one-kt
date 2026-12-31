@@ -10,7 +10,7 @@ class LayoutPolicyTest {
     }
 
     private fun draw(width: Double, policy: LayoutPolicy, height: Double = 500.0): Trace {
-        val scene = Scene(canvas, theme.palette.colors(), 1.25, mutableListOf(), null, null)
+        val scene = Scene(canvas, theme.palette, 1.25, mutableListOf(), null, null)
         val trace = Trace()
         UiState().paint(scene, Rect(9.0, 7.0, width, height), theme, trace) {
             layout("container", policy) {
@@ -90,7 +90,7 @@ class LayoutPolicyTest {
                 checked++
             }
         }
-        val scene = Scene(canvas, theme.palette.colors(), 1.25, mutableListOf(), null, null)
+        val scene = Scene(canvas, theme.palette, 1.25, mutableListOf(), null, null)
         UiState().paint(scene, Rect(0.0, 0.0, 100.0, 200.0), theme) {
             layout("outer", parent) { layout("inner", child) {} }
         }
@@ -137,7 +137,7 @@ class LayoutPolicyTest {
         }
         fun render() {
             hits.clear()
-            val scene = Scene(canvas, theme.palette.colors(), 1.25, hits, null, null)
+            val scene = Scene(canvas, theme.palette, 1.25, hits, null, null)
             ui.paint(scene, Rect(10.0, 5.0, 220.0, 100.0), theme) {
                 region("fixed", Unit) {
                     layout("rail", policy) { button("ok", "Confirm") {} }
@@ -163,7 +163,7 @@ class LayoutPolicyTest {
     @Test fun clippedControlsKeepReaderAndPointerGeometryTogether() {
         val controls = Controls {}
         controls.enableSemantics()
-        val scene = controls.scene(canvas, theme.palette.colors(), 1.25)
+        val scene = controls.scene(canvas, theme.palette, 1.25)
         val box = Rect(50.0, 24.0, 400.0, 220.0)
         val policy = LayoutPolicy { s ->
             s.measure(0, 80.0)

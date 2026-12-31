@@ -45,7 +45,7 @@ class SurfaceRegionsTest {
             }
         }
         fun render(canvas: Canvas, scale: Double) = surface.frame(scale) { hits, over, held ->
-            val scene = Scene(canvas, theme.palette.colors(), scale, hits, over, held)
+            val scene = Scene(canvas, theme.palette, scale, hits, over, held)
             surface.describe(scene, area) { scene.frame() }
         }
         fun draw() = render(MeasuredCanvas(), 1.25)

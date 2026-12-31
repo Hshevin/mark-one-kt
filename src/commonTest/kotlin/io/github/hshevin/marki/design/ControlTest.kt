@@ -10,7 +10,7 @@ class ControlTest {
         val ui = UiState()
         fun paint(width: Double = 170.0, height: Double = 220.0, body: Ui.() -> Unit): Trace {
             hits.clear()
-            val scene = Scene(canvas, Scheme.light.colors(), 1.25, hits, null, null)
+            val scene = Scene(canvas, Scheme.light, 1.25, hits, null, null)
             val trace = Trace()
             try { ui.paint(scene, Rect(10.5, 6.25, width, height), Theme(false), trace, body) }
             finally { assertEquals(0, canvas.recording.depth) }
@@ -109,7 +109,7 @@ class ControlTest {
             val area = Rect(5.25, 7.5, 145.0, 176.0)
             val hits = mutableListOf<Hit>()
             offscreen((160 * scale).toInt(), (194 * scale).toInt(), scale) { canvas ->
-                val scene = Scene(canvas, Scheme.light.colors(), scale, hits, null, null)
+                val scene = Scene(canvas, Scheme.light, scale, hits, null, null)
                 scene.fill(Rect(0.0, 0.0, 160.0, 194.0), background)
                 UiState().paintOverlay(scene, area, area, Theme(false)) {
                     control("sample", "Sample", measure = { ControlSize(68.0, 40.0) }, onPress = {}) {

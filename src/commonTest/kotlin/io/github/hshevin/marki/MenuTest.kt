@@ -21,7 +21,7 @@ class MenuTest {
 
     private fun frame(
         state: MenuSession, area: Rect = bounds, at: Rect = anchor,
-        canvas: Canvas = TestCanvas(), colors: Colors = palette,
+        canvas: Canvas = TestCanvas(), colors: SceneStyle = palette,
     ): List<SemanticNode> {
         controls.enableSemantics()
         val scene = controls.scene(canvas, colors, 1.5)
@@ -320,7 +320,10 @@ class MenuTest {
             val normal = Rgba(tone, tone, tone)
             val disabled = Rgba(128, 128, 128)
             val danger = Rgba(202, 44, 45)
-            val colors = Colors(normal, normal, normal, disabled, normal, normal, normal, normal, normal, normal, danger)
+            val colors = object : SceneStyle by SceneStyle(normal, normal, normal) {
+                override val disabled = disabled
+                override val danger = danger
+            }
             frame(state, canvas = canvas, colors = colors)
             assertEquals(disabled, ink["锁定"])
             assertEquals(disabled, ink["只读"])

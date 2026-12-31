@@ -46,7 +46,7 @@ internal class Hint(private val surface: Surface) {
         val box = Rect(x.coerceIn(bounds.left + 4, bounds.right - width - 4),
             y.coerceIn(bounds.top + 4, bounds.bottom - 30), width, 26.0)
         scene.rounded(box, scene.colors.outline, 5.0)
-        scene.rounded(box.outset(-1.0), scene.colors.paper, 4.0)
+        scene.rounded(box.outset(-1.0), scene.colors.surface, 4.0)
         scene.label(at.text, box.outset(-4.0), 12.0, center = true)
     }
 }

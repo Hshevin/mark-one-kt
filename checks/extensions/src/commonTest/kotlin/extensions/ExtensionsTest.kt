@@ -38,7 +38,7 @@ class ExtensionsTest {
             val bounds = Rect(8.25, 6.5, width, height)
             return offscreen(((width + 20) * scale).toInt(), ((height + 20) * scale).toInt(), scale) { canvas ->
                 surface.frame(scale) { hits, hover, pressed ->
-                    val scene = Scene(canvas, theme.palette.colors(), scale, hits, hover, pressed)
+                    val scene = Scene(canvas, theme.palette, scale, hits, hover, pressed)
                     surface.describe(scene, bounds) { ui.paint(scene, bounds, theme, body = body) }
                 }
             }.use { it.copyRgba() }

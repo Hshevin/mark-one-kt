@@ -9,7 +9,7 @@ class WindowOptions(
     val height: Int = 600,
     val minWidth: Int = 380,
     val minHeight: Int = 300,
-    val colors: (dark: Boolean) -> Colors,
+    val colors: (dark: Boolean) -> SceneStyle = { if (it) SceneStyle.dark else SceneStyle.light },
 ) {
     private val originalTitle = title
     internal var liveTitle: (() -> String)? = null
@@ -243,13 +243,13 @@ class Window internal constructor(
 
     /** Register the field for this frame. Registration order also defines Tab navigation. */
     fun field(scene: Scene, field: TextField, box: Rect,
-              style: FieldStyle = FieldStyle(dark, scene.colors.paper, scene.colors.text)) {
+              style: FieldStyle = FieldStyle(dark, scene.colors.surface, scene.colors.text)) {
         val visible = surface.field(scene, field, box, style) ?: return
         scene.fill(box, style.background)
         if (field === surface.editing) return
         scene.inside(box) {
             if (field.text.isEmpty()) {
-                scene.label(field.label, Rect(4.0, 0.0, box.w - 8, minOf(26.0, box.h)), 14.0, scene.colors.secondary)
+                scene.label(field.label, Rect(4.0, 0.0, box.w - 8, minOf(26.0, box.h)), 14.0, scene.colors.muted)
             } else {
                 val line = minOf(24.0, box.h)
                 val rows = if (field.multiline) (box.h / line).toInt().coerceAtLeast(1) else 1

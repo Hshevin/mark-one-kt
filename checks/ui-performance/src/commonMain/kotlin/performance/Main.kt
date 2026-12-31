@@ -69,7 +69,7 @@ private class Client(page: Page) : AutoCloseable {
         val pixels = offscreen(view.pixelWidth, (view.height * view.scale).toInt(), view.scale) { native ->
             val canvas = calls?.wrap(native as DrawingCanvas) ?: native
             surface.frame(view.scale) { targets, hover, down ->
-                val scene = Scene(canvas, view.theme.palette.colors(), view.scale, targets, hover, down)
+                val scene = Scene(canvas, view.theme.palette, view.scale, targets, hover, down)
                 surface.describe(scene, view.bounds) {
                     ui.paint(scene, view.bounds, view.theme, observer) { content.draw(this, view) }
                 }

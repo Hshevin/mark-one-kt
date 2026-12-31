@@ -21,7 +21,7 @@ internal class Trace : LayoutObserver {
 
 class LayoutTest {
     private val canvas = MeasuredCanvas()
-    private val colors = Scheme.light.colors()
+    private val colors = Scheme.light
     private val hits = mutableListOf<Hit>()
     private val scene = Scene(canvas, colors, 1.25, hits, null, null)
     private val ui = UiState()

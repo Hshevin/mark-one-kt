@@ -12,7 +12,7 @@ class GtkSplitCursorTest {
         var painted = 0
         var locked = false
         val ink = Rgba(0, 0, 0)
-        val colors = Colors(ink, ink, ink, ink, ink, ink, ink, ink, ink, ink, ink)
+        val colors = SceneStyle(ink, ink, ink)
         lateinit var view: GtkView
         view = GtkView(object : SurfaceContent {}, { view.queueDraw() }, { cr, width, height, scale, _ ->
             val bounds = Rect(0.0, 0.0, width, height)

@@ -26,7 +26,7 @@ class IdScopeTest {
     private fun paint(body: Ui.() -> Unit) {
         host.enableSemantics()
         host.frame(1.25) { hits, over, down ->
-            val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.25, hits, over, down)
+            val scene = Scene(MeasuredCanvas(), theme.palette, 1.25, hits, over, down)
             host.describe(scene, box) { scene.scope("workspace") { state.paint(scene, box, theme, body = body) } }
         }
     }

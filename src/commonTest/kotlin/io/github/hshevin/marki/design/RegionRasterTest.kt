@@ -21,7 +21,7 @@ class RegionRasterTest {
                     return native.labelWidth(words, size, strong)
                 }
             }
-            val scene = Scene(canvas, background.palette.colors(), 1.25, mutableListOf(), null, null)
+            val scene = Scene(canvas, background.palette, 1.25, mutableListOf(), null, null)
             val area = Rect(0.0, 0.0, width / 1.25, height / 1.25)
             controls = scene.describeControls {
                 page.paint(scene, area, background) {

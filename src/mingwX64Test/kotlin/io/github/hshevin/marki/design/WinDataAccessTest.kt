@@ -35,7 +35,7 @@ class WinDataAccessTest {
             fun frame() {
                 host.paint(LayoutCanvas, box, 1.5, null) {
                     host.surface.frame(1.5) { targets, hover, down ->
-                        val scene = Scene(LayoutCanvas, theme.palette.colors(), 1.5, targets, hover, down)
+                        val scene = Scene(LayoutCanvas, theme.palette, 1.5, targets, hover, down)
                         host.surface.describe(scene, box) {
                             ui.paint(scene, box, theme) {
                                 table("grid", "Documents", data, Size(height = 146.0))

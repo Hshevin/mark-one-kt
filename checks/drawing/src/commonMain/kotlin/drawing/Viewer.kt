@@ -5,12 +5,10 @@ import io.github.hshevin.marki.*
 private val cream = Rgba(249, 247, 239)
 private val night = Rgba(17, 41, 48)
 
-internal fun palette(dark: Boolean): Colors {
+internal fun palette(dark: Boolean): SceneStyle {
     val paper = if (dark) night else cream
     val ink = if (dark) cream else night
-    val soft = if (dark) Rgba(178, 201, 202) else Rgba(68, 91, 91)
-    return Colors(paper, ink, soft, soft, soft, soft, ink.withAlpha(24), ink.withAlpha(48),
-        ink, paper, Rgba(196, 75, 54))
+    return SceneStyle(paper, ink, ink)
 }
 
 private fun frame(r: Rect, radius: Double) = VectorPath {
@@ -71,11 +69,11 @@ internal class Viewer(private val source: RasterImage, private val changed: () -
     }
 
     fun paint(scene: Scene, bounds: Rect) = with(scene) {
-        fill(bounds, colors.paper)
+        fill(bounds, colors.surface)
         val margin = if (bounds.w < 480) 14.0 else 24.0
         val right = bounds.right - margin
         val view = Rect(margin, 70.0, bounds.w - 2 * margin, bounds.h - 120.0)
-        val on = colors.strong
+        val on = colors.accent
         val fit = maxOf(view.w / source.width, view.h / source.height)
         val w = view.w / fit
         val h = view.h / fit
@@ -102,7 +100,7 @@ internal class Viewer(private val source: RasterImage, private val changed: () -
                     val detail = Rect(pixel.x - half, pixel.y - half, half * 2, half * 2)
                     val box = Rect(point.x - radius, point.y - radius, radius * 2, radius * 2)
                     clipped(rim) {
-                        fill(box, colors.paper)
+                        fill(box, colors.surface)
                         image(source, box, detail)
                     }
                     stroke(rim, night.withAlpha(80), 9.0)
@@ -117,11 +115,11 @@ internal class Viewer(private val source: RasterImage, private val changed: () -
             }
         }
         val note = if (magnify) "2×   Drag or use arrow keys" else "L   Toggle lens"
-        label(note, Rect(margin, view.bottom, view.w, 46.0), 13.0, colors.secondary)
+        label(note, Rect(margin, view.bottom, view.w, 46.0), 13.0, colors.muted)
         if (view.w > 420) {
             val size = "${source.width} × ${source.height} px"
             val width = (fixedWidth(size, 13.0) ?: 152.0) + 3
-            fixed(size, Rect(right - width, view.bottom, width, 46.0), 13.0, colors.secondary)
+            fixed(size, Rect(right - width, view.bottom, width, 46.0), 13.0, colors.muted)
         }
     }
 }

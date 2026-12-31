@@ -23,7 +23,7 @@ class BitmapTest {
                 val theme = Theme(dark)
                 host.enableSemantics()
                 fun frame() = host.frame(scale) { targets, over, down ->
-                    val scene = Scene(canvas, theme.palette.colors(), scale, targets, over, down)
+                    val scene = Scene(canvas, theme.palette, scale, targets, over, down)
                     host.describe(scene, Rect(0.0, 0.0, 400.0, 248.0)) {
                         scene.inside(region) { state.paint(scene, bounds, theme) {} }
                     }
@@ -44,7 +44,7 @@ class BitmapTest {
         for (scale in listOf(1.0, 1.25, 2.0)) {
             bitmap((480 * scale).toInt(), (240 * scale).toInt(), scale, null) { canvas ->
                 val theme = Theme(false)
-                val scene = Scene(canvas, theme.palette.colors(), scale, mutableListOf(), null, null)
+                val scene = Scene(canvas, theme.palette, scale, mutableListOf(), null, null)
                 assertTrue(assertNotNull(scene.labelWidth("文件 Wi")) > 0.0)
                 assertTrue(assertNotNull(scene.labelWidth("WW")) > assertNotNull(scene.labelWidth("ii")))
                 val items = scene.describeControls {

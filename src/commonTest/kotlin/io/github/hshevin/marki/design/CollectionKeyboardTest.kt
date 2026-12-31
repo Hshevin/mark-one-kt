@@ -122,7 +122,7 @@ class CollectionKeyboardTest {
             drawn.clear()
             if (window != null) window.paint(canvas, area, scale, false)
             else surface.frame(scale) { hits, hover, down ->
-                val scene = Scene(canvas, theme.palette.colors(), scale, hits, hover, down)
+                val scene = Scene(canvas, theme.palette, scale, hits, hover, down)
                 surface.describe(scene, area) { ui.paint(scene, area, theme, body = body) }
             }
         }

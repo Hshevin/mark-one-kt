@@ -42,11 +42,6 @@ internal object LayoutCanvas : Canvas {
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) {}
 }
 
-class Colors(
-    val paper: Rgba, val text: Rgba, val secondary: Rgba, val disabled: Rgba, val hairline: Rgba,
-    val outline: Rgba, val hover: Rgba, val pressed: Rgba, val strong: Rgba, val onStrong: Rgba, val danger: Rgba,
-)
-
 // For renderers that supply advances per UTF-16 unit. Clip only between complete graphemes.
 inline fun fitLine(
     words: String, width: Double, advances: (String) -> DoubleArray, next: (String, Int) -> Int,

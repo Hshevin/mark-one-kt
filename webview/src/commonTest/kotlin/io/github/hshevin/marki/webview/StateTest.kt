@@ -11,7 +11,7 @@ class StateTest {
         val state = WebViewState("<title>Unavailable in a snapshot</title>")
         try {
             offscreen(280, 180) { canvas ->
-                val scene = Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+                val scene = Scene(canvas, theme.palette, 1.0, mutableListOf(), null, null)
                 val nodes = scene.describeControls {
                     ui.paint(scene, Rect(0.0, 0.0, 280.0, 180.0), theme) {
                         webView("help", state, "Documentation", Size(height = 128.0)) { page, host ->

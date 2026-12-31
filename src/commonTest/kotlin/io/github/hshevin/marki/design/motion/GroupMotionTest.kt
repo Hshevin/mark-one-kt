@@ -32,7 +32,7 @@ class GroupMotionTest {
         val scale = density.toDouble()
         return offscreen(144 * density, 112 * density, scale) { canvas ->
             host.frame(scale) { hits, hover, down ->
-                val scene = Scene(canvas, style.palette.colors(), scale, hits, hover, down)
+                val scene = Scene(canvas, style.palette, scale, hits, hover, down)
                 host.describe(scene, panel) { view.paint(scene, panel, style, body = body) }
             }
         }

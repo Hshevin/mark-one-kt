@@ -90,7 +90,7 @@ class TimingTest {
         var now = 0L
         val state = UiState(MotionClock { now })
         val theme = Theme(false)
-        val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.0, mutableListOf(), null, null)
+        val scene = Scene(MeasuredCanvas(), theme.palette, 1.0, mutableListOf(), null, null)
         val results = mutableMapOf<String, Double>()
         val key = StableKey<Pair<String, Double>>("track") { it.first }
         var color = Rgba(0, 0, 0)

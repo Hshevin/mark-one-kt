@@ -40,7 +40,7 @@ class MacTextMeasurementsTest {
         val ui = UiState()
         fun render(): TextMeasurementEnvironment {
             offscreen(160, 40) { canvas ->
-                val scene = Scene(canvas, Scheme.light.colors(), 1.0, mutableListOf(), null, null)
+                val scene = Scene(canvas, Scheme.light, 1.0, mutableListOf(), null, null)
                 ui.paint(scene, Rect(0.0, 0.0, 160.0, 40.0), Theme(false)) { text("caption", "System") }
             }.close()
             return assertNotNull(ui.textMeasurements.environment)

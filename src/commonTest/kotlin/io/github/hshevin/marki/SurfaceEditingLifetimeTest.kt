@@ -21,7 +21,7 @@ class SurfaceEditingLifetimeTest {
     }
 
     private val box = Rect(12.0, 20.0, 120.0, 32.0)
-    private val style = FieldStyle(false, palette.paper, palette.text)
+    private val style = FieldStyle(false, palette.surface, palette.text)
 
     @Test fun replacingTheSameObjectDuringNativeDetachIsAnIndependentEdit() {
         val peer = Peer()

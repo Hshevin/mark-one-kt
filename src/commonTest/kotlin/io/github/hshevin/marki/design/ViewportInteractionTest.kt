@@ -41,7 +41,7 @@ class ViewportInteractionTest {
     private fun paint(layout: Boolean = false): List<String> {
         val canvas = MeasuredCanvas()
         val draw = { hits: MutableList<Hit>, hover: String?, down: String? ->
-            val scene = Scene(canvas, theme.palette.colors(), 1.25, hits, hover, down)
+            val scene = Scene(canvas, theme.palette, 1.25, hits, hover, down)
             scene.layoutOnly = layout
             host.describe(scene, bounds) { ui.paint(scene, bounds, theme, body = body) }
         }
@@ -234,7 +234,7 @@ class ViewportInteractionTest {
                 }
             }
             host.frame(1.0) { hits, hover, pressed ->
-                val scene = Scene(output, theme.palette.colors(), 1.0, hits, hover, pressed)
+                val scene = Scene(output, theme.palette, 1.0, hits, hover, pressed)
                 host.describe(scene, view) {
                     ui.paint(scene, page, theme, trace) {
                         for ((i, child) in views.withIndex()) {
@@ -277,7 +277,7 @@ class ViewportInteractionTest {
         val view = Rect(0.0, 0.0, 180.0, 80.0)
         var fallbacks = 0
         fun draw(show: Boolean) = offscreen(180, 80) { canvas ->
-            val scene = Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+            val scene = Scene(canvas, theme.palette, 1.0, mutableListOf(), null, null)
             page.paint(scene, view, theme) {
                 custom("before", Size(height = 160.0)) {}
                 animatedVisibility("group", show, exit = fadeOut(100)) {

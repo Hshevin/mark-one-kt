@@ -5,7 +5,7 @@ import kotlin.test.*
 class SurfaceTest {
     private val area = Rect(8.0, 16.0, 140.0, 28.0)
     private val button = area.translate(0.0, 48.0)
-    private val style = FieldStyle(false, palette.paper, palette.text, selectAll = true)
+    private val style = FieldStyle(false, palette.surface, palette.text, selectAll = true)
     private val events = mutableListOf<String>()
     private var token = 0
     private var text = ""

@@ -7,7 +7,7 @@ fun main(args: Array<String>) {
     checkTabStrip()
     val paper = Rgba(255, 255, 255)
     val ink = Rgba(32, 32, 32)
-    val colors = Colors(paper, ink, ink, ink, ink, ink, ink, ink, ink, paper, ink)
+    val colors = SceneStyle(paper, ink, ink)
     if ("--file-probe" in args) return fileProbe(colors)
     if ("--modal-probe" in args) return modalProbe(colors, "--compose" in args)
     checkAccessRegions(colors)
@@ -50,13 +50,13 @@ fun main(args: Array<String>) {
 }
 
 /** Exercise two native batches without opening their contents or using the clipboard. */
-private fun fileProbe(colors: Colors) {
+private fun fileProbe(colors: SceneStyle) {
     var count = 0
     runWindow(WindowOptions("io.github.hshevin.marki.fileprobe", "MarkI File Probe", 480, 320) { colors }) { window ->
         window.after(30_000) { window.requestClose() }
         object : FileWindowContent {
             override fun paint(scene: Scene, bounds: Rect) {
-                scene.fill(bounds, scene.colors.paper)
+                scene.fill(bounds, scene.colors.surface)
                 scene.label("Received $count batches", bounds, center = true)
             }
             override fun openFiles(paths: List<String>): Boolean {

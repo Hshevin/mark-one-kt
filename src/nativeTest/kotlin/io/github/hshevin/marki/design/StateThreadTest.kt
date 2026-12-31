@@ -40,7 +40,7 @@ class StateThreadTest {
         val theme = Theme(false)
         try {
             surface.frame(1.0) { h, o, p ->
-                val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.0, h, o, p)
+                val scene = Scene(MeasuredCanvas(), theme.palette, 1.0, h, o, p)
                 val bounds = Rect(0.0, 0.0, 300.0, 200.0)
                 surface.describe(scene, bounds) {
                     ui.paint(scene, bounds, theme) { text("n", "Value ${number.value}") }

@@ -421,7 +421,7 @@ class RegionTest {
         unmount = false
         paint()
         assertEquals(2, mounts)
-        ui.paint(Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null),
+        ui.paint(Scene(canvas, theme.palette, 1.0, mutableListOf(), null, null),
             Rect(0.0, 0.0, 0.0, 0.0), theme) { fail("No declarations when the region has no area") }
         assertEquals(0, value.observerCount)
         paint()
@@ -463,7 +463,7 @@ class RegionTest {
         val observer = assertNotNull(ui.observation)
         fun draw(y: Double, layout: Boolean = false, outside: Boolean = false, abort: Boolean = false) {
             val render = { hits: MutableList<Hit>, hover: String?, down: String? ->
-                val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, hover, down)
+                val scene = Scene(canvas, theme.palette, 1.0, hits, hover, down)
                 scene.layoutOnly = layout
                 surface.describe(scene, Rect(0.0, 0.0, 680.0, 500.0)) {
                     scene.inside(Rect(11.0, 17.0, 380.0, 300.0)) {
@@ -492,7 +492,7 @@ class RegionTest {
         assertNull(observer.areaFor(shared))
         draw(19.0)
         assertEquals(first.translate(0.0, 10.0), observer.areaFor(shared))
-        val borrowed = Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+        val borrowed = Scene(canvas, theme.palette, 1.0, mutableListOf(), null, null)
         ui.paint(borrowed, Rect(0.0, 0.0, 200.0, 80.0), theme) {
             region("detached", Unit, Size(height = 40.0)) { text("count", shared.value.toString()) }
         }

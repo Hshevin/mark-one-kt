@@ -23,7 +23,7 @@ class AssemblyTest {
         var selected = 0
         fun paint() = offscreen(425, 325, 1.25) { canvas ->
             surface.frame(1.25) { hits, over, down ->
-                val scene = Scene(canvas, theme.palette.colors(), 1.25, hits, over, down)
+                val scene = Scene(canvas, theme.palette, 1.25, hits, over, down)
                 surface.describe(scene, bounds) {
                     ui.paint(scene, bounds, theme) {
                         region("commands", Unit) {
@@ -87,7 +87,7 @@ class AssemblyTest {
         fun paint() {
             offscreen(530, 230, 1.0) { canvas ->
                 surface.frame(1.0) { hits, hover, pressed ->
-                    val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, hover, pressed)
+                    val scene = Scene(canvas, theme.palette, 1.0, hits, hover, pressed)
                     surface.describe(scene, bounds) { panel.paint(scene, bounds) }
                 }
             }.close()
@@ -137,7 +137,7 @@ class AssemblyTest {
         }
         fun pixels() = offscreen(500, 375, 1.25) { canvas ->
             surface.frame(1.25) { hits, over, down ->
-                val scene = Scene(canvas, theme.palette.colors(), 1.25, hits, over, down)
+                val scene = Scene(canvas, theme.palette, 1.25, hits, over, down)
                 surface.describe(scene, area) {
                     if (first) scene.toolbar()
                     body.paint(scene, area.copy(y = 40.0, h = 260.0), theme) {

@@ -43,7 +43,7 @@ class TabRevealTest {
         fun paint() {
             if (window != null) window.paint(layoutCanvas, area, 1.0, false)
             else surface.frame(1.0) { hits, over, pressed ->
-                val scene = Scene(layoutCanvas, theme.palette.colors(), 1.0, hits, over, pressed)
+                val scene = Scene(layoutCanvas, theme.palette, 1.0, hits, over, pressed)
                 surface.describe(scene, area) {
                     ui.paint(scene, area, theme, body = body)
                     extra?.invoke(scene)
@@ -302,7 +302,7 @@ class TabRevealTest {
         }
         if (host) p.extra = { scene ->
             if (show) p.surface.field(scene, f, Rect(5.0, 5.0, 120.0, 30.0),
-                FieldStyle(false, scene.colors.paper, scene.colors.text))
+                FieldStyle(false, scene.colors.surface, scene.colors.text))
         }
         p.paint()
         show = true

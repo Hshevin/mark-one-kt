@@ -17,7 +17,7 @@ class TextMeasurementLifetimeTest {
             calls++
             return words.length * size * factor
         }
-        fun scene() = Scene(this, Scheme.light.colors(), 1.0, mutableListOf(), null, null)
+        fun scene() = Scene(this, Scheme.light, 1.0, mutableListOf(), null, null)
     }
 
     private fun exercise(state: UiState): List<WeakReference<out Any>> {

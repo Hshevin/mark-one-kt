@@ -10,7 +10,7 @@ import kotlin.test.*
 class BorrowedCanvasTest {
     private val white = Rgba(255, 255, 255)
     private val red = Rgba(255, 0, 0)
-    private val colors = Colors(red, white, white, white, white, white, white, white, white, white, white)
+    private val colors = SceneStyle(red, white, white)
     private val large = Rect(-96.0, -96.0, 256.0, 256.0)
 
     @Test fun theHostKeepsItsDrawingSessionClipTransformAndDpi() {

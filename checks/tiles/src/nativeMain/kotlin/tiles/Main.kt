@@ -6,13 +6,11 @@ private const val WIDTH = 16381
 private const val HEIGHT = 12287
 private val levels = listOf(0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0)
 
-internal fun palette(dark: Boolean): Colors {
+internal fun palette(dark: Boolean): SceneStyle {
     val paper = if (dark) Rgba(21, 36, 44) else Rgba(249, 248, 242)
     val text = if (dark) Rgba(246, 243, 225) else Rgba(19, 48, 60)
-    val muted = if (dark) Rgba(172, 193, 196) else Rgba(81, 104, 113)
     val teal = if (dark) Rgba(140, 220, 202) else Rgba(22, 102, 101)
-    return Colors(paper, text, muted, muted, muted.scaleAlpha(0.3), teal,
-        teal.scaleAlpha(0.15), teal.scaleAlpha(0.28), teal, paper, Rgba(187, 74, 57))
+    return SceneStyle(paper, text, teal)
 }
 
 fun main(args: Array<String>) {
@@ -47,7 +45,7 @@ private class MapView(
     init { if (smoke) window.after(30_000) { window.requestClose() } }
 
     override fun paint(scene: Scene, bounds: Rect) = with(scene) {
-        fill(bounds, colors.paper)
+        fill(bounds, colors.surface)
         val top = 54.0
         val next = Rect(0.0, top, bounds.w, bounds.h - top)
         val origin = center - Pt(next.w, next.h) / (2.0 * zoom)
@@ -70,7 +68,7 @@ private class MapView(
                 else -> "拖动平移 · 滚轮缩放"
             }
             val status = Rect(100.0, 0.0, x - 108.0, top)
-            label(note, status, color = colors.secondary)
+            label(note, status, color = colors.muted)
             if (describing) describe(ControlInfo("map-status", status, note, Role.STATUS))
         }
         label("−", Rect(x, 10.0, 34.0, 34.0), center = true)

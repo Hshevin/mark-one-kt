@@ -33,7 +33,7 @@ class ScrollAreaTest {
             declared = 0
             views.clear()
             surface.frame(1.25) { hits, over, pressed ->
-                val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.25, hits, over, pressed)
+                val scene = Scene(MeasuredCanvas(), theme.palette, 1.25, hits, over, pressed)
                 surface.describe(scene, area) {
                     ui.paint(scene, area, theme, body = body)
                 }
@@ -204,7 +204,7 @@ class ScrollAreaTest {
         val area = Rect(12.5, 13.25, 300.0, 120.0)
         fun paint(both: Boolean) {
             val theme = Theme(false)
-            val scene = controls.scene(MeasuredCanvas(), theme.palette.colors(), 1.25)
+            val scene = controls.scene(MeasuredCanvas(), theme.palette, 1.25)
             controls.describe(scene, area) {
                 ui.paint(scene, area, theme) {
                     row("panes", gap = Space.NONE, wrap = false, align = Align.STRETCH, size = Size.Grow) {

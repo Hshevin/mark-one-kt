@@ -61,7 +61,7 @@ private fun shortDistance(distance: Double): String {
 
 /** Paint last inside the canvas clip. These overlays never register hits or accessibility actions. */
 fun Scene.snapGuides(
-    result: SnapResult, transform: SnapTransform = SnapTransform(), color: Rgba = colors.strong,
+    result: SnapResult, transform: SnapTransform = SnapTransform(), color: Rgba = colors.accent,
     format: (Double) -> String = ::shortDistance,
 ) {
     val width = 1.0 / density.coerceAtLeast(1.0)
@@ -84,7 +84,7 @@ fun Scene.snapGuides(
         val mid = (a + b) / 2.0
         val label = if (gap.axis == Axis.HORIZONTAL) Rect(mid.x - w / 2, mid.y - 23, w, 18.0)
             else Rect(mid.x + 5, mid.y - 9, w, 18.0)
-        rounded(label, colors.strong, 4.0)
-        label(text, label, 11.0, colors.onStrong, strong = true, center = true)
+        rounded(label, colors.accent, 4.0)
+        label(text, label, 11.0, colors.onAccent, strong = true, center = true)
     }
 }

@@ -221,7 +221,7 @@ class MacViewTest {
                     surface.focus(field)
                     surface.frame(1.0) { hits, over, down ->
                         val scene = Scene(TestCanvas(), palette, 1.0, hits, over, down)
-                        surface.field(scene, field, Rect(8.0, 10.0, 120.0, 30.0), FieldStyle(false, palette.paper, palette.text))
+                        surface.field(scene, field, Rect(8.0, 10.0, 120.0, 30.0), FieldStyle(false, palette.surface, palette.text))
                     }
                     val editor = assertNotNull(view.editor)
                     editor.string = "第${number + 1}次"
@@ -321,7 +321,7 @@ class MacViewTest {
             surface.focus(field, selectAll = true)
             surface.frame(1.0) { hits, hover, pressed ->
                 surface.field(Scene(TestCanvas(), palette, 1.0, hits, hover, pressed), field, box,
-                    FieldStyle(false, palette.paper, palette.text))
+                    FieldStyle(false, palette.surface, palette.text))
             }
             val editor = assertNotNull(view.editor)
             assertEquals(4uL, editor.selectedRange.useContents { length })
@@ -355,7 +355,7 @@ class MacViewTest {
     @Test fun finalNativeTextMayChangeLayoutBeforeSubmitOrMovingButtonAction() {
         lateinit var host: Surface
         val box = Rect(20.0, 8.0, 212.0, 32.0)
-        val style = FieldStyle(false, palette.paper, palette.text)
+        val style = FieldStyle(false, palette.surface, palette.text)
         val events = mutableListOf<String>()
         var installed = false
         val body = TextField("edit", "Body", multiline = true, onEnd = { host.invalidate() }) {
@@ -416,7 +416,7 @@ class MacViewTest {
         embedded { window, view, surface ->
             fun frame(scale: Double, area: Rect, dark: Boolean) = surface.frame(scale) { hits, over, down ->
                 val scene = Scene(TestCanvas(), palette, scale, hits, over, down)
-                surface.field(scene, field, area, FieldStyle(dark, palette.paper, palette.text, selectAll = true))
+                surface.field(scene, field, area, FieldStyle(dark, palette.surface, palette.text, selectAll = true))
             }
             surface.focus(field)
             frame(1.0, box, false)

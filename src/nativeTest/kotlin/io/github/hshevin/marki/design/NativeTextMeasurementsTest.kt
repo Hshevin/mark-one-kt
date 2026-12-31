@@ -32,7 +32,7 @@ class NativeTextMeasurementsTest {
         val pixels = offscreen((width * scale).toInt(), (272 * scale).toInt(), scale) { canvas ->
             val meter = Meter(canvas, reuse)
             if (reuse) assertNotNull(meter.textMeasurementKey)
-            val scene = Scene(meter, theme.palette.colors(), scale, mutableListOf(), null, null)
+            val scene = Scene(meter, theme.palette, scale, mutableListOf(), null, null)
             ui.paint(scene, Rect(0.0, 0.0, width, 272.0), theme) {
                 title("heading", heading)
                 text("summary", body, overflow = Overflow.ELLIPSIS)
@@ -76,7 +76,7 @@ class NativeTextMeasurementsTest {
             var calls = 0
             offscreen(320, 240) { canvas ->
                 val meter = Meter(canvas, reuse)
-                val scene = Scene(meter, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+                val scene = Scene(meter, theme.palette, 1.0, mutableListOf(), null, null)
                 ui.paint(scene, Rect(0.0, 0.0, 320.0, 240.0), theme) {
                     for ((index, name) in titles.withIndex()) {
                         title("name.$index", name)
@@ -106,8 +106,8 @@ class NativeTextMeasurementsTest {
         val cache = TextMeasurements()
         offscreen(180, 100) { canvas ->
             val meter = Meter(canvas, true)
-            val scene = Scene(meter, theme.palette.colors(), 1.0, mutableListOf(), null, null)
-            val expected = Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+            val scene = Scene(meter, theme.palette, 1.0, mutableListOf(), null, null)
+            val expected = Scene(canvas, theme.palette, 1.0, mutableListOf(), null, null)
             for (style in listOf(theme.type.body, TextStyle(14.0, 24.0, Weight.BOLD), TextStyle(14.125, 22.0))) {
                 cache.within(scene, null) {
                     for (text in samples) {

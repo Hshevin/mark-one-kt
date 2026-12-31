@@ -19,8 +19,8 @@ class WinDamageTest {
         fun draw() = surface.frame(2.0) { hits, hover, pressed ->
             val scene = Scene(canvas, palette, 2.0, hits, hover, pressed)
             surface.describe(scene, box) {
-                scene.fill(box, palette.paper)
-                scene.fill(tile, palette.strong)
+                scene.fill(box, palette.surface)
+                scene.fill(tile, palette.accent)
                 scene.fill(tile.translate(200.0, 100.0), palette.hover)
             }
         }

@@ -29,7 +29,7 @@ class DataViewportTest {
         canvas.recording.labels.clear()
         canvas.recording.clips.clear()
         if (semantics) controls.enableSemantics()
-        val scene = controls.scene(canvas, theme.palette.colors(), 1.25)
+        val scene = controls.scene(canvas, theme.palette, 1.25)
         val area = Rect(19.0, 31.0, width, height)
         controls.describe(scene, area) { ui.paint(scene, area, theme, trace, body) }
         assertEquals(0, canvas.recording.depth)

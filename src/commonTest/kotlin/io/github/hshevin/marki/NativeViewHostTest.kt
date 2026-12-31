@@ -302,7 +302,7 @@ class NativeViewHostTest {
             nativeView("note", "Native note", host, Size(height = 52.0)) { reason = it; "Preview" }
         }
         offscreen(260, 160) {
-            val scene = Scene(it, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+            val scene = Scene(it, theme.palette, 1.0, mutableListOf(), null, null)
             val info = scene.describeControls { preview.paint(scene, bounds, theme, body = content) }
             assertEquals(Role.STATUS, info.single().role)
         }.close()
@@ -312,7 +312,7 @@ class NativeViewHostTest {
         val ui = UiState(surface, animate = false)
         fun frame(angle: Double) = offscreen(260, 160) { canvas ->
             surface.frame(1.0) { hits, hover, down ->
-                val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, hover, down)
+                val scene = Scene(canvas, theme.palette, 1.0, hits, hover, down)
                 surface.describe(scene, bounds) {
                     ui.paint(scene, bounds, theme) {
                         motionLayer("layer", MotionPose(rotationDegrees = angle)) { content() }

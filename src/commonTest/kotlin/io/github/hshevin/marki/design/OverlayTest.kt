@@ -34,7 +34,7 @@ class OverlayTest {
         override fun blur() = ui.blur()
 
         private fun render(canvas: Canvas) = host.frame(density) { hits, hover, pressed ->
-            val scene = Scene(canvas, theme.palette.colors(), density, hits, hover, pressed)
+            val scene = Scene(canvas, theme.palette, density, hits, hover, pressed)
             host.describe(scene, outer) {
                 scene.fill(outer, background)
                 scene.inside(outer) {

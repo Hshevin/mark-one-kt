@@ -13,7 +13,7 @@ private object MinimalCanvas : Canvas {
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) {}
 }
 
-private class Embedded(colors: Colors, hits: MutableList<Hit>) : Scene(MinimalCanvas, colors, 1.0, hits, null, null) {
+private class Embedded(colors: SceneStyle, hits: MutableList<Hit>) : Scene(MinimalCanvas, colors, 1.0, hits, null, null) {
     fun registerAction() {
         inside(Rect(20.0, 20.0, 40.0, 40.0)) {
             val local = Rect(-4.0, 5.0, 20.0, 20.0)
@@ -23,7 +23,7 @@ private class Embedded(colors: Colors, hits: MutableList<Hit>) : Scene(MinimalCa
     }
 }
 
-internal fun checkLegacy(colors: Colors) {
+internal fun checkLegacy(colors: SceneStyle) {
     val hits = mutableListOf<Hit>()
     Embedded(colors, hits).registerAction()
     check(hits.single().at == Rect(20.0, 25.0, 16.0, 20.0))

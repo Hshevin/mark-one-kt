@@ -20,7 +20,7 @@ internal class TestCanvas : Canvas {
 }
 
 private val color = Rgba(0, 0, 0)
-internal val palette = Colors(color, color, color, color, color, color, color, color, color, color, color)
+internal val palette = SceneStyle(color, color, color)
 
 class ControlsTest {
     private val box = Rect(10.0, 20.0, 40.0, 30.0)
@@ -28,6 +28,17 @@ class ControlsTest {
     private var events = 0
     private val controls = Controls { events++ }
     private fun scene() = controls.scene(surface, palette, 1.25)
+
+    @Test fun aCoreHostCanUseDefaultsOrJustThreeColors() {
+        assertSame(SceneStyle.light, controls.scene(surface).colors)
+        val options = WindowOptions("defaults", "Defaults")
+        assertSame(SceneStyle.light, options.colors(false))
+        assertSame(SceneStyle.dark, options.colors(true))
+        val style = SceneStyle(Rgba(0, 0, 0), Rgba(255, 255, 255), Rgba(5, 42, 100))
+        assertSame(style, controls.scene(surface, style).colors)
+        assertTrue(style.hover.luminance() < style.pressed.luminance())
+        assertEquals(Rgba(255, 255, 255), style.onAccent)
+    }
 
     @Test fun descriptionsIncludeDisabledAndSelectedControlsWithoutExposingTheirActions() {
         val live = scene()

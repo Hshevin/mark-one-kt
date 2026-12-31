@@ -3,7 +3,7 @@ package io.github.hshevin.marki
 import kotlin.test.*
 
 class LayoutInputTest {
-    private val style = FieldStyle(false, palette.paper, palette.text)
+    private val style = FieldStyle(false, palette.surface, palette.text)
     private val field = TextField("name", "Name")
     private val other = TextField("notes", "Notes")
     private val calls = mutableListOf<String>()

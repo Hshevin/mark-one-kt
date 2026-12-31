@@ -15,7 +15,7 @@ class DesignLifetimeTest {
 
     private fun draw(model: Model): WeakReference<Scene> {
         val theme = Theme(false)
-        val scene = controls.scene(MeasuredCanvas(), theme.palette.colors(), 1.0)
+        val scene = controls.scene(MeasuredCanvas(), theme.palette, 1.0)
         val bounds = Rect(0.0, 0.0, 580.0, 360.0)
         controls.describe(scene, bounds) {
             state.paint(scene, bounds, theme) {

@@ -14,7 +14,7 @@ class ViewportInkTest {
             val ui = UiState()
             val canvas = MeasuredCanvas()
             val hits = mutableListOf<Hit>()
-            val scene = Scene(canvas, theme.palette.colors(), 1.25, hits, null, null)
+            val scene = Scene(canvas, theme.palette, 1.25, hits, null, null)
             fun draw(observer: LayoutObserver?) = scene.describeControls {
                 hits.clear()
                 canvas.recording.labels.clear()
@@ -60,7 +60,7 @@ class ViewportInkTest {
                             sink.text(words, box, size, color, strong, center)
                         }
                     }
-                    val scene = Scene(canvas, theme.palette.colors(), scale, mutableListOf(), null, null)
+                    val scene = Scene(canvas, theme.palette, scale, mutableListOf(), null, null)
                     scene.inside(viewport) { ui.paint(scene, page, theme, observer, body) }
                     assertEquals(listOf(word), labels, "case=$cases scale=$scale")
                 }.use { it.copyRgba() }

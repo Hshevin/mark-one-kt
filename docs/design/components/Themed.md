@@ -25,7 +25,7 @@ fun Ui.exampleThemed() {
 }
 ```
 
-改变深浅色时也给局部内容提供匹配的背景。不能通过替换旧 Scene 的 Colors 来换色。
+改变深浅色时也给局部内容提供匹配的背景。局部主题不改变宿主场景的配色。
 
 ```sh
 ./marki preview Themed

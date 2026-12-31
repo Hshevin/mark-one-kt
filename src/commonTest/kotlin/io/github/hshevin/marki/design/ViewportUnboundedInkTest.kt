@@ -10,7 +10,7 @@ class ViewportUnboundedInkTest {
 
     private fun compare(page: Rect, message: String, body: Ui.() -> Unit) {
         fun pixels(observer: LayoutObserver?) = offscreen(180, 32) { canvas ->
-            val scene = Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+            val scene = Scene(canvas, theme.palette, 1.0, mutableListOf(), null, null)
             scene.inside(view) { UiState().paint(scene, page, theme, observer, body) }
         }.use { it.copyRgba() }
         val full = pixels(Trace())
@@ -64,7 +64,7 @@ class ViewportUnboundedInkTest {
         val canvas = MeasuredCanvas()
         val area = view.copy(h = 3 * theme.type.body.lineHeight)
         val ui = UiState()
-        val scene = Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+        val scene = Scene(canvas, theme.palette, 1.0, mutableListOf(), null, null)
         val reads = mutableListOf<Int>()
         val tracked = object : AbstractList<String>() {
             override val size = lines.size
@@ -102,7 +102,7 @@ class ViewportUnboundedInkTest {
     @Test fun wrappingRecomputesTheIndicesOfExceptionalLines() {
         val ui = UiState()
         val canvas = MeasuredCanvas()
-        val scene = Scene(canvas, theme.palette.colors(), 1.0, mutableListOf(), null, null)
+        val scene = Scene(canvas, theme.palette, 1.0, mutableListOf(), null, null)
         val counts = mutableSetOf<Int>()
         for (width in listOf(120.0, 360.0, 120.0)) {
             fun words(observer: LayoutObserver?): List<String> {
@@ -127,7 +127,7 @@ class ViewportUnboundedInkTest {
         val secret = TextField("secret", "Password", accent, password = true)
         val hits = mutableListOf<Hit>()
         val canvas = MeasuredCanvas()
-        val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, null, null)
+        val scene = Scene(canvas, theme.palette, 1.0, hits, null, null)
         val ui = UiState()
         fun draw(observer: LayoutObserver? = null) = scene.describeControls {
             hits.clear()

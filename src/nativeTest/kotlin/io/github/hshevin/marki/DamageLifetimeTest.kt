@@ -15,7 +15,7 @@ class DamageLifetimeTest {
 
     private fun draw(trace: PaintTrace): WeakReference<String> {
         val value = labelValue()
-        trace.paint(bounds, bounds, palette.paper)
+        trace.paint(bounds, bounds, palette.surface)
         trace.paint(label, bounds, palette.text, PaintTrace.TEXT, 13.0, value)
         return WeakReference(value)
     }

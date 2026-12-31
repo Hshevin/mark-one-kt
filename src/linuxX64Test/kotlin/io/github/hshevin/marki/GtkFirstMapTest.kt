@@ -32,7 +32,7 @@ class GtkFirstMapTest {
         val destroy = symbol("gtk_widget_destroy").reinterpret<CFunction<(COpaquePointer?) -> Unit>>()
         val draft = TextField("title", "Title")
         val box = Rect(10.0, 14.0, 180.0, 36.0)
-        val style = FieldStyle(false, palette.paper, palette.text)
+        val style = FieldStyle(false, palette.surface, palette.text)
         var paints = 0
         var actions = 0
         lateinit var view: GtkView

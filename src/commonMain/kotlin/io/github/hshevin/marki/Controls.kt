@@ -154,7 +154,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     }
 
     /** Begin a frame. Discard the old targets while preserving the current gesture. */
-    fun scene(canvas: Canvas, colors: Colors, density: Double): Scene {
+    fun scene(canvas: Canvas, colors: SceneStyle = SceneStyle.light, density: Double = 1.0): Scene {
         return begin { hits, hover, pressed -> Scene(canvas, colors, density, hits, hover, pressed) }
     }
 

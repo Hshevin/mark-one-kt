@@ -56,7 +56,7 @@ class SplitPane(
      */
     fun handle(
         scene: Scene, id: String, name: String, grip: Double = 8.0,
-        color: Rgba = scene.colors.hairline, activeColor: Rgba = scene.colors.secondary,
+        color: Rgba = scene.colors.divider, activeColor: Rgba = scene.colors.muted,
         onResize: (Double) -> Unit,
     ) {
         require(grip.isFinite() && grip > 0)

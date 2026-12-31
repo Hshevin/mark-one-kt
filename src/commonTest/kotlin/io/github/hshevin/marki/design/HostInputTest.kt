@@ -49,7 +49,7 @@ class HostInputTest {
         fun draw() = surface.frame(1.25) { h, o, p -> render(h, o, p, false) }
         private fun render(h: MutableList<Hit>, o: String?, p: String?, layout: Boolean) {
             paints++
-            val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.25, h, o, p)
+            val scene = Scene(MeasuredCanvas(), theme.palette, 1.25, h, o, p)
             scene.layoutOnly = layout
             surface.describe(scene, area) { ui.paint(scene, area, theme, body = body) }
         }

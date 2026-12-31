@@ -12,7 +12,7 @@ class PaintViewportTest {
     @BeforeTest fun resetScene() {
         hits.clear()
         canvas = MeasuredCanvas()
-        scene = Scene(canvas, theme.palette.colors(), 1.25, hits, null, null)
+        scene = Scene(canvas, theme.palette, 1.25, hits, null, null)
     }
 
     @Test fun indexedRangeReadsOnlyNearbySiblingsAndRebuildsAfterMoves() {
@@ -185,7 +185,7 @@ class PaintViewportTest {
         val calls = mutableListOf<Int>()
         val hits = mutableListOf<Hit>()
         offscreen(180, 60) { canvas ->
-            val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, null, null)
+            val scene = Scene(canvas, theme.palette, 1.0, hits, null, null)
             val labels = scene.describeControls {
                 scene.inside(outer) {
                     scene.transformed(Affine.translation(0.0, -120.0)) {
@@ -217,7 +217,7 @@ class PaintViewportTest {
             fun draw(observer: LayoutObserver?): ByteArray {
                 val targets = mutableListOf<Hit>()
                 val image = offscreen(180, 60) { sink ->
-                    val live = Scene(sink, theme.palette.colors(), 1.0, targets, null, null)
+                    val live = Scene(sink, theme.palette, 1.0, targets, null, null)
                     val descriptions = live.describeControls {
                         live.inside(outer) {
                             live.transformed(transform) {
@@ -253,7 +253,7 @@ class PaintViewportTest {
         fun draw(visible: Boolean): Rgba {
             hits.clear()
             return offscreen(180, 80) { sink ->
-                val live = Scene(sink, theme.palette.colors(), 1.0, hits, null, null)
+                val live = Scene(sink, theme.palette, 1.0, hits, null, null)
                 ui.paint(live, view, theme) {
                     custom("space", Size(height = 300.0)) {}
                     animatedVisibility("sheet", visible, exit = fadeOut(100)) {
@@ -279,7 +279,7 @@ class PaintViewportTest {
             val outer = Rect(5.0, 8.25, 166.0, 2 * height)
             val page = Rect(0.0, -(2 * height + delta), 180.0, 6 * height)
             fun draw(observer: LayoutObserver?) = offscreen(225, ((outer.bottom + 2) * 1.25).toInt(), 1.25) { sink ->
-                val live = Scene(sink, style.palette.colors(), 1.25, mutableListOf(), null, null)
+                val live = Scene(sink, style.palette, 1.25, mutableListOf(), null, null)
                 live.inside(outer) {
                     ui.paint(live, page, style, observer) { repeat(6) { item(it) } }
                 }
@@ -307,7 +307,7 @@ class PaintViewportTest {
             val style = Theme(dark = scale > 1.0)
             var items = emptyList<ControlInfo>()
             val image = offscreen((view.w * scale).toInt(), (view.h * scale).toInt(), scale) { sink ->
-                val live = Scene(sink, style.palette.colors(), scale, mutableListOf(), null, null)
+                val live = Scene(sink, style.palette, scale, mutableListOf(), null, null)
                 items = live.describeControls { ui.paint(live, view, style, observer, body) }
             }
             return image.use { it.copyRgba() } to items

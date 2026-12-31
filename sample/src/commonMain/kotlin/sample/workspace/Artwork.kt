@@ -122,7 +122,7 @@ internal class Artwork(private val redraw: () -> Unit) : SurfaceContent {
 
     fun paint(scene: Scene, bounds: Rect) = with(scene) {
         fill(bounds, colors.pressed)
-        val dark = colors.paper.luminance() < .5
+        val dark = colors.surface.luminance() < .5
         val fit = minOf((bounds.w - 56) / page.w, (bounds.h - 108) / page.h).coerceIn(.15, 2.0)
         val maximum = minOf((bounds.w - 8) / page.w, (bounds.h - 48) / page.h).coerceAtLeast(.15)
         val scale = zoom?.coerceAtMost(maximum) ?: fit
@@ -130,7 +130,7 @@ internal class Artwork(private val redraw: () -> Unit) : SurfaceContent {
         maxZoom = maximum
         val top = Rect(0.0, 0.0, bounds.w, 40.0)
         fill(top, colors.hover)
-        label("画布   600 × 480", Rect(16.0, 0.0, bounds.w - 232, 40.0), 12.0, colors.secondary, true)
+        label("画布   600 × 480", Rect(16.0, 0.0, bounds.w - 232, 40.0), 12.0, colors.muted, true)
         val x = bounds.right - 198
         fun zoomTo(next: Double?) { zoom = next; redraw() }
         sample.tool(this, "zoom-out", "", Rect(x, 6.0, 27.0, 28.0), enabled = scale > .25, name = "缩小") {

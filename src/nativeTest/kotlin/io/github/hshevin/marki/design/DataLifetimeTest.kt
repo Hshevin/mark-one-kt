@@ -13,7 +13,7 @@ class DataLifetimeTest {
 
     private fun draw(model: DataModel<Int>): WeakReference<Scene> {
         val theme = Theme(false)
-        val scene = controls.scene(MeasuredCanvas(), theme.palette.colors(), 1.0)
+        val scene = controls.scene(MeasuredCanvas(), theme.palette, 1.0)
         val bounds = Rect(0.0, 0.0, 320.0, 480.0)
         controls.describe(scene, bounds) {
             ui.paint(scene, bounds, theme) {

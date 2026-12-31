@@ -13,7 +13,7 @@ internal object Layout : Canvas {
     override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) {}
 }
 
-internal fun checkAccessRegions(colors: Colors) {
+internal fun checkAccessRegions(colors: SceneStyle) {
     val tabs = Controls {}
     val sidebar = Controls {}
     val merged = AccessRegions()

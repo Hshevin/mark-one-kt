@@ -76,7 +76,7 @@ class FractionalViewportTest {
             result.pixels = offscreen((area.w * scale).toInt(), (area.h * scale).toInt(), scale) { native ->
                 host.frame(scale) { hits, hover, pressed ->
                     val canvas = result.count(native as DrawingCanvas, scale, samples)
-                    val scene = Scene(canvas, theme.palette.colors(), scale, hits, hover, pressed)
+                    val scene = Scene(canvas, theme.palette, scale, hits, hover, pressed)
                     host.describe(scene, area) {
                         scene.inside(clip) {
                             ui.paint(scene, page, theme, observer) {

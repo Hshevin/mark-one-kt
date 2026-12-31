@@ -30,7 +30,7 @@ class ViewportProbeTest {
             }
             val counter = Counter()
             val hits = mutableListOf<Hit>()
-            val scene = Scene(counter, theme.palette.colors(), 1.25, hits, null, null)
+            val scene = Scene(counter, theme.palette, 1.25, hits, null, null)
             val controls = scene.describeControls {
                 ui.paint(scene, bounds, theme) {
                     column("rows", gap = Space.NONE) {
@@ -46,7 +46,7 @@ class ViewportProbeTest {
                                 button("open.$i", "Open $i", size = Size.Grow) {}
                                 custom("swatch.$i", Size(width = 20.0, height = height)) { box ->
                                     counter.customDraws++
-                                    fill(box, colors.strong)
+                                    fill(box, colors.accent)
                                 }
                             }
                         }

@@ -270,7 +270,7 @@ class WinWindowTest {
                 object : WindowContent {
                     override fun paint(scene: Scene, bounds: Rect) {
                         frames++
-                        scene.fill(bounds, scene.colors.paper)
+                        scene.fill(bounds, scene.colors.surface)
                         win.field(scene, field, box)
                     }
                     override fun mayClose(reason: CloseReason) = accept

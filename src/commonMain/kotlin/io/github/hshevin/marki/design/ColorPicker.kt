@@ -33,7 +33,7 @@ fun Ui.colorPicker(id: String, picker: ColorPickerState, size: Size = Size.Natur
             bind(key, at, commands)
             for (input in ColorInput.entries) state.input.field(picker.field(input), key)
         }
-        scene.paintPicker(key, at, picker, theme.palette.colors(), theme.dark, state.host, null)
+        scene.paintPicker(key, at, picker, theme.palette, theme.dark, state.host, null)
     }))
 }
 
@@ -47,12 +47,12 @@ fun Scene.colorPicker(
     id: String, area: Rect, picker: ColorPickerState, onEdit: ((ColorInput, Rect) -> Unit)? = null,
 ) {
     require(id.isNotBlank())
-    paintPicker(id, area, picker, colors, colors.paper.luminance() < .5,
+    paintPicker(id, area, picker, colors, colors.surface.luminance() < .5,
         if (onEdit == null) contentSurface else null, onEdit)
 }
 
 private fun Scene.paintPicker(
-    id: String, area: Rect, picker: ColorPickerState, ink: Colors, dark: Boolean, host: Surface?,
+    id: String, area: Rect, picker: ColorPickerState, ink: SceneStyle, dark: Boolean, host: Surface?,
     onEdit: ((ColorInput, Rect) -> Unit)?,
 ) {
     val session = picker.session
@@ -63,9 +63,9 @@ private fun Scene.paintPicker(
         scope("picker-$session") {
             val box = Rect(0.0, 0.0, width, height)
             shield("$id.background", box)
-            controlInk { outlined(box, ink.paper, ink.hairline, 12.0, 1.0) }
+            controlInk { outlined(box, ink.surface, ink.divider, 12.0, 1.0) }
             if (width < 150 || height < 230) {
-                controlInk { label(DesignStrings.tooSmall.text, box, color = ink.secondary, center = true) }
+                controlInk { label(DesignStrings.tooSmall.text, box, color = ink.muted, center = true) }
                 return@scope
             }
             val inset = if (width < 225) 8.0 else 14.0
@@ -74,8 +74,8 @@ private fun Scene.paintPicker(
             val fieldHeight = minOf(line - 4, 32.0)
             val swatch = (inner - 10.0) / 2
             controlInk {
-                label(DesignStrings.current.text, Rect(inset, 7.0, swatch, 20.0), 12.0, ink.secondary)
-                label(DesignStrings.preview.text, Rect(inset + swatch + 10, 7.0, swatch, 20.0), 12.0, ink.secondary)
+                label(DesignStrings.current.text, Rect(inset, 7.0, swatch, 20.0), 12.0, ink.muted)
+                label(DesignStrings.preview.text, Rect(inset + swatch + 10, 7.0, swatch, 20.0), 12.0, ink.muted)
                 swatch(Rect(inset, 30.0, swatch, 30.0), picker.value, ink)
                 swatch(Rect(inset + swatch + 10, 30.0, swatch, 30.0), picker.draft, ink)
             }
@@ -83,7 +83,7 @@ private fun Scene.paintPicker(
                 Role.STATUS, value = "RGBA " + picker.draft.toList().joinToString()))
             val hexLeft = if (inner >= 225) 96.0 else 34.0
             val hexLabel = if (inner >= 225) "#AARRGGBB" else "HEX"
-            controlInk { label(hexLabel, Rect(inset, 68.0, hexLeft, line), 12.0, ink.secondary, strong = true) }
+            controlInk { label(hexLabel, Rect(inset, 68.0, hexLeft, line), 12.0, ink.muted, strong = true) }
             val first = 68 + (line - fieldHeight) / 2
             pickerField(id, picker, ColorInput.HEX, Rect(inset + hexLeft, first, inner - hexLeft, fieldHeight),
                 ink, dark, host, onEdit)
@@ -119,24 +119,24 @@ private fun Scene.paintPicker(
 }
 
 private fun Scene.pickerButton(
-    id: String, name: String, at: Rect, ink: Colors, primary: Boolean, enabled: Boolean, action: () -> Unit,
+    id: String, name: String, at: Rect, ink: SceneStyle, primary: Boolean, enabled: Boolean, action: () -> Unit,
 ) {
     controlInk {
         val fill = when {
             !enabled -> ink.hover
-            primary -> if (active(id)) ink.strong.mix(ink.text, .1) else ink.strong
+            primary -> if (active(id)) ink.accent.mix(ink.text, .1) else ink.accent
             active(id) -> ink.hover
-            else -> ink.paper
+            else -> ink.surface
         }
         outlined(at, fill, if (primary) null else ink.outline, 7.0, 1.0)
-        val color = if (!enabled) ink.disabled else if (primary) ink.onStrong else ink.text
+        val color = if (!enabled) ink.disabled else if (primary) ink.onAccent else ink.text
         label(name, at, 13.0, color, strong = primary, center = true)
     }
     item(id, at, name, enabled = enabled, role = Role.BUTTON, action = action)
 }
 
 private fun Scene.pickerField(
-    prefix: String, picker: ColorPickerState, input: ColorInput, box: Rect, ink: Colors, dark: Boolean,
+    prefix: String, picker: ColorPickerState, input: ColorInput, box: Rect, ink: SceneStyle, dark: Boolean,
     host: Surface?, onEdit: ((ColorInput, Rect) -> Unit)?,
 ) {
     val id = "$prefix/$input"
@@ -145,15 +145,15 @@ private fun Scene.pickerField(
         val focus = host?.focused === field
         val edge = when {
             picker.invalid(input) -> ink.danger
-            focus || active(id) -> ink.strong
+            focus || active(id) -> ink.accent
             else -> ink.outline
         }
-        outlined(box, ink.paper, edge, 6.0, if (focus) 2.0 else 1.0)
+        outlined(box, ink.surface, edge, 6.0, if (focus) 2.0 else 1.0)
     }
     val edit = Rect(box.x + 6, box.y + 2, box.w - 12, box.h - 4)
     val session = picker.session
     if (host != null) {
-        host.placeField(this, id, field, box, edit, FieldStyle(dark, ink.paper, ink.text)) {
+        host.placeField(this, id, field, box, edit, FieldStyle(dark, ink.surface, ink.text)) {
             if (session == picker.session) host.focus(field, selectAll = true)
         }
     } else {
@@ -176,14 +176,14 @@ private fun Scene.pickerField(
 }
 
 private fun Scene.pickerTrack(
-    id: String, picker: ColorPickerState, input: ColorInput, box: Rect, ink: Colors, host: Surface?,
+    id: String, picker: ColorPickerState, input: ColorInput, box: Rect, ink: SceneStyle, host: Surface?,
 ) {
     val session = picker.session
     val color = picker.draft
     val rail = Rect(box.x + 8, box.centerY - 5, box.w - 16, 10.0)
     if (rail.w < 1) return
     controlInk {
-        fill(rail.outset(1.0), ink.hairline)
+        fill(rail.outset(1.0), ink.divider)
         if (input == ColorInput.ALPHA) checker(rail)
         val count = (rail.w * density).roundToInt().coerceIn(2, 96)
         var x = rail.left
@@ -195,8 +195,8 @@ private fun Scene.pickerTrack(
             x = next
         }
         val center = Pt(rail.x + rail.w * color.channel(input) / 255, box.centerY)
-        circle(center, 8.0, if (active(id)) ink.strong else ink.text)
-        circle(center, 6.5, ink.paper)
+        circle(center, 8.0, if (active(id)) ink.accent else ink.text)
+        circle(center, 6.5, ink.surface)
         circle(center, 4.5, color.withAlpha(255))
     }
     var undo: (() -> Unit)? = null
@@ -219,7 +219,7 @@ private fun Scene.pickerTrack(
     ))
 }
 
-private fun Scene.swatch(at: Rect, color: Rgba, ink: Colors) {
+private fun Scene.swatch(at: Rect, color: Rgba, ink: SceneStyle) {
     fill(at.outset(1.0), ink.outline)
     if (color.a < 255) checker(at)
     fill(at, color)

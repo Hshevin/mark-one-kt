@@ -51,7 +51,7 @@ class GtkRefreshTest {
                 val bounds = Rect(0.0, 0.0, width.toDouble(), height.toDouble())
                 val density = scale.toDouble()
                 surface.frame(density) { hits, hover, down ->
-                    val scene = Scene(systemCanvas(cr), theme.palette.colors(), density, hits, hover, down)
+                    val scene = Scene(systemCanvas(cr), theme.palette, density, hits, hover, down)
                     surface.describe(scene, bounds) {
                         ui.paint(scene, bounds, theme) {
                             button("action", "Page $version", subject = version.toString()) { opened = version }

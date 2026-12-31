@@ -57,7 +57,7 @@ internal fun render(options: Options): Snapshot {
             val reads = DataExample.Reads()
             sample?.reads = reads
             surface.frame(options.scale) { targets, over, down ->
-                val scene = Scene(canvas, theme.palette.colors(), options.scale, targets, over, down)
+                val scene = Scene(canvas, theme.palette, options.scale, targets, over, down)
                 surface.describe(scene, bounds) {
                     if (model.page in fixtures) fixture(model.page, scene, state, bounds, theme, snapshot)
                     else state.paint(scene, bounds, theme, snapshot) { gallery(model, bounds.w) }

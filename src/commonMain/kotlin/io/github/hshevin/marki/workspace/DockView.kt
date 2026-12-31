@@ -83,12 +83,12 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val preview = workspace.drag?.preview?.takeIf { it.window == key }
         scene.inside(at) {
             scene.inputGroup(workspace.id) {
-                scene.fill(bounds, scene.colors.paper)
+                scene.fill(bounds, scene.colors.surface)
                 for ((index, area) in areas.withIndex()) {
                     val floating = index != 0
                     if (floating) {
                         scene.fill(area.bounds.outset(4.0).translate(0.0, 2.0), Rgba(0, 0, 0, 22))
-                        scene.fill(area.bounds, scene.colors.paper)
+                        scene.fill(area.bounds, scene.colors.surface)
                         scene.shield("${prefix}frame/${area.key}", area.bounds) {
                             if (workspace.docking != null) workspace.update(workspace.layout.front(area.leaves.first().tabs!!.active))
                         }
@@ -163,9 +163,9 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
             val name = workspace.panels.getValue(id).title
             val selected = active == id
             val dragId = "${prefix}drag/$id"
-            if (selected || scene.active(dragId)) scene.fill(tab, if (selected) c.paper else c.pressed)
-            if (selected) scene.fill(tab.copy(h = 2.0), style.accent ?: c.strong)
-            scene.label(name, tab.outset(-3.0), 12.0, if (selected) c.text else c.secondary, selected, center = true)
+            if (selected || scene.active(dragId)) scene.fill(tab, if (selected) c.surface else c.pressed)
+            if (selected) scene.fill(tab.copy(h = 2.0), style.accent ?: c.accent)
+            scene.label(name, tab.outset(-3.0), 12.0, if (selected) c.text else c.muted, selected, center = true)
             // Separate semantic activation from pointer capture. The drag itself has no PRESS action.
             scene.item("${prefix}tab/$id", tab, name, selected = selected, hint = DockStrings.selectDrag(name)) { workspace.show(id) }
             handle(scene, dragId, tab, DockStrings.move(name), DockTabs(listOf(id)), box)
@@ -208,8 +208,8 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
                 val at = Rect(bar.x + i * width, bar.y, width, bar.h)
                 val on = id == tabs.active
                 val key = "${prefix}tab/$id"
-                if (on || scene.active(key)) scene.fill(at, if (on) c.paper else c.pressed)
-                if (on) scene.fill(at.copy(h = 2.0), style.accent ?: c.strong)
+                if (on || scene.active(key)) scene.fill(at, if (on) c.surface else c.pressed)
+                if (on) scene.fill(at.copy(h = 2.0), style.accent ?: c.accent)
                 scene.label(name, at.outset(-3.0), 12.0, strong = on, center = true)
                 scene.item(key, at, name, selected = on) { workspace.show(id) }
             }
@@ -249,7 +249,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val owner = members.first()
         val id = "${prefix}split/${divider.node.side}/${members.size}/$owner"
         fun track(width: Double) = axis.slice(pane, split.position - width / 2, width)
-        scene.fill(track(1.0), if (scene.active(id)) scene.colors.secondary else scene.colors.hairline)
+        scene.fill(track(1.0), if (scene.active(id)) scene.colors.muted else scene.colors.divider)
         if (!divider.adjustable || split.maximum <= split.minimum) return
         val options = workspace.docking ?: return
         val box = track(options.grip)
@@ -300,7 +300,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         val id = "${prefix}size/${area.key}"
         val grip = Rect(box.right - 15, box.bottom - 15, 15.0, 15.0)
         for (i in listOf(5, 9)) scene.segment(Pt(box.right - 3 - i, box.bottom - 3),
-            Pt(box.right - 3, box.bottom - 3 - i), scene.colors.secondary, 1.0)
+            Pt(box.right - 3, box.bottom - 3 - i), scene.colors.muted, 1.0)
         resizeDrag(scene, id, grip, DockStrings.resizeFloating.text, layout) { delta ->
             val next = box.copy(
                 w = maxOf(area.minimum.x, box.w + delta.x).coerceAtMost(bounds.right - box.x),
@@ -317,14 +317,14 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     }
 
     private fun preview(scene: Scene, drop: DockPreview) {
-        val accent = style.accent ?: scene.colors.strong
+        val accent = style.accent ?: scene.colors.accent
         val box = drop.bounds
         scene.fill(box, accent.scaleAlpha(.16))
         outline(scene, box, accent, 2.0)
         drop.marker?.let { scene.fill(it.copy(w = 3.0), accent) }
         val label = Rect(box.centerX - 58, box.centerY - 14, 116.0, 28.0).fit(bounds, Pt.ZERO)
-        scene.rounded(label, scene.colors.strong)
-        scene.label(drop.label, label, 12.0, scene.colors.onStrong, strong = true, center = true)
+        scene.rounded(label, scene.colors.accent)
+        scene.label(drop.label, label, 12.0, scene.colors.onAccent, strong = true, center = true)
     }
 
     private fun open(entries: List<MenuEntry>, at: Rect) {

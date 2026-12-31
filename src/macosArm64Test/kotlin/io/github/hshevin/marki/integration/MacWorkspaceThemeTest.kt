@@ -79,7 +79,7 @@ class MacWorkspaceThemeTest {
                         ui = UiState(host, "file")
                     }
                     val theme = design.theme(host.dark)
-                    assertSame(theme.palette.colors(), scene.colors)
+                    assertSame(theme.palette, scene.colors)
                     ui!!.paint(scene, box, theme) { textField(field) }
                 }
             }.also { desk = it }

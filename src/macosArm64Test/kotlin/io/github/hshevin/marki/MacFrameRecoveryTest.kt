@@ -79,7 +79,7 @@ class MacFrameRecoveryTest {
         lateinit var ui: UiState
         host = view.attach(object : SurfaceContent {}) { context, box, scale ->
             host.frame(scale) { hits, hover, pressed ->
-                val scene = Scene(macCanvas(context), theme.palette.colors(), scale, hits, hover, pressed)
+                val scene = Scene(macCanvas(context), theme.palette, scale, hits, hover, pressed)
                 host.describe(scene, box) {
                     ui.paint(scene, box, theme) {
                         attempts++
@@ -135,7 +135,7 @@ class MacFrameRecoveryTest {
         var errors = 0
         host = view.attach(object : SurfaceContent {}) { context, box, scale ->
             host.frame(scale) { hits, hover, pressed ->
-                val scene = Scene(macCanvas(context), theme.palette.colors(), scale, hits, hover, pressed)
+                val scene = Scene(macCanvas(context), theme.palette, scale, hits, hover, pressed)
                 host.describe(scene, box) {
                     ui.paint(scene, box, theme) { for (key in keys) button(key, key) {} }
                 }

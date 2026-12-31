@@ -40,7 +40,7 @@ open class Hit(
 fun List<Hit>.hitAt(point: Pt): Hit? = lastOrNull { it.at.contains(point) && it.precise?.invoke(point) != false }
 
 open class Scene(
-    canvas: Canvas, val colors: Colors, val density: Double,
+    canvas: Canvas, val colors: SceneStyle = SceneStyle.light, val density: Double,
     targets: MutableList<Hit>, private val hover: String?, private val pressed: String?,
 ) {
     internal var canvas = canvas
@@ -365,12 +365,12 @@ open class Scene(
 
     internal fun focusRing(box: Rect) {
         if (box.w < 4 || box.h < 4) return
-        val ink = colors.strong
+        val ink = colors.accent
         fill(Rect(box.x, box.y, box.w, 1.0), ink)
         fill(Rect(box.x, box.bottom - 1, box.w, 1.0), ink)
         fill(Rect(box.x, box.y, 1.0, box.h), ink)
         fill(Rect(box.right - 1, box.y, 1.0, box.h), ink)
     }
 
-    fun line(x: Double, y: Double, w: Double, h: Double = 1.0) = fill(Rect(x, y, w, h), colors.hairline)
+    fun line(x: Double, y: Double, w: Double, h: Double = 1.0) = fill(Rect(x, y, w, h), colors.divider)
 }

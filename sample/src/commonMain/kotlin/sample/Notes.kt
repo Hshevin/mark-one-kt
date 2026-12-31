@@ -3,18 +3,7 @@ package sample
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
-private fun gray(value: Int) = Rgba(value, value, value)
-private fun palette(dark: Boolean): Colors {
-    fun tone(level: Int) = gray(if (dark) 255 - level else level)
-    return Colors(tone(255), tone(24), tone(100), tone(158), tone(230), tone(132), tone(242),
-        tone(224), tone(40), tone(255), if (dark) Rgba(242, 147, 140) else Rgba(179, 38, 30))
-}
-
-private val day = palette(false)
-private val night = palette(true)
-private val sample = WindowOptions("io.github.hshevin.marki.notes", "MarkI Notes", 860, 560, 660, 450) {
-    if (it) night else day
-}
+private val sample = DesignSystem().options("io.github.hshevin.marki.notes", "MarkI Notes", 860, 560, 660, 450)
 
 private const val ROW = 58.0
 private const val HANDLE = 22.0
@@ -22,7 +11,7 @@ private const val HANDLE = 22.0
 private fun Scene.caption(
     id: String, words: String, at: Rect, size: Double = 13.0, role: Role = Role.TEXT, subject: String? = null,
 ) {
-    label(words, at, size, colors.secondary)
+    label(words, at, size, colors.muted)
     if (describing) describe(ControlInfo(id, at, words, role, subject = subject))
 }
 
@@ -66,7 +55,7 @@ private class InputExample(private val window: Window, private val back: () -> U
         val side = panes.position
         val x = side + 28
         val width = bounds.w - x - 28
-        fill(bounds, colors.paper)
+        fill(bounds, colors.surface)
         label("一万行", Rect(21.0, 12.0, 90.0, 36.0), 20.0, strong = true)
         tool(this, "back", "返回便笺", Rect(side - 98, 14.0, 84.0, 32.0), hint = "返回便笺并清空安全输入 (Esc)", action = back)
         rail = Rect(9.0, 60.0, side - 18, bounds.h - 70)
@@ -96,7 +85,7 @@ private class InputExample(private val window: Window, private val back: () -> U
         inside(preview) {
             val left = -pan.offset
             curve(Pt(left + 2, 32.0), Pt(left + 21, 32.0), Pt(left + 21, 10.0), Pt(left + 44, 10.0), colors.text)
-            segment(Pt(left + 44, 10.0), Pt(left + content, 10.0), colors.secondary, 1.0)
+            segment(Pt(left + 44, 10.0), Pt(left + content, 10.0), colors.muted, 1.0)
             fixed(ruler, Rect(left + 50, 17.0, advance + 4, 30.0), 13.0)
         }
         pan.bar(scene, "ruler", "横向滚动刻度", Rect(x, preview.bottom - 14, width, 14.0),
@@ -270,7 +259,7 @@ private class Notes(private val window: Window) : WindowContent {
         val h = bounds.h
         val side = (w * .27).coerceIn(190.0, 256.0)
         val c = colors
-        fill(bounds, c.paper)
+        fill(bounds, c.surface)
         label("便笺", Rect(21.0, 12.0, side - 108, 36.0), 20.0, strong = true)
         tool(this, "new", "＋ 新建", Rect(side - 86, 14.0, 72.0, 32.0), emphasized = true,
             name = "新建便笺", hint = "新建便笺后按 Tab 输入标题") { add() }
@@ -300,13 +289,13 @@ private class Notes(private val window: Window) : WindowContent {
         caption("file", current.file ?: "未关联文件", Rect(x, h - 180, width, 28.0), 12.0, subject = current.key)
         val area = Rect(x, h - 145, width, 82.0)
         rounded(area, c.hover)
-        label("拖动方块", Rect(area.right - 84, area.bottom - 29, 70.0, 24.0), 12.0, c.secondary, center = true)
+        label("拖动方块", Rect(area.right - 84, area.bottom - 29, 70.0, 24.0), 12.0, c.muted, center = true)
         val note = current
         val pos = preview ?: note.position
         val dx = area.w - HANDLE
         val dy = area.h - HANDLE
         val square = Rect(area.x + dx * pos.x, area.y + dy * pos.y, HANDLE, HANDLE)
-        rounded(square, c.strong, 4.0)
+        rounded(square, c.accent, 4.0)
         var start: Pt? = null
         drag("marker-${note.key}", square, "便笺标记", cancel = { preview = null; window.invalidate() }, finish = {
             val end = preview
@@ -357,7 +346,7 @@ fun main(args: Array<String>) {
             }
         }
         object : WindowContent {
-            override fun paint(scene: Scene, bounds: Rect) = scene.fill(bounds, scene.colors.paper)
+            override fun paint(scene: Scene, bounds: Rect) = scene.fill(bounds, scene.colors.surface)
         }
     }
 }
@@ -369,8 +358,8 @@ internal fun tool(
     role: Role = Role.BUTTON, action: () -> Unit,
 ) = with(scene) {
     val highlight = enabled && (emphasized || selected)
-    if (highlight || enabled && active(id)) rounded(box, if (highlight) colors.strong else colors.hover)
-    val ink = if (!enabled) colors.disabled else if (highlight) colors.onStrong else colors.text
+    if (highlight || enabled && active(id)) rounded(box, if (highlight) colors.accent else colors.hover)
+    val ink = if (!enabled) colors.disabled else if (highlight) colors.onAccent else colors.text
     label(caption, box, color = ink, center = true)
     item(id, box, name, selected, enabled, subject = subject, hint = hint, role = role, action = action)
 }

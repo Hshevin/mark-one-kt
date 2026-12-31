@@ -48,10 +48,10 @@ private fun Rect.wholePixels(density: Double): Rect {
         (floor(b) - ceil(t)).coerceAtLeast(0.0) / density)
 }
 
-private fun Colors.matches(other: Colors) = this === other ||
-    paper == other.paper && text == other.text && secondary == other.secondary && disabled == other.disabled &&
-    hairline == other.hairline && outline == other.outline && hover == other.hover && pressed == other.pressed &&
-    strong == other.strong && onStrong == other.onStrong && danger == other.danger
+private fun SceneStyle.matches(other: SceneStyle) = this === other ||
+    surface == other.surface && text == other.text && muted == other.muted && disabled == other.disabled &&
+    divider == other.divider && outline == other.outline && hover == other.hover && pressed == other.pressed &&
+    accent == other.accent && onAccent == other.onAccent && danger == other.danger
 
 /** Only a request for an ink comparison can start without a known extent.
  * An explicit full repaint always wins, even when a comparison is already pending. */
@@ -138,7 +138,7 @@ internal class InkSpan {
 
 /** The device clip never constrains hit testing, accessibility or native child placement. */
 internal class PaintTrace(
-    val bounds: Rect, val density: Double, private val colors: Colors, val clip: Rect?,
+    val bounds: Rect, val density: Double, private val colors: SceneStyle, val clip: Rect?,
 ) {
     private val ink = ArrayList<Ink>()
     private var previousInk: List<Ink>? = null
@@ -156,7 +156,7 @@ internal class PaintTrace(
     private var skipped = 0
     var measurements = 0
 
-    fun matches(box: Rect, scale: Double, palette: Colors) =
+    fun matches(box: Rect, scale: Double, palette: SceneStyle) =
         safe && bounds == box && density == scale && colors.matches(palette)
 
     // Only compare actual render targets, even if a pre-layout uses a different font context.

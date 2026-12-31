@@ -7,7 +7,7 @@ import kotlin.test.*
 class SemanticsTest {
     private val bounds = Rect(0.0, 0.0, 500.0, 300.0)
     private val box = Rect(10.0, 20.0, 120.0, 32.0)
-    private val style = FieldStyle(false, palette.paper, palette.text)
+    private val style = FieldStyle(false, palette.surface, palette.text)
     private val changes = mutableListOf<Semantics>()
     private val events = mutableListOf<String>()
     private var composing = false

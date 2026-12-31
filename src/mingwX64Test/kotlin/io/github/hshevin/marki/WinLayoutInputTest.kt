@@ -18,7 +18,7 @@ class WinLayoutInputTest {
                 override fun paint(scene: Scene, bounds: Rect) {
                     scene.behind(if (covered) listOf(bounds) else emptyList()) {
                         win.field(scene, field, Rect(x, 22.0, 230.0, 32.0),
-                            FieldStyle(false, palette.paper, palette.text, selectAll = all))
+                            FieldStyle(false, palette.surface, palette.text, selectAll = all))
                     }
                 }
             }

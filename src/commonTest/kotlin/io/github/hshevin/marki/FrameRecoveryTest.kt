@@ -53,7 +53,7 @@ class FrameRecoveryTest {
         fun paint(label: String, fail: Boolean = false) = recovery.guard {
             surface.frameRetained(1.0, null) { targets, hover, pressed ->
                 attempts++
-                val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.0, targets, hover, pressed)
+                val scene = Scene(MeasuredCanvas(), theme.palette, 1.0, targets, hover, pressed)
                 surface.describe(scene, area) {
                     ui.paint(scene, area, theme) {
                         button("save", "Save") { log += label }

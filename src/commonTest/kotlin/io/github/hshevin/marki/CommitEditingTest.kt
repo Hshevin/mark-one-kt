@@ -7,7 +7,7 @@ class CommitEditingTest {
         val area = Rect(0.0, 0.0, 460.0, 320.0)
         val slot = Rect(16.0, 12.0, 240.0, 42.0)
         val button = Rect(16.0, 108.0, 220.0, 34.0)
-        val style = FieldStyle(false, palette.paper, palette.text)
+        val style = FieldStyle(false, palette.surface, palette.text)
         var composing = false
         var final: String? = null
         var duringEnd = {}

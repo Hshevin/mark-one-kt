@@ -41,7 +41,7 @@ class CollectionTest {
             focused = null
             captions = 0
             surface.frame(1.25) { hits, hover, down ->
-                val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.25, hits, hover, down)
+                val scene = Scene(MeasuredCanvas(), theme.palette, 1.25, hits, hover, down)
                 surface.describe(scene, outer) {
                     scene.inside(outer) {
                         scene.scope(scope) {
@@ -217,7 +217,7 @@ class CollectionTest {
     @Test fun onlyAnActualNeighborInTheNestedClipCanRequestReveal() = Grid().use { g ->
         g.surface.enableSemantics()
         g.surface.frame(1.0) { hits, hover, down ->
-            val scene = Scene(MeasuredCanvas(), g.theme.palette.colors(), 1.0, hits, hover, down)
+            val scene = Scene(MeasuredCanvas(), g.theme.palette, 1.0, hits, hover, down)
             g.surface.describe(scene, g.outer) {
                 g.ui.paint(scene, g.outer.copy(h = 80.0), g.theme) {
                     collection("records", "Rows", 4) {
@@ -248,7 +248,7 @@ class CollectionTest {
         fun Ui.entry(i: Int, id: String) = collectionItem(id, id, i, measure = { ControlSize(100.0, 36.0) },
             onPress = {}) {}
         fun checkPage(body: Ui.() -> Unit) = UiState().paint(
-            Scene(MeasuredCanvas(), Theme(false).palette.colors(), 1.0, mutableListOf(), null, null),
+            Scene(MeasuredCanvas(), Theme(false).palette, 1.0, mutableListOf(), null, null),
             Rect(0.0, 0.0, 210.0, 160.0), Theme(false), body = body)
         assertFailsWith<IllegalArgumentException> { checkPage { entry(0, "x") } }
         assertFailsWith<IllegalArgumentException> { checkPage { collection("c", "C", 1) { entry(1, "x") } } }

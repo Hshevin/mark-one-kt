@@ -27,7 +27,7 @@ class LanguageTest {
         var saved = 0
         fun paint() = offscreen(750, 263, 1.25) { canvas ->
             surface.frame(1.25) { hits, over, down ->
-                val scene = Scene(canvas, theme.palette.colors(), 1.25, hits, over, down)
+                val scene = Scene(canvas, theme.palette, 1.25, hits, over, down)
                 surface.describe(scene, bounds) {
                     ui.paint(scene, bounds, theme) {
                         region("editor", Unit) {

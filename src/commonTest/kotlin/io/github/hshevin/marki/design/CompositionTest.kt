@@ -46,7 +46,7 @@ class CompositionTest {
     }
 
     private fun render(canvas: Canvas, hits: MutableList<Hit>, hover: String?, down: String?, layout: Boolean) {
-        val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, hover, down)
+        val scene = Scene(canvas, theme.palette, 1.0, hits, hover, down)
         scene.layoutOnly = layout
         host.describe(scene, bounds) { ui.paint(scene, bounds, theme, body = page) }
     }

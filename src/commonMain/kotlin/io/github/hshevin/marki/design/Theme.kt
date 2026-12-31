@@ -78,16 +78,10 @@ data class Motion(val hoverMs: Int = 100, val toggleMs: Int = 160, val reduced: 
 
 /** Semantic colors. Text on accent is separate from accent text on a surface. */
 data class Scheme(
-    val background: Rgba, val surface: Rgba, val text: Rgba, val muted: Rgba, val disabled: Rgba,
-    val divider: Rgba, val outline: Rgba, val hover: Rgba, val pressed: Rgba, val selected: Rgba,
-    val accent: Rgba, val onAccent: Rgba, val danger: Rgba, val onDanger: Rgba, val focus: Rgba,
-) {
-    private val legacy = Colors(surface, text, muted, disabled, divider, outline, hover, pressed,
-        accent, onAccent, danger)
-
-    /** Stable bridge to the existing menu, scroll bars and low-level Scene API. */
-    fun colors() = legacy
-
+    val background: Rgba, override val surface: Rgba, override val text: Rgba, override val muted: Rgba, override val disabled: Rgba,
+    override val divider: Rgba, override val outline: Rgba, override val hover: Rgba, override val pressed: Rgba, val selected: Rgba,
+    override val accent: Rgba, override val onAccent: Rgba, override val danger: Rgba, val onDanger: Rgba, val focus: Rgba,
+) : SceneStyle {
     fun branded(color: Rgba, foreground: Rgba = readableInk(color)): Scheme {
         require(color.a == 255) { "Use an opaque accent" }
         return copy(accent = color, onAccent = foreground, selected = surface.mix(color, 0.14),
@@ -139,7 +133,7 @@ class DesignSystem(val theme: (dark: Boolean) -> Theme = { if (it) night else da
     fun options(
         id: String, title: String, width: Int = 840, height: Int = 600,
         minWidth: Int = minOf(320, width), minHeight: Int = minOf(240, height),
-    ) = WindowOptions(id, title, width, height, minWidth, minHeight) { theme(it).palette.colors() }
+    ) = WindowOptions(id, title, width, height, minWidth, minHeight) { theme(it).palette }
 }
 
 enum class ButtonStyle { PRIMARY, SECONDARY, QUIET, DANGER }

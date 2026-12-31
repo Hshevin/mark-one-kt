@@ -16,7 +16,7 @@ class ObservationTest {
     private val bounds = Rect(0.0, 0.0, 420.0, 260.0)
     private val theme = Theme(false)
     private fun frame(content: Ui.() -> Unit) = surface.frame(1.0) { hits, over, down ->
-        val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.0, hits, over, down)
+        val scene = Scene(MeasuredCanvas(), theme.palette, 1.0, hits, over, down)
         surface.describe(scene, bounds) { ui.paint(scene, bounds, theme, body = content) }
     }
 
@@ -84,7 +84,7 @@ class ObservationTest {
     @Test fun readOnlyPreviewsNeverSubscribeOrWrite() {
         val value = stateOf("original")
         val ui = UiState()
-        val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.0, mutableListOf(), null, null)
+        val scene = Scene(MeasuredCanvas(), theme.palette, 1.0, mutableListOf(), null, null)
         ui.paint(scene, bounds, theme) { text("v", value.value) }
         assertEquals(0, value.observerCount)
         assertFailsWith<IllegalStateException> { ui.paint(scene, bounds, theme) { value.value = "bad" } }

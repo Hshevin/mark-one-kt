@@ -29,7 +29,7 @@ fun main(args: Array<String>) {
                 check(result.writePng(output)) { "Cannot export $output" }
                 checkNotNull(RasterImage.load(output)).use { decoded ->
                     check(decoded.width == result.width && decoded.height == result.height)
-                    check(decoded.pixel(0, 0) == palette(dark).paper)
+                    check(decoded.pixel(0, 0) == palette(dark).surface)
                 }
             }
             println("Wrote $output at ${WIDTH * 2} × ${HEIGHT * 2} px")

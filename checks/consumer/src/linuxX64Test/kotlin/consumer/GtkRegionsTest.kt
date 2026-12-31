@@ -14,7 +14,7 @@ class GtkRegionsTest {
         val root = GtkAccess({}, { true })
         val controls = Controls {}
         val color = Rgba(0, 0, 0)
-        val colors = Colors(color, color, color, color, color, color, color, color, color, color, color)
+        val colors = SceneStyle(color, color, color)
         val box = Rect(8.0, 5.0, 128.0, 35.0)
         val parent = assertNotNull(mount_area(root.widget))
         fun draw(tag: String) {
@@ -58,7 +58,7 @@ class GtkRegionsTest {
         val body = Surface(peer, object : SurfaceContent {})
         val regions = AccessRegions().apply { update(listOf(AccessRegion("doc", body))) }
         val ink = Rgba(1, 2, 3)
-        val colors = Colors(ink, ink, ink, ink, ink, ink, ink, ink, ink, ink, ink)
+        val colors = SceneStyle(ink, ink, ink)
         val box = Rect(5.0, 5.0, 100.0, 42.0)
         var called = 0
         fun paint() = body.frame(1.0) { hits, over, down ->
@@ -114,7 +114,7 @@ class GtkRegionsTest {
         val sidebar = AccessRegion("side", side, Pt(200.0, 8.0), "A")
         val calls = mutableListOf<String>()
         val color = Rgba(0, 0, 0)
-        val colors = Colors(color, color, color, color, color, color, color, color, color, color, color)
+        val colors = SceneStyle(color, color, color)
         fun Controls.draw(name: String, action: () -> Unit) {
             val scene = scene(Layout, colors, 1.0)
             val box = Rect(8.0, 5.0, 95.0, 30.0)

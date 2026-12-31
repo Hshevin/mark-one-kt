@@ -77,7 +77,7 @@ class WinViewTest {
                         val scene = Scene(LayoutCanvas, palette, 2.0, hits, hover, pressed)
                         scene.item("item", item, "Item", role = Role.BUTTON) { fail("activated") }
                         view.surface.field(scene, field, item.translate(0.0, 45.0),
-                            FieldStyle(false, palette.paper, palette.text))
+                            FieldStyle(false, palette.surface, palette.text))
                     }
                 }
             }
@@ -112,7 +112,7 @@ class WinViewTest {
             fun paint(anchor: Rect?) = view.paint(LayoutCanvas, area, 1.5, anchor?.let { menu.frame(it, host) }) {
                 view.surface.frame(1.5) { hits, hover, pressed ->
                     view.surface.field(Scene(LayoutCanvas, palette, 1.5, hits, hover, pressed), field,
-                        Rect(12.0, 24.0, 160.0, 28.0), FieldStyle(false, palette.paper, palette.text))
+                        Rect(12.0, 24.0, 160.0, 28.0), FieldStyle(false, palette.surface, palette.text))
                 }
             }
             view.surface.focus(field)
@@ -145,7 +145,7 @@ class WinViewTest {
             view.paint(LayoutCanvas, Rect(18.0, 32.0, 320.0, 150.0), 1.5, null) {
                 surface.frame(1.5) { hits, hover, pressed ->
                     surface.field(Scene(LayoutCanvas, palette, 1.5, hits, hover, pressed), field,
-                        Rect(8.0, 10.0, 180.0, 32.0), FieldStyle(false, palette.paper, palette.text))
+                        Rect(8.0, 10.0, 180.0, 32.0), FieldStyle(false, palette.surface, palette.text))
                 }
             }
             val input = assertNotNull(view.editor)
@@ -251,7 +251,7 @@ class WinViewTest {
                 view.paint(LayoutCanvas, area, 1.0, null) {
                     view.surface.frame(1.0) { hits, hover, pressed ->
                         val scene = Scene(LayoutCanvas, palette, 1.0, hits, hover, pressed)
-                        view.surface.field(scene, field, box, FieldStyle(false, palette.paper, palette.text))
+                        view.surface.field(scene, field, box, FieldStyle(false, palette.surface, palette.text))
                     }
                 }
                 val input = assertNotNull(view.editor)
@@ -288,7 +288,7 @@ class WinViewTest {
             SetFocus(parent)
             val field = TextField("query", "Find", "draft")
             val box = Rect(10.0, 20.0, 152.0, 30.0)
-            val style = FieldStyle(false, palette.paper, palette.text)
+            val style = FieldStyle(false, palette.surface, palette.text)
             view.surface.focus(field, box, style)
             val input = assertNotNull(view.editor)
             assertEquals(input, GetFocus())
@@ -470,7 +470,7 @@ class WinViewTest {
     @Test fun automationUsesLiveBoundsPatternsAndTheCurrentTabOnly() = embedded(object : SurfaceContent {}) { view, window ->
         val surface = view.surface
         val area = Rect(20.0, 40.0, 320.0, 210.0)
-        val style = FieldStyle(false, palette.paper, palette.text)
+        val style = FieldStyle(false, palette.surface, palette.text)
         val secret = TextField("secret", "Password", "initial", password = true)
         val locked = TextField("author", "Author", "Original", readOnly = true)
         var subject = "first"
@@ -559,7 +559,7 @@ class WinViewTest {
         val locked = TextField("owner", "Owner", "Original", readOnly = true)
         val secret = TextField("secret", "Password", "Secret", password = true)
         val box = Rect(0.0, 0.0, 180.0, 32.0)
-        val style = FieldStyle(false, palette.paper, palette.text, selectAll = true)
+        val style = FieldStyle(false, palette.surface, palette.text, selectAll = true)
         view.surface.focus(locked, box, style)
         val readOnly = assertNotNull(view.editor)
         assertNotEquals(0, GetWindowLongW(readOnly, GWL_STYLE) and ES_READONLY)

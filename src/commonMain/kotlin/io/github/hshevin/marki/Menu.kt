@@ -145,7 +145,7 @@ internal class MenuSession(private val entries: List<MenuEntry>) : MenuLayer {
                 if (!scene.layoutOnly || scene.paintTrace != null) {
                     val local = Rect(0.0, 0.0, width, height)
                     scene.rounded(local, scene.colors.outline, 9.0)
-                    scene.rounded(local.outset(-1.0), scene.colors.paper, 8.0)
+                    scene.rounded(local.outset(-1.0), scene.colors.surface, 8.0)
                     scene.label(title, Rect(14.0, 3.0, width - 58, 32.0), strong = true)
                     if (scene.active("$id-close") || closeFocused) scene.rounded(closeAt, scene.colors.hover)
                     scene.label("×", closeAt, center = true)
@@ -201,7 +201,7 @@ internal class MenuSession(private val entries: List<MenuEntry>) : MenuLayer {
         val start = if (swatch != null && at.w - detail >= 56.0) {
             val center = Pt(35.0, at.centerY)
             circle(center, 7.0, colors.outline)
-            if (swatch.a < 255) circle(center, 6.0, if (highlighted) colors.hover else colors.paper)
+            if (swatch.a < 255) circle(center, 6.0, if (highlighted) colors.hover else colors.surface)
             circle(center, 6.0, swatch)
             47.0
         } else 29.0
@@ -214,7 +214,7 @@ internal class MenuSession(private val entries: List<MenuEntry>) : MenuLayer {
             label(target, box.copy(y = at.centerY, h = at.h / 2), 12.0, ink, strong = true)
         } else label(text, box, color = ink)
         if (detail > 0) label(entry.detail, Rect(at.right - detail, at.y, detail, at.h), 12.0,
-            if (entry.enabled) colors.secondary else colors.disabled)
+            if (entry.enabled) colors.muted else colors.disabled)
     }
 
     private companion object {

@@ -32,7 +32,7 @@ class RegionLifetimeTest {
         }
         lateinit var scene: Scene
         host.frame(1.0) { hits, hover, down ->
-            scene = Scene(context, theme.palette.colors(), 1.0, hits, hover, down)
+            scene = Scene(context, theme.palette, 1.0, hits, hover, down)
             host.describe(scene, bounds) {
                 ui.paint(scene, bounds, theme) {
                     region("kept", Unit) { button("ok", "OK") {} }
@@ -82,7 +82,7 @@ class RegionLifetimeTest {
         val bounds = Rect(0.0, 0.0, 420.0, 270.0)
         val theme = Theme(false)
         val render = { hits: MutableList<Hit>, hover: String?, down: String? ->
-            val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.0, hits, hover, down)
+            val scene = Scene(MeasuredCanvas(), theme.palette, 1.0, hits, hover, down)
             scene.layoutOnly = layoutOnly
             host.describe(scene, bounds) {
                 ui.paint(scene, bounds, theme) {

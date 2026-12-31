@@ -72,7 +72,7 @@ class ColorPickerTest {
         val host = Rect(0.0, 0.0, 380.0, 400.0)
         val clip = Rect(7.0, 17.0, 280.0, 370.0)
         fun draw() {
-            val scene = controls.scene(MeasuredCanvas(), Scheme.dark.colors(), 1.25)
+            val scene = controls.scene(MeasuredCanvas(), Scheme.dark, 1.25)
             controls.describe(scene, host) {
                 scene.inside(clip) {
                     scene.colorPicker("ink", area, picker) { input, at -> request = input to at }
@@ -125,7 +125,7 @@ class ColorPickerTest {
         val picker = ColorPickerState(initial) { fail("stale confirmation") }
         val controls = Controls {}
         fun draw() {
-            controls.scene(MeasuredCanvas(), Scheme.light.colors(), 2.0).colorPicker("a", area, picker)
+            controls.scene(MeasuredCanvas(), Scheme.light, 2.0).colorPicker("a", area, picker)
         }
         draw()
         val old = picker.field(ColorInput.RED)
@@ -168,7 +168,7 @@ class ColorPickerTest {
         host.attach(ui)
         host.enableSemantics()
         fun paint() = host.frame(1.25) { hits, hover, pressed ->
-            val scene = Scene(MeasuredCanvas(), Scheme.dark.colors(), 1.25, hits, hover, pressed)
+            val scene = Scene(MeasuredCanvas(), Scheme.dark, 1.25, hits, hover, pressed)
             host.describe(scene, area) { ui.paint(scene, area, Theme(true)) { colorPicker("ink", picker) } }
         }
         fun click(id: String) {

@@ -55,7 +55,7 @@ class ScrollState(initial: Double = 0.0) {
         if (!scene.layoutOnly || scene.paintTrace != null) {
             val thickness = minOf(breadth, if (scene.active(id)) 5.0 else 3.0)
             val thumb = axis.slice(area, start, size)
-            scene.rounded(axis.other.slice(thumb, (breadth - thickness) / 2, thickness), scene.colors.secondary, thickness / 2)
+            scene.rounded(axis.other.slice(thumb, (breadth - thickness) / 2, thickness), scene.colors.muted, thickness / 2)
         }
 
         scene.scope("scroll-$axis") {

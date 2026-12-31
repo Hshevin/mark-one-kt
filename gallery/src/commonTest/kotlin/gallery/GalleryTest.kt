@@ -56,7 +56,7 @@ class GalleryTest {
             bitmap(800, 760, 1.0, null) { canvas ->
                 fun draw() = surface.frame(1.0) { hits, hover, pressed ->
                     val theme = model.resolve(false)
-                    val scene = Scene(canvas, theme.palette.colors(), 1.0, hits, hover, pressed)
+                    val scene = Scene(canvas, theme.palette, 1.0, hits, hover, pressed)
                     val area = Rect(0.0, 0.0, 800.0, 760.0)
                     surface.describe(scene, area) { ui.paint(scene, area, theme) { gallery(model, area.w) } }
                 }

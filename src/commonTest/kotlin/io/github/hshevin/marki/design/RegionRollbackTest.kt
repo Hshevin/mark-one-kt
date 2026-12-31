@@ -11,7 +11,7 @@ class RegionRollbackTest {
 
     private fun paint(width: Double = 460.0, content: Ui.() -> Unit) {
         hits.clear()
-        val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.0, hits, null, null)
+        val scene = Scene(MeasuredCanvas(), theme.palette, 1.0, hits, null, null)
         page.paint(scene, Rect(0.0, 0.0, width, 570.0), theme, body = content)
     }
 

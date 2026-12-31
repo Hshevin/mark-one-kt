@@ -14,7 +14,7 @@ class InputRoutingTest {
         private val theme = Theme(false)
 
         fun draw(content: Ui.() -> Unit): Map<String, Double> {
-            val scene = controls.scene(MeasuredCanvas(), theme.palette.colors(), 1.25)
+            val scene = controls.scene(MeasuredCanvas(), theme.palette, 1.25)
             controls.describe(scene, area) { ui.paint(scene, area, theme, body = content) }
             return controls.semantics.nodes.map { it.info }.filter { it.range != null }.associate {
                 it.id to it.range!!.current
@@ -97,7 +97,7 @@ class InputRoutingTest {
         val center = area.topLeft + Pt(130.0, 120.0)
         fun draw(): Double {
             offscreen(430, 360, 1.25) { canvas ->
-                val scene = controls.scene(canvas, theme.palette.colors(), 1.25)
+                val scene = controls.scene(canvas, theme.palette, 1.25)
                 controls.describe(scene, area) {
                     ui.paint(scene, area, theme) {
                         val size = Size(width = 180.0, height = 160.0)

@@ -269,7 +269,7 @@ class InteractionTest {
         var queries = 0
         val area = Rect(80.0, 20.0, 260.0, 128.0)
         fun frame() = surface.frame(1.0) { targets, hover, pressed ->
-            val scene = Scene(canvas, Scheme.light.colors(), 1.0, targets, hover, pressed)
+            val scene = Scene(canvas, Scheme.light, 1.0, targets, hover, pressed)
             surface.describe(scene, area) {
                 state.paint(scene, area, Theme(false)) {
                     list("items", "Items", 10000, selected, size = Size(height = 126.0)) { i ->

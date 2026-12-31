@@ -99,7 +99,7 @@ class MacBackingTest {
                     surface.frame(scale) { hits, over, down ->
                         val scene = Scene(macCanvas(context), palette, scale, hits, over, down)
                         surface.describe(scene, bounds) {
-                            scene.fill(bounds, palette.paper)
+                            scene.fill(bounds, palette.surface)
                             scene.item("tool", box, "Tool", role = Role.BUTTON) {
                                 assertEquals(frames, frame)
                                 commands++

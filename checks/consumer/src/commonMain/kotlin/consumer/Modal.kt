@@ -3,7 +3,7 @@ package consumer
 import io.github.hshevin.marki.*
 
 /** Drive the installed native editor with real keys, without clicking or waiting for another paint. */
-internal fun modalProbe(colors: Colors, compose: Boolean) {
+internal fun modalProbe(colors: SceneStyle, compose: Boolean) {
     val events = mutableListOf<String>()
     val body = TextField("query", "Search", "untouched")
     val page = TextField("page", "Page number", "128")
@@ -13,14 +13,14 @@ internal fun modalProbe(colors: Colors, compose: Boolean) {
         window.after(20_000) { window.requestClose() }
         object : WindowContent {
             override fun paint(scene: Scene, bounds: Rect) {
-                scene.fill(bounds, scene.colors.paper)
+                scene.fill(bounds, scene.colors.surface)
                 val field = Rect(32.0, 78.0, 250.0, 34.0)
                 scene.label("J opens the page number field", field.translate(0.0, -42.0))
                 window.field(scene, body, field)
                 if (!shown) return
                 scene.modal()
                 scene.shield("shade", bounds)
-                scene.fill(bounds, scene.colors.paper)
+                scene.fill(bounds, scene.colors.surface)
                 scene.label("Page number", field.translate(0.0, -42.0))
                 window.field(scene, page, field)
             }

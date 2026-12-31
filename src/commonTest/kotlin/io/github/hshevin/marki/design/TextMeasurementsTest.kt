@@ -33,7 +33,7 @@ class TextMeasurementsTest {
 
     private val bounds = Rect(0.0, 0.0, 200.0, 500.0)
     private fun scene(canvas: Canvas = meter, scale: Double = 1.0) =
-        Scene(canvas, theme.palette.colors(), scale, mutableListOf(), null, null)
+        Scene(canvas, theme.palette, scale, mutableListOf(), null, null)
 
     @Test fun ordinaryComponentsReuseAdvancesAcrossNewScenesButStillDraw() {
         fun render() {

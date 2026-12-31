@@ -39,7 +39,7 @@ class ContextMenuTest {
         fun node(id: String) = surface.semantics.nodes.single { it.info.id == id }
 
         fun draw() = surface.frame(1.25) { hits, over, down ->
-            val scene = Scene(MeasuredCanvas(), theme.palette.colors(), 1.25, hits, over, down)
+            val scene = Scene(MeasuredCanvas(), theme.palette, 1.25, hits, over, down)
             surface.describe(scene, outer) {
                 scene.inside(outer) {
                     scene.item("base", Rect(0.0, 0.0, outer.w, outer.h), "Background") { underlying++ }

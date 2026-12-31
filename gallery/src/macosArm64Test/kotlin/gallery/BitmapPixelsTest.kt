@@ -16,7 +16,7 @@ class BitmapPixelsTest {
         try {
             bitmap(480, 160, 2.0, path) { canvas ->
                 val theme = Theme(false)
-                val scene = Scene(canvas, theme.palette.colors(), 2.0, mutableListOf(), null, null)
+                val scene = Scene(canvas, theme.palette, 2.0, mutableListOf(), null, null)
                 scene.fill(Rect(0.0, 0.0, 240.0, 80.0), Rgba(255, 255, 255))
                 scene.label("MarkI 系统字体", Rect(4.0, 0.0, 228.0, 32.0), 18.0)
             }

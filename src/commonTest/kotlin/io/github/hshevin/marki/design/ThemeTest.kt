@@ -40,11 +40,11 @@ class ThemeTest {
         val small = blue.options("small", "Small", width = 280, height = 180)
         assertEquals(280, small.minWidth)
         assertEquals(180, small.minHeight)
-        assertSame(small.colors(true), blue.theme(true).palette.colors())
+        assertSame(small.colors(true), blue.theme(true).palette)
         assertSame(blue.theme(false), blue.theme(false))
         assertNotSame(small.colors(true), small.colors(false))
         assertNotEquals(yellow, blue.theme(false).palette.accent)
-        assertEquals(yellow, gold.options("test", "Test").colors(true).strong)
+        assertEquals(yellow, gold.options("test", "Test").colors(true).accent)
         assertTrue(gold.theme(false).sizes.control < blue.theme(false).sizes.control)
         val scheme = gold.theme(false).palette
         assertTrue(contrastRatio(scheme.accent, scheme.onAccent) >= 4.5)
