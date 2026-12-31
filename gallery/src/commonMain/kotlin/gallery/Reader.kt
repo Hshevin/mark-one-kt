@@ -18,3 +18,30 @@ internal fun Ui.exampleSplitView(model: GalleryModel) {
         } })
     text("ratio", "原文占比 ${(ratio * 100).toInt()}%")
 }
+
+private class Documents(long: Boolean) {
+    var items by stateOf(if (long) List(100) { DocumentTab("$it", "第 ${it + 1} 章 · 文档阅读与长标题的排版校对记录") }
+        else listOf(DocumentTab("0", "阅读笔记"), DocumentTab("1", "校订稿"), DocumentTab("2", "参考文献")))
+    var current by stateOf(items.first().id)
+    fun select(id: String) { if (items.any { it.id == id }) current = id }
+    fun close(id: String) {
+        items = items.filterNot { it.id == id }
+        if (current == id) current = items.firstOrNull()?.id.orEmpty()
+    }
+    fun drop(intent: DocumentDrop) {
+        val target = items.indexOfFirst { it.id == intent.target }
+        val doc = items.find { it.id == intent.id } ?: return
+        if (target >= 0) items = items.toMutableList().apply { remove(doc); add(target, doc) }
+    }
+}
+private val documents = LocalKey<Documents>("documents")
+
+internal fun Ui.exampleDocumentTabs(model: GalleryModel) {
+    val docs = remember(documents) { Documents(model.longText) }
+    documentTabs("docs", "全部文档", DocumentTabs(docs.items, docs.current),
+        onSelect = docs::select, onClose = docs::close, onDrop = docs::drop)
+    panel("sheet") {
+        title("heading", docs.items.find { it.id == docs.current }?.title ?: "没有打开的文档")
+        text("total", "共 ${docs.items.size} 份文档", tone = Tone.MUTED)
+    }
+}

@@ -394,3 +394,9 @@ fun Ui.exampleSplitView(ratio: Double, preview: (Double) -> Unit, save: (Double)
         onPreview = preview, onCommit = save,
         first = { title("title", "原文") }, second = { title("title", "译文") })
 }
+
+// 原生标题栏与声明共用同一个快照。宿主在处理拖放前重新核对源文档与目标。
+fun Ui.exampleDocumentTabs(tabs: DocumentTabs, select: (String) -> Unit, close: (String) -> Unit,
+    drop: (DocumentDrop) -> Unit) {
+    documentTabs("documents", "全部文档", tabs, onSelect = select, onClose = close, onDrop = drop)
+}
