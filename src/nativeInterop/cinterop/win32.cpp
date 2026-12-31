@@ -60,7 +60,8 @@ struct Kit {
     KitOpenFiles files;
     void (*childClosed)(void *);
     HWND window, editor;
-    bool editorHidden, firstPlacement;
+    HIMC canvasInput;
+    bool initializedApartment, editorHidden, firstPlacement;
     void *accessOwner, *access;
     KitAccessAction accessAction;
     ATOM kind;
@@ -1013,6 +1014,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             marki_access_bind(k, nullptr, nullptr);
             return 0;
         case WM_NCDESTROY:
+            if (k->canvasInput) ImmAssociateContext(window, k->canvasInput);
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
             k->window = nullptr;
             if (k->childClosed) k->childClosed(events.owner);
@@ -1061,6 +1063,10 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
         marki_destroy(k);
         return nullptr;
     }
+    // A focused canvas accepts commands, not text. Otherwise a Chinese IME can
+    // consume letter shortcuts as VK_PROCESSKEY before the message loop sees them.
+    // Only detach this owned HWND. EDITs and native children keep their own bindings.
+    k->canvasInput = ImmAssociateContext(k->window, nullptr);
     auto windowDpi = (UINT (WINAPI *)(HWND))(void *)GetProcAddress(user, "GetDpiForWindow");
     // CW_USEDEFAULT may choose a different monitor from the system DPI source.
     UINT dpi = windowDpi ? windowDpi(k->window) : 0;
@@ -1076,6 +1082,9 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
 
 void marki_run(void *window) {
     Kit *k = (Kit *)window;
+    // The standalone loop owns the UI apartment through the last native release.
+    if (!k->initializedApartment)
+        k->initializedApartment = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
     ShowWindow(k->window, SW_SHOW);
     UpdateWindow(k->window);
     MSG m;
@@ -1101,6 +1110,7 @@ void marki_destroy(void *window) {
     k->target.discard(k->drawing);
     release(k->drawing.d2d);
     release(k->drawing.write);
+    if (k->initializedApartment) CoUninitialize();
     free(k);
 }
 void marki_invalidate(void *window) {
