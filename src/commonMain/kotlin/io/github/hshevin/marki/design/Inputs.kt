@@ -51,7 +51,7 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
 }
 
 private class ListBinding(
-    private val state: UiState, private val id: String, val view: ListView, val scope: String?,
+    private val state: UiState, private val id: String, val view: ListViewport, val scope: String?,
     private val bounds: Rect, private val count: Int, private val height: Double,
     private val selected: Int, private val row: (Int) -> ListRow,
 ) : InputTarget {
@@ -110,13 +110,13 @@ fun Ui.list(
         val previous = owner.input[listId] as? ListBinding
         val view = previous?.takeIf { it.scope == scope }?.view?.also {
             owner.onRollback(it.checkpoint())
-        } ?: ListView()
+        } ?: ListViewport()
         val binding = ListBinding(owner, listId, view, scope, absolute(at), count, rowHeight, selected, row)
         bind(listId, at, binding)
         val frame = this
         var current: ListRow? = null
         val seen = itemIds?.let { mutableMapOf<String, Int>() }
-        view.paint(scene, listId, name, at, count, rowHeight, selected, row = { index ->
+        view.layout(scene, listId, name, at, count, rowHeight, selected, row = { index ->
             val raw = row(index)
             if (index == selected) binding.trackSelection(raw)
             val entry = if (itemIds == null) raw else {

@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.design.ListViewport
+
 import kotlin.test.*
 
 class SemanticsTest {
@@ -541,7 +543,7 @@ class SemanticsTest {
     }
 
     @Test fun listNavigationAfterF6DoesNotActivateThePreviouslyFocusedRow() {
-        val list = ListView()
+        val list = ListViewport()
         var selected = 0
         val host = Window(options, peer) { win ->
             object : WindowContent {
@@ -551,7 +553,7 @@ class SemanticsTest {
                 }
                 override fun paint(scene: Scene, bounds: Rect) {
                     scene.button("new", "New", box) { fail() }
-                    list.paint(scene, "notes", "Notes", box.translate(0.0, 40.0).copy(h = 140.0),
+                    list.layout(scene, "notes", "Notes", box.translate(0.0, 40.0).copy(h = 140.0),
                         3, 32.0, selected, ::row, win::invalidate) { _, _ -> }
                 }
                 override fun key(event: Key) = list.key(event, 3, 32.0, selected, ::row)

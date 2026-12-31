@@ -1,6 +1,7 @@
 package sample
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
 
 private fun gray(value: Int) = Rgba(value, value, value)
 private fun palette(dark: Boolean): Colors {
@@ -26,7 +27,7 @@ private fun Scene.caption(
 }
 
 private class InputExample(private val window: Window, private val back: () -> Unit) : WindowContent {
-    private val list = ListView()
+    private var rows = UiState(window, "rail")
     private var rail = Rect(0.0, 0.0, 0.0, 0.0)
     private var selected = 0
     private var value = readOnly(0)
@@ -53,11 +54,10 @@ private class InputExample(private val window: Window, private val back: () -> U
 
     override fun key(event: Key): Boolean {
         if (event.name == "escape") { back(); return true }
-        return list.key(event, COUNT, HEIGHT, selected, ::row)
+        return rows.key(event)
     }
 
     override fun scroll(at: Pt, by: Pt) {
-        if (rail.contains(at) && list.scroll.scroll(by.y)) window.invalidate()
         if (preview.contains(at) && pan.scroll(if (by.x != 0.0) by.x else by.y)) window.invalidate()
     }
 
@@ -70,10 +70,8 @@ private class InputExample(private val window: Window, private val back: () -> U
         label("一万行", Rect(21.0, 12.0, 90.0, 36.0), 20.0, strong = true)
         button("back", "返回便笺", Rect(side - 98, 14.0, 84.0, 32.0), hint = "返回便笺并清空安全输入 (Esc)", action = back)
         rail = Rect(9.0, 60.0, side - 18, bounds.h - 70)
-        list.paint(scene, "lines", "一万行", rail, COUNT, HEIGHT, selected, ::row, window::invalidate) { i, at ->
-            if (i == selected || active("line-$i")) rounded(at.copy(h = HEIGHT - 2),
-                if (i == selected) colors.pressed else colors.hover)
-            label(title(i), Rect(12.0, at.y, at.w - 22, HEIGHT), 14.0, if (enabled(i)) colors.text else colors.disabled)
+        rows.paint(scene, rail, Theme(window.dark, sizes = Sizes(row = HEIGHT))) {
+            list("lines", "一万行", COUNT, selected, Size.Grow, ::row)
         }
         label("输入示例", Rect(x, 12.0, width - 116, 36.0), 20.0, strong = true)
         button("directory", "选择文件夹…", Rect(x + width - 110, 14.0, 110.0, 32.0)) {
@@ -146,7 +144,7 @@ private class Notes(private val window: Window) : WindowContent {
     )
     private var selected = 0
     private val current get() = items[selected]
-    private val list = ListView()
+    private var rows = UiState(window, "rail")
     private var rail = Rect(0.0, 0.0, 0.0, 0.0)
     private var preview: Pt? = null
     private var menu: MenuState? = null
@@ -171,7 +169,8 @@ private class Notes(private val window: Window) : WindowContent {
         window.finishText()
         items.add(0, note("", ""))
         selected = 0
-        list.scroll.scrollTo(0.0)
+        rows.clear()
+        rows = UiState(window, "rail")
         dirty()
     }
 
@@ -263,13 +262,12 @@ private class Notes(private val window: Window) : WindowContent {
             }
             return true
         }
-        return list.key(event, items.size, ROW, selected, ::row)
+        return rows.key(event)
     }
 
     override fun scroll(at: Pt, by: Pt) {
         example?.let { return it.scroll(at, by) }
-        val changed = menu?.scroll(by.y) ?: (rail.contains(at) && list.scroll.scroll(by.y))
-        if (changed) window.invalidate()
+        if (menu?.scroll(by.y) == true) window.invalidate()
     }
 
     override fun mayClose(reason: CloseReason) = !dirty || reason == CloseReason.SESSION_END ||
@@ -286,11 +284,8 @@ private class Notes(private val window: Window) : WindowContent {
         button("new", "＋ 新建", Rect(side - 86, 14.0, 72.0, 32.0), on = true,
             name = "新建便笺", hint = "新建便笺后按 Tab 输入标题") { add() }
         rail = Rect(9.0, 60.0, side - 18, h - 70)
-        list.paint(scene, "notes", "便笺", rail, items.size, ROW, selected, ::row, window::invalidate) { i, at ->
-            val note = items[i]
-            if (note === current || active(note.key)) rounded(at.copy(h = ROW - 4), if (note === current) c.pressed else c.hover)
-            label(note.title.text.ifBlank { "新便笺" }, Rect(12.0, at.y + 5, at.w - 22, 23.0), 14.0, strong = true)
-            label(note.body.text.ifBlank { "空白" }, Rect(12.0, at.y + 28, at.w - 22, 21.0), 12.0, c.secondary)
+        rows.paint(scene, rail, Theme(window.dark, sizes = Sizes(row = ROW))) {
+            list("notes", "便笺", items.size, selected, Size.Grow, ::row)
         }
         line(side, 0.0, 1.0, h)
         val x = side + 24

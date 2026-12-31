@@ -2,6 +2,8 @@
 
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.design.ListViewport
+
 import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.GC
 import kotlin.test.*
@@ -18,7 +20,7 @@ class WidgetLifetimeTest {
                 val choices = List(30) { i -> MenuEntry("row-$i", "选项 $i") { command.fired = i } }
                 MenuState(choices).paint(scene, "menu", "菜单", bounds, bounds, {}, {})
             } else {
-                ListView().paint(scene, "items", "列表", bounds, 30, 30.0, 0, { i ->
+                ListViewport().layout(scene, "items", "列表", bounds, 30, 30.0, 0, { i ->
                     ListRow("row-$i", "选项 $i") { command.fired = i }
                 }, {}) { _, _ -> }
             }

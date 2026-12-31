@@ -38,7 +38,7 @@ private fun run(args: Array<String>) {
 
 /** Only main through the first completed paint and the wheel/repaint pairs are timed. */
 private class Probe(private val window: Window, private val narrow: Boolean, private val now: () -> Long) : SurfaceContent {
-    private val rows = ListView()
+    private val rows = ScrollState()
     private var changes = 0
     private val query = TextField("query", "Filter") { changes++ }
     private var moves = 0
@@ -132,13 +132,18 @@ private class Probe(private val window: Window, private val narrow: Boolean, pri
         scene.drag("drag", handle, "Drag", cancel = { cancels++ }, finish = { commits++ }) { moves++ }
         val top = field.bottom + 10.0
         listArea = Rect(12.0, top, box.w - 24.0, box.h - top - 12.0)
-        firstRow = -1
-        rows.paint(scene, "rows", "Documents", listArea, 100_000, ROW, selected,
-            row = { i -> ListRow("doc/$i", "Document $i") { selected = i } },
-            invalidate = window::invalidate) { i, at ->
-            if (firstRow < 0) firstRow = i
-            if (i % 2 == 0 || i == selected) fill(at, if (i == selected) colors.pressed else colors.hover)
-            label("Document $i  ·  项目文件  ·  abcdefghijklmnopqrstuvwxyz", at.outset(-6.0))
+        rows.layout(100_000 * ROW, listArea.h)
+        firstRow = (rows.offset / ROW).toInt()
+        scene.inside(listArea) {
+            val area = Rect(0.0, 0.0, listArea.w, listArea.h)
+            if (scene.describing) scene.describe(ControlInfo("rows", area, "Documents", Role.LIST, count = 100_000))
+            for (i in firstRow until minOf(100_000, kotlin.math.ceil((rows.offset + area.h) / ROW).toInt())) {
+                val at = Rect(0.0, i * ROW - rows.offset, area.w - 10.0, ROW)
+                scene.item("doc/$i", at, "Document $i", i == selected, parent = "rows", index = i, count = 100_000) { selected = i }
+                if (i % 2 == 0 || i == selected) scene.fill(at, if (i == selected) scene.colors.pressed else scene.colors.hover)
+                scene.label("Document $i  ·  项目文件  ·  abcdefghijklmnopqrstuvwxyz", at.outset(-6.0))
+            }
+            rows.bar(scene, "rows-scroll", "Documents", area.copy(x = area.right - 10.0, w = 10.0), window::invalidate)
         }
     }
 
@@ -205,7 +210,7 @@ private class Probe(private val window: Window, private val narrow: Boolean, pri
     }
 
     override fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean) {
-        if (!listArea.contains(at) || zoom || dx != 0.0 || dy != ROW || !rows.scroll.scroll(dy)) {
+        if (!listArea.contains(at) || zoom || dx != 0.0 || dy != ROW || !rows.scroll(dy)) {
             fail("unexpected wheel $at ($dx, $dy) zoom=$zoom")
             return
         }
@@ -215,7 +220,7 @@ private class Probe(private val window: Window, private val narrow: Boolean, pri
 
     private fun frame(start: Long, finish: Long) {
         frames++
-        if (firstRow != frames || rows.scroll.offset != frames * ROW) return fail("wrong row $firstRow")
+        if (firstRow != frames || rows.offset != frames * ROW) return fail("wrong row $firstRow")
         if (frames == WARMUP) cpu = probe_cpu_ns().also { check(it >= 0L) }
         if (frames == WARMUP + MEASURED) cpu = probe_cpu_ns() - cpu
         if (frames > WARMUP) {

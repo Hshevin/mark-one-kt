@@ -1,12 +1,14 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.design.ListViewport
+
 import kotlin.test.*
 
-class ListViewTest {
+class VirtualListTest {
     private val controls = Controls {}
     private val bounds = Rect(0.0, 0.0, 480.0, 360.0)
     private val panel = Rect(40.0, 70.0, 210.0, 60.0)
-    private val list = ListView(ScrollState(100_000.0))
+    private val list = ListViewport(ScrollState(100_000.0))
     private var count = 10_000
     private var selected = 5_000
     private var actions = 0
@@ -28,7 +30,7 @@ class ListViewTest {
         drawn.clear()
         val scene = controls.scene(TestCanvas(), palette, 1.5)
         controls.describe(scene, bounds) {
-            list.paint(scene, "items", "列表", panel, count, 20.0, selected, ::row, { invalidations++ }) { i, at ->
+            list.layout(scene, "items", "列表", panel, count, 20.0, selected, ::row, { invalidations++ }) { i, at ->
                 assertTrue(at.bottom > 0 && at.top < panel.h)
                 drawn += i
             }
@@ -173,7 +175,7 @@ class ListViewTest {
         var fired: String? = null
         fun paint() {
             val scene = controls.scene(TestCanvas(), palette, 1.0)
-            list.paint(scene, "list", "列表", panel, 20, 20.0, -1, { i ->
+            list.layout(scene, "list", "列表", panel, 20, 20.0, -1, { i ->
                 val subject = "$objectId-$i"
                 ListRow("row-$i", subject, subject = subject) { fired = subject }
             }, {}) { _, _ -> }
@@ -196,10 +198,10 @@ class ListViewTest {
     }
 
     @Test fun pageKeysReachTheLastAvailableRowEvenWhenTheBoundaryIsDisabled() {
-        val view = ListView()
+        val view = ListViewport()
         var current = 1
         fun option(i: Int) = ListRow("row-$i", "选项 $i", enabled = i in 1..3) { current = i }
-        view.paint(controls.scene(TestCanvas(), palette, 1.0), "list", "列表", panel,
+        view.layout(controls.scene(TestCanvas(), palette, 1.0), "list", "列表", panel,
             5, 20.0, current, ::option, {}) { _, _ -> }
         assertTrue(view.key(Key("pageDown"), 5, 20.0, current, ::option))
         assertEquals(3, current)
@@ -209,13 +211,13 @@ class ListViewTest {
 
     @Test fun endBeforeTheFirstFrameRevealsOnlyTheSelectionThatWasKept() {
         fun checkSelection(keep: Boolean) {
-            val view = ListView()
+            val view = ListViewport()
             selected = -1
             assertTrue(view.key(Key("end"), count, 20.0, selected, ::row))
             assertEquals(count - 1, selected)
             if (!keep) selected = 0
             val visible = mutableListOf<Int>()
-            view.paint(controls.scene(TestCanvas(), palette, 1.0), "list", "列表", panel,
+            view.layout(controls.scene(TestCanvas(), palette, 1.0), "list", "列表", panel,
                 count, 20.0, selected, ::row, {}) { i, _ -> visible += i }
             assertTrue(selected in visible)
         }

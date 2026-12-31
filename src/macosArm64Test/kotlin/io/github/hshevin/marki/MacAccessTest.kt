@@ -3,6 +3,8 @@
 
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.design.ListViewport
+
 import kotlinx.cinterop.*
 import platform.AppKit.*
 import platform.Foundation.*
@@ -127,9 +129,9 @@ class MacAccessTest {
 
     @Test fun listSelectionRevealAndRangeUseTheLiveControls() {
         var selected = 1
-        val list = ListView()
+        val list = ListViewport()
         window({ win, scene ->
-            list.paint(scene, "list", "Notes", Rect(0.0, 0.0, 175.0, 60.0), 100, 30.0, selected,
+            list.layout(scene, "list", "Notes", Rect(0.0, 0.0, 175.0, 60.0), 100, 30.0, selected,
                 { i -> ListRow("row-$i", "Row $i") { selected = i; win.invalidate() } }, win::invalidate) { _, _ -> }
         }) {
             val root = surface.child("list")

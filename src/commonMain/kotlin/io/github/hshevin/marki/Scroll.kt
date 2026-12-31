@@ -1,6 +1,7 @@
 package io.github.hshevin.marki
 
 import io.github.hshevin.marki.spi.*
+import kotlin.math.ceil
 
 class ScrollState(initial: Double = 0.0) {
     private class Grab(val coordinate: Double, val before: Double, val base: Double)
@@ -92,3 +93,34 @@ class ScrollState(initial: Double = 0.0) {
 }
 
 internal fun Double.lengthOrZero() = if (isFinite() && this > 0.0) this else 0.0
+
+/** Reuse the live scroll object for pointer capture, including a drag spanning multiple frames. */
+@FrameworkApi fun ScrollState.checkpoint(): () -> Unit {
+    val position = offset
+    val height = viewport
+    val content = maximum + height
+    return {
+        layout(content, height)
+        scrollTo(position)
+    }
+}
+
+@FrameworkApi inline fun ScrollState.rows(
+    count: Int, height: Double, describing: Boolean, gap: Double = 0.0, visit: (Int, Double, Boolean) -> Unit,
+) {
+    if (count == 0 || viewport <= 0) return
+    val first = ((offset + gap) / height).toInt().coerceAtMost(count)
+    val end = ceil((offset + viewport) / height).toInt().coerceAtMost(count)
+    if (describing && first > 0) visit(first - 1, (first - 1) * height - offset, false)
+    for (i in first until end) visit(i, i * height - offset, true)
+    if (describing && end < count) visit(end, end * height - offset, false)
+}
+
+@FrameworkApi fun ScrollState.neighbor(scene: Scene, info: ControlInfo, height: Double, invalidate: () -> Unit) {
+    val top = info.index * height
+    scene.describe(info.copy(offscreen = true, acts = setOf(Act.REVEAL))) { act, _ ->
+        val changed = act == Act.REVEAL && reveal(top, top + height)
+        if (changed) invalidate()
+        changed
+    }
+}
