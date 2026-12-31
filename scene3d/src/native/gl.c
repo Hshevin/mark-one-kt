@@ -1,0 +1,328 @@
+#include "model.h"
+#define GL_GLEXT_PROTOTYPES
+#define EGL_NO_X11
+#include <EGL/egl.h>
+#include <GL/glcorearb.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <pthread.h>
+
+static const char vs[] =
+#include "glsl.h"
+#include "vertex.h"
+#include "glslEnd.h"
+    ;
+static const char fs[] =
+#include "glslFragment.h"
+#include "surface.h"
+    "}\nvoid "
+    "main(){pixel=shade(worldPos,worldNormal,worldTangent,tint,coord,gl_"
+    "FrontFacing);}";
+
+typedef struct {
+  GLuint vao, maps[5];
+  int count;
+} Part;
+typedef struct {
+  EGLDisplay display;
+  EGLSurface surface;
+  EGLContext context;
+  EGLDisplay oldDisplay;
+  EGLSurface oldRead, oldDraw;
+  EGLContext oldContext;
+  EGLenum oldApi;
+  int active;
+  GLuint program, white, fbo, output, attachments[3];
+  GLint uniforms;
+  int w, h, samples;
+  Part parts[];
+} Renderer;
+
+// EGL displays are shared. Keep one initialization while any renderer is alive.
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static EGLDisplay display;
+static int users;
+static EGLDisplay acquire(void) {
+  pthread_mutex_lock(&lock);
+  if (!users) {
+    // EGL_PLATFORM_SURFACELESS_MESA, with native display fallback.
+    display = eglGetPlatformDisplay(0x31DD, EGL_DEFAULT_DISPLAY, NULL);
+    if (!display || !eglInitialize(display, NULL, NULL)) {
+      display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+      if (!display || !eglInitialize(display, NULL, NULL))
+        display = EGL_NO_DISPLAY;
+    }
+  }
+  EGLDisplay d = display;
+  if (d)
+    users++;
+  pthread_mutex_unlock(&lock);
+  return d;
+}
+static void leave(Renderer *r) {
+  if (!r->active)
+    return;
+  eglMakeCurrent(r->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+  eglBindAPI(r->oldApi);
+  if (r->oldContext)
+    eglMakeCurrent(r->oldDisplay, r->oldDraw, r->oldRead, r->oldContext);
+  r->active = 0;
+}
+static int enter(Renderer *r) {
+  r->oldApi = eglQueryAPI();
+  r->oldDisplay = eglGetCurrentDisplay();
+  r->oldContext = eglGetCurrentContext();
+  r->oldRead = eglGetCurrentSurface(EGL_READ);
+  r->oldDraw = eglGetCurrentSurface(EGL_DRAW);
+  if (!eglBindAPI(EGL_OPENGL_API) ||
+      !eglMakeCurrent(r->display, r->surface, r->surface, r->context)) {
+    eglBindAPI(r->oldApi);
+    return 0;
+  }
+  r->active = 1;
+  return 1;
+}
+void mk3_close(void *handle) {
+  Renderer *r = handle;
+  leave(r);
+  // This context owns all GL objects, without sharing with any host context.
+  if (r->context)
+    eglDestroyContext(r->display, r->context);
+  if (r->surface)
+    eglDestroySurface(r->display, r->surface);
+  if (r->display) {
+    pthread_mutex_lock(&lock);
+    if (!--users) {
+      eglTerminate(display);
+      display = EGL_NO_DISPLAY;
+    }
+    pthread_mutex_unlock(&lock);
+  }
+  free(r);
+}
+static const char *status(void) {
+  switch (glGetError()) {
+  case GL_NO_ERROR:
+    return NULL;
+  case GL_OUT_OF_MEMORY:
+    return "OpenGL out of memory";
+  case 0x0507:
+    return "OpenGL context lost";
+  default:
+    return "OpenGL command failed";
+  }
+}
+static int attach(GLuint program, GLenum type, const char *source) {
+  GLuint shader = glCreateShader(type);
+  if (!shader)
+    return 0;
+  glShaderSource(shader, 1, &source, NULL);
+  glCompileShader(shader);
+  GLint ok = 0;
+  glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+  if (ok)
+    glAttachShader(program, shader);
+  else {
+    char log[1024] = {0};
+    glGetShaderInfoLog(shader, sizeof(log), NULL, log);
+    fprintf(stderr, "%s\n", log);
+  }
+  glDeleteShader(shader);
+  return ok;
+}
+static const char *setup(Renderer *r) {
+  r->display = acquire();
+  if (!r->display)
+    return "EGL display unavailable";
+  EGLint attrs[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE,
+                    EGL_OPENGL_BIT, EGL_NONE};
+  EGLConfig config;
+  EGLint n = 0;
+  if (!eglChooseConfig(r->display, attrs, &config, 1, &n) || !n)
+    return "EGL pbuffer unavailable";
+  EGLint size[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+  r->surface = eglCreatePbufferSurface(r->display, config, size);
+  EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION,
+                      3,
+                      EGL_CONTEXT_MINOR_VERSION,
+                      3,
+                      EGL_CONTEXT_OPENGL_PROFILE_MASK,
+                      EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+                      EGL_NONE};
+  EGLenum api = eglQueryAPI();
+  if (!r->surface || !eglBindAPI(EGL_OPENGL_API))
+    return "EGL desktop OpenGL unavailable";
+  r->context = eglCreateContext(r->display, config, EGL_NO_CONTEXT, version);
+  eglBindAPI(api);
+  if (!r->context || !enter(r))
+    return "EGL OpenGL 3.3 context unavailable";
+  r->program = glCreateProgram();
+  if (!r->program || !attach(r->program, GL_VERTEX_SHADER, vs) ||
+      !attach(r->program, GL_FRAGMENT_SHADER, fs))
+    return "GLSL compilation failed";
+  glLinkProgram(r->program);
+  GLint ok = 0;
+  glGetProgramiv(r->program, GL_LINK_STATUS, &ok);
+  if (!ok)
+    return "GLSL link failed";
+  glUseProgram(r->program);
+  r->uniforms = glGetUniformLocation(r->program, "q[0]");
+  GLint units[] = {0, 1, 2, 3, 4};
+  glUniform1iv(glGetUniformLocation(r->program, "maps[0]"), 5, units);
+  glGenTextures(1, &r->white);
+  glBindTexture(GL_TEXTURE_2D, r->white);
+  unsigned white = ~0u;
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+               &white);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glEnable(GL_DEPTH_TEST);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  glDisable(GL_DITHER);
+  GLint max = 0;
+  glGetIntegerv(GL_MAX_SAMPLES, &max);
+  r->samples = max >= 4 ? 4 : 1;
+  glGenFramebuffers(1, &r->fbo);
+  glGenFramebuffers(1, &r->output);
+  glGenRenderbuffers(3, r->attachments);
+  return status();
+}
+const char *mk3_open(void **out, int count, int *samples) {
+  Renderer *r = calloc(1, sizeof(Renderer) + count * sizeof(Part));
+  if (!r)
+    return "EGL allocation failed";
+  const char *error = setup(r);
+  if (error) {
+    mk3_close(r);
+    return error;
+  }
+  leave(r);
+  *out = r;
+  *samples = r->samples;
+  return NULL;
+}
+const char *mk3_mesh(void *handle, int part, const float *v, int n,
+                     const int *idx, int length) {
+  Renderer *r = handle;
+  if (!enter(r))
+    return "EGL context lost";
+  Part *m = &r->parts[part];
+  m->count = length;
+  glGenVertexArrays(1, &m->vao);
+  glBindVertexArray(m->vao);
+  GLuint buffers[2];
+  glGenBuffers(2, buffers);
+  glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+  glBufferData(GL_ARRAY_BUFFER, n * 64, v, GL_STATIC_DRAW);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, length * 4, idx, GL_STATIC_DRAW);
+  int sizes[] = {3, 3, 4, 2, 4};
+  size_t offset = 0;
+  for (int i = 0; i < 5; i++) {
+    glEnableVertexAttribArray(i);
+    glVertexAttribPointer(i, sizes[i], GL_FLOAT, GL_FALSE, 64, (void *)offset);
+    offset += sizes[i] * 4;
+    m->maps[i] = r->white;
+  }
+  const char *error = status();
+  leave(r);
+  return error;
+}
+const char *mk3_map(void *handle, int part, int slot, int w, int h,
+                    const void *pixels, int u, int v, int linear) {
+  Renderer *r = handle;
+  if (!enter(r))
+    return "EGL context lost";
+  GLuint *tex = &r->parts[part].maps[slot];
+  glGenTextures(1, tex);
+  glBindTexture(GL_TEXTURE_2D, *tex);
+  glTexImage2D(GL_TEXTURE_2D, 0,
+               slot == 0 || slot == 3 ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0,
+               GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+  GLint modes[] = {GL_REPEAT, GL_CLAMP_TO_EDGE, GL_MIRRORED_REPEAT};
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, modes[u]);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, modes[v]);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                  linear ? GL_LINEAR : GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+                  linear ? GL_LINEAR : GL_NEAREST);
+  const char *error = status();
+  leave(r);
+  return error;
+}
+static void attachment(GLuint name, int w, int h, int samples, GLenum format,
+                       GLenum slot) {
+  glBindRenderbuffer(GL_RENDERBUFFER, name);
+  glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples == 1 ? 0 : samples,
+                                   format, w, h);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, slot, GL_RENDERBUFFER, name);
+}
+const char *mk3_begin(void *handle, int w, int h, const float *clear) {
+  Renderer *r = handle;
+  if (!enter(r))
+    return "EGL context lost";
+  glBindFramebuffer(GL_FRAMEBUFFER, r->fbo);
+  if (r->w != w || r->h != h) {
+    attachment(r->attachments[0], w, h, r->samples, GL_RGBA8,
+               GL_COLOR_ATTACHMENT0);
+    attachment(r->attachments[1], w, h, r->samples, GL_DEPTH_COMPONENT24,
+               GL_DEPTH_ATTACHMENT);
+    const char *e = status();
+    if (e)
+      return e;
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+      return "OpenGL target incomplete";
+    if (r->samples > 1) {
+      glBindFramebuffer(GL_FRAMEBUFFER, r->output);
+      attachment(r->attachments[2], w, h, 1, GL_RGBA8, GL_COLOR_ATTACHMENT0);
+      if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        return "OpenGL resolve target incomplete";
+      glBindFramebuffer(GL_FRAMEBUFFER, r->fbo);
+    }
+    r->w = w;
+    r->h = h;
+    glViewport(0, 0, w, h);
+  }
+  glDepthMask(GL_TRUE);
+  glClearColor(clear[0], clear[1], clear[2], clear[3]);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  return status();
+}
+const char *mk3_draw(void *handle, int part, const float *q, int cull,
+                     int blend, int wire) {
+  Renderer *r = handle;
+  Part *m = &r->parts[part];
+  glFrontFace(q[35] > 0 ? GL_CW : GL_CCW);
+  if (cull)
+    glEnable(GL_CULL_FACE);
+  else
+    glDisable(GL_CULL_FACE);
+  if (blend)
+    glEnable(GL_BLEND);
+  else
+    glDisable(GL_BLEND);
+  glDepthMask(!blend);
+  glPolygonMode(GL_FRONT_AND_BACK, wire ? GL_LINE : GL_FILL);
+  glUniform4fv(r->uniforms, 13, q);
+  glBindVertexArray(m->vao);
+  for (int i = 0; i < 5; i++) {
+    glActiveTexture(GL_TEXTURE0 + i);
+    glBindTexture(GL_TEXTURE_2D, m->maps[i]);
+  }
+  glDrawElements(GL_TRIANGLES, m->count, GL_UNSIGNED_INT, NULL);
+  return status();
+}
+const char *mk3_read(void *handle, void *pixels, int stride, double *timing) {
+  (void)timing;
+  Renderer *r = handle;
+  if (r->samples > 1) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, r->output);
+    glBlitFramebuffer(0, 0, r->w, r->h, 0, 0, r->w, r->h, GL_COLOR_BUFFER_BIT,
+                      GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, r->output);
+  }
+  glPixelStorei(GL_PACK_ROW_LENGTH, stride / 4);
+  glReadPixels(0, 0, r->w, r->h, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
+  const char *error = status();
+  leave(r);
+  return error;
+}

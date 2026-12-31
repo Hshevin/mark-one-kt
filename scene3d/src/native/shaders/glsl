@@ -1,0 +1,14 @@
+#version 330 core
+#define F2 vec2
+#define F3 vec3
+#define F4 vec4
+uniform vec4 q[13];
+layout(location=0) in vec3 p;
+layout(location=1) in vec3 n;
+layout(location=2) in vec4 t;
+layout(location=3) in vec2 uv;
+layout(location=4) in vec4 color;
+out vec3 worldPos, worldNormal;
+out vec4 worldTangent, tint;
+out vec2 coord;
+void main() {

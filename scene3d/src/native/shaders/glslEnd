@@ -1,0 +1,8 @@
+    // Read row zero directly into MarkI's top scanline.
+    gl_Position = vec4(clip.x,-clip.y,2.0*clip.z-clip.w,clip.w);
+    worldPos=wp.xyz;
+    worldNormal=normal;
+    worldTangent=tangent;
+    tint=color;
+    coord=uv;
+}
