@@ -65,7 +65,7 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
 
     /** Only the selected entry may replace its own modal, on the original mount.
      * Never clear the surface's modal barrier between the two presentations. */
-    fun menu(entries: List<MenuEntry>, choose: (MenuEntry) -> Unit) = MenuState(entries).also { menu ->
+    fun menu(entries: List<MenuEntry>, choose: (MenuEntry) -> Unit): MenuLayer = MenuSession(entries).also { menu ->
         menu.onChoose = { entry ->
             val previous = choosing
             choosing = owner

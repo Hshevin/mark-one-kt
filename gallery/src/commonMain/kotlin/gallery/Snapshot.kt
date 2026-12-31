@@ -7,7 +7,7 @@ import kotlin.math.ceil
 
 /** A throwaway Surface. Use the ordinary controls, action dispatcher, modal layer and focus ring.
  * No window, editor, screen or clipboard access is involved. */
-private object PreviewPeer : SurfacePeer {
+internal object PreviewPeer : SurfacePeer {
     override fun redraw() {}
     override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = false
     override fun place(box: Rect, style: FieldStyle) {}
@@ -69,7 +69,7 @@ internal fun render(options: Options): Snapshot {
                 sample.reads = null
                 snapshot.dataCounts(sample, reads)
             }
-            // MenuState is a Core control. Its published rectangles are the visible modal layer.
+            // The menu publishes the visible modal layer.
             if (snapshot.nodes.any { it.role == Role.MENU }) {
                 for (item in snapshot.nodes.filterNot { it.offscreen }) {
                     snapshot.placed(Placement(item.id, item.parent, item.role.name, item.at,

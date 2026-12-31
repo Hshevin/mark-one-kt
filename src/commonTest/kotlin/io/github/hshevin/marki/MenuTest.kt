@@ -11,7 +11,7 @@ class MenuTest {
     private val dismiss: () -> Unit = { actions += "dismiss" }
     private val invalidate: () -> Unit = { invalidations++ }
 
-    private fun menu() = MenuState(listOf(
+    private fun menu() = MenuSession(listOf(
         MenuEntry("locked", "锁定", checked = true, enabled = false, detail = "只读") { fail() },
         MenuEntry("light", "浅色", checked = true) { actions += "light" },
         MenuEntry("dark", "深色") { actions += "dark" },
@@ -20,7 +20,7 @@ class MenuTest {
     ))
 
     private fun frame(
-        state: MenuState, area: Rect = bounds, at: Rect = anchor,
+        state: MenuSession, area: Rect = bounds, at: Rect = anchor,
         canvas: Canvas = TestCanvas(), colors: Colors = palette,
     ): List<SemanticNode> {
         controls.enableSemantics()
@@ -42,7 +42,7 @@ class MenuTest {
         val previous = MarkILocale.tag
         val canvas = io.github.hshevin.marki.design.MeasuredCanvas()
         val targets = listOf("Calques", "Historique")
-        val state = MenuState(targets.map { title ->
+        val state = MenuSession(targets.map { title ->
             MenuEntry(title, DockStrings.increaseHeight(title)) {}
                 .withLabel { DockStrings.increaseHeight(title) }
                 .withNarrowLabel { DockStrings.raisePane.text to title }
@@ -67,7 +67,7 @@ class MenuTest {
     }
 
     @Test fun measuringThePopupMatchesTheShieldAndMenuWithoutChangingScrollOrFocus() {
-        val state = MenuState(List(30) { i -> MenuEntry("row-$i", "Row $i") { actions += "$i" } })
+        val state = MenuSession(List(30) { i -> MenuEntry("row-$i", "Row $i") { actions += "$i" } })
         val compact = Rect(22.5, 48.0, 188.0, 171.0)
         val below = Rect(30.0, 54.0, 12.0, 20.0)
         val empty = Rect(22.5, 48.0, 0.0, 0.0)
@@ -120,7 +120,7 @@ class MenuTest {
         assertNull(old.swatch)
         assertSame(choose, old.choose)
         assertNull(trailing.swatch)
-        val state = MenuState(listOf(
+        val state = MenuSession(listOf(
             MenuEntry("blue", "Blue", checked = true, detail = "Ctrl+2", swatch = swatch) { actions += "blue" },
             old, trailing,
         ))
@@ -147,7 +147,7 @@ class MenuTest {
         val canvas = object : Canvas by base {
             override fun circle(center: Pt, radius: Double, color: Rgba) { assertNotEquals(swatch, color) }
         }
-        val state = MenuState(listOf(MenuEntry("blue", "Blue", swatch = swatch) {}))
+        val state = MenuSession(listOf(MenuEntry("blue", "Blue", swatch = swatch) {}))
         frame(state, bounds.copy(w = 88.0), canvas = canvas)
         assertTrue("Blue" in base.labels)
         assertFalse(node("blue").info.selected)
@@ -253,7 +253,7 @@ class MenuTest {
     }
 
     @Test fun enterDoesNotExecuteACommandScrolledOutOfSight() {
-        val state = MenuState(List(30) { i -> MenuEntry("row-$i", "选项 $i") { actions += "$i" } })
+        val state = MenuSession(List(30) { i -> MenuEntry("row-$i", "选项 $i") { actions += "$i" } })
         frame(state)
         state.key(Key("down"), dismiss, invalidate)
         assertTrue(state.scroll(300.0))
@@ -269,7 +269,7 @@ class MenuTest {
     }
 
     @Test fun tallMenusStayInsideTheirBoundsAndOnlyDescribeTheVisiblePageAndItsNeighbors() {
-        val state = MenuState(List(100) { i -> MenuEntry("row-$i", "选项 $i") { actions += "$i" } })
+        val state = MenuSession(List(100) { i -> MenuEntry("row-$i", "选项 $i") { actions += "$i" } })
         val area = Rect(10.0, 20.0, 210.0, 171.0)
         val at = Rect(20.0, 24.0, 20.0, 10.0)
         fun draw() = frame(state, area, at).filter { it.info.role == Role.MENU_ITEM }
@@ -295,7 +295,7 @@ class MenuTest {
     }
 
     @Test fun noEnabledEntryOrVerySmallWindowStillAllowsCancellation() {
-        val state = MenuState(listOf(MenuEntry("disabled", "等待", enabled = false) { fail() }))
+        val state = MenuSession(listOf(MenuEntry("disabled", "等待", enabled = false) { fail() }))
         for (size in listOf(1.0, 15.0, 48.0, 74.0, 120.0)) {
             val room = Rect(20.0, 30.0, size, size)
             frame(state, room, anchor)

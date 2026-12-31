@@ -21,7 +21,7 @@ class WorkspaceModalTest {
     private inner class Desk(dock: Dock, customizable: Boolean, toolsInput: Boolean = true) {
         var calls = 0
         var chosen = 0
-        var menu: MenuState? = null
+        var menu: MenuSession? = null
         var modalField: TextField? = null
         var toolsPaints = 0
         var centerPaints = 0
@@ -51,7 +51,7 @@ class WorkspaceModalTest {
         val surface get() = window.surface
 
         fun show() {
-            menu = MenuState(listOf(MenuEntry("choice", "Choose") { chosen++ }))
+            menu = MenuSession(listOf(MenuEntry("choice", "Choose") { chosen++ }))
             window.invalidate()
         }
 

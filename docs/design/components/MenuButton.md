@@ -1,7 +1,7 @@
 <!-- 由 ./marki generate 从公开 API 和独立消费端生成 -->
 # MenuButton · 菜单
 
-每次打开时创建菜单项。菜单沿用 MenuState 的方向键、Esc、焦点与滚动。
+每次打开时创建菜单项。支持方向键、Esc、焦点与滚动。
 
 ```kotlin
 fun Ui.menuButton(

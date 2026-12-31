@@ -13,7 +13,7 @@
 | [Keyed · 稳定键](Keyed.md) | 用类型明确的业务键标识重复内容。插入或调整顺序后仍绑定同一对象。 |
 | [IconButton · 图标按钮](IconButton.md) | 纯图标操作必须有可读名称，默认也将名称用作悬停提示。 |
 | [Switch · 开关](Switch.md) | 开关使用 CHECK_BOX 语义。checked 由宿主提供，回调只提交下一值。 |
-| [MenuButton · 菜单](MenuButton.md) | 每次打开时创建菜单项。菜单沿用 MenuState 的方向键、Esc、焦点与滚动。 |
+| [MenuButton · 菜单](MenuButton.md) | 每次打开时创建菜单项。支持方向键、Esc、焦点与滚动。 |
 | [SearchField · 搜索框](SearchField.md) | 单行搜索框。跨帧保留 TextField，在 onChange 或 onSubmit 中处理业务。 |
 | [TextField · 单行输入](TextField.md) | 单行原生编辑器，支持只读和保密字段。密码在非编辑状态只绘制掩码。 |
 | [List · 虚拟列表](List.md) | 等高虚拟列表。按内容给行分配稳定 ID，不能用排序后可能改变的下标作身份。 |

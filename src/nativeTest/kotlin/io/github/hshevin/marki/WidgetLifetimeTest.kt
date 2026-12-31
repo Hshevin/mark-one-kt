@@ -18,7 +18,7 @@ class WidgetLifetimeTest {
         controls.describe(scene, bounds) {
             if (menu) {
                 val choices = List(30) { i -> MenuEntry("row-$i", "选项 $i") { command.fired = i } }
-                MenuState(choices).paint(scene, "menu", "菜单", bounds, bounds, {}, {})
+                MenuSession(choices).paint(scene, "menu", "菜单", bounds, bounds, {}, {})
             } else {
                 ListViewport().layout(scene, "items", "列表", bounds, 30, 30.0, 0, { i ->
                     ListRow("row-$i", "选项 $i") { command.fired = i }

@@ -147,7 +147,7 @@ private class Notes(private val window: Window) : WindowContent {
     private var rows = UiState(window, "rail")
     private var rail = Rect(0.0, 0.0, 0.0, 0.0)
     private var preview: Pt? = null
-    private var menu: MenuState? = null
+    private var anchor = Rect(0.0, 0.0, 0.0, 0.0)
     private var example: InputExample? = null
 
     private fun row(index: Int): ListRow {
@@ -180,7 +180,7 @@ private class Notes(private val window: Window) : WindowContent {
         val note = current
         fun appearance(id: String, label: String, mode: Appearance) =
             MenuEntry(id, label, checked = mode == window.appearance) { window.appearance = mode }
-        menu = MenuState(listOf(
+        rows.showMenu("options", "外观与示例", anchor, listOf(
             appearance("system", "跟随系统", Appearance.SYSTEM),
             appearance("light", "浅色", Appearance.LIGHT),
             appearance("dark", "深色", Appearance.DARK),
@@ -218,17 +218,10 @@ private class Notes(private val window: Window) : WindowContent {
         window.invalidate()
     }
 
-    private fun dismiss() {
-        window.cancelPointer()
-        menu = null
-    }
-
-    override fun blur() {
-        if (menu != null) { dismiss(); window.invalidate() }
-    }
+    override fun blur() = rows.blur()
 
     override fun closed() {
-        menu = null
+        rows.clear()
         example = null
     }
 
@@ -251,7 +244,6 @@ private class Notes(private val window: Window) : WindowContent {
 
     override fun key(event: Key): Boolean {
         example?.let { return it.key(event) }
-        menu?.let { return it.key(event, ::dismiss, window::invalidate) }
         if (event.name == "f1") { showMenu(); return true }
         if (event.command && !event.alt && !event.shift) {
             when (event.name) {
@@ -267,7 +259,6 @@ private class Notes(private val window: Window) : WindowContent {
 
     override fun scroll(at: Pt, by: Pt) {
         example?.let { return it.scroll(at, by) }
-        if (menu?.scroll(by.y) == true) window.invalidate()
     }
 
     override fun mayClose(reason: CloseReason) = !dirty || reason == CloseReason.SESSION_END ||
@@ -284,9 +275,6 @@ private class Notes(private val window: Window) : WindowContent {
         button("new", "＋ 新建", Rect(side - 86, 14.0, 72.0, 32.0), on = true,
             name = "新建便笺", hint = "新建便笺后按 Tab 输入标题") { add() }
         rail = Rect(9.0, 60.0, side - 18, h - 70)
-        rows.paint(scene, rail, Theme(window.dark, sizes = Sizes(row = ROW))) {
-            list("notes", "便笺", items.size, selected, Size.Grow, ::row)
-        }
         line(side, 0.0, 1.0, h)
         val x = side + 24
         val right = w - 24
@@ -303,7 +291,7 @@ private class Notes(private val window: Window) : WindowContent {
             Appearance.LIGHT -> "浅色"
             Appearance.DARK -> "深色"
         }
-        val anchor = Rect(right - 111, 14.0, 111.0, 32.0)
+        anchor = Rect(right - 111, 14.0, 111.0, 32.0)
         button("theme", "外观 · $theme", anchor, name = "外观与示例 · $theme", hint = "外观与示例 (F1)", action = ::showMenu)
         line(x, 59.0, width)
         window.field(this, current.title, Rect(x, 74.0, width, 30.0))
@@ -338,7 +326,9 @@ private class Notes(private val window: Window) : WindowContent {
             window.invalidate()
         }
         button("quit", "退出", Rect(right - 65, h - 48, 65.0, 32.0)) { window.requestClose() }
-        menu?.paint(this, "menu", "外观与示例", anchor, bounds, ::dismiss, window::invalidate)
+        rows.paintOverlay(scene, rail, bounds, Theme(window.dark, sizes = Sizes(row = ROW))) {
+            list("notes", "便笺", items.size, selected, Size.Grow, ::row)
+        }
     }
 }
 

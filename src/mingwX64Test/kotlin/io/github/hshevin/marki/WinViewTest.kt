@@ -108,7 +108,7 @@ class WinViewTest {
             val host = Rect(0.0, 0.0, 730.0, 460.0)
             val area = Rect(80.0, 60.0, 610.0, 350.0)
             val field = TextField("field", "Name", "text")
-            val menu = MenuState(listOf(MenuEntry("red", "Red", swatch = Rgba(240, 20, 15)) {}))
+            val menu = MenuSession(listOf(MenuEntry("red", "Red", swatch = Rgba(240, 20, 15)) {}))
             fun paint(anchor: Rect?) = view.paint(LayoutCanvas, area, 1.5, anchor?.let { menu.frame(it, host) }) {
                 view.surface.frame(1.5) { hits, hover, pressed ->
                     view.surface.field(Scene(LayoutCanvas, palette, 1.5, hits, hover, pressed), field,

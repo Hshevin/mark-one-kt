@@ -1,6 +1,7 @@
 package io.github.hshevin.marki
 
 import io.github.hshevin.marki.spi.FrameworkApi
+import io.github.hshevin.marki.spi.MenuLayer
 
 class MenuEntry(
     val id: String, label: String, val checked: Boolean = false, val enabled: Boolean = true,
@@ -29,7 +30,7 @@ class MenuEntry(
                 danger: Boolean, choose: () -> Unit) : this(id, label, checked, enabled, detail, danger, null, choose)
 }
 
-class MenuState(val entries: List<MenuEntry>) {
+internal class MenuSession(private val entries: List<MenuEntry>) : MenuLayer {
     // A mounted region can close the originating menu and run the command as
     // one operation. Unmanaged menus keep the ordinary dismiss-then-choose order.
     internal var onChoose: ((MenuEntry) -> Unit)? = null
@@ -41,7 +42,7 @@ class MenuState(val entries: List<MenuEntry>) {
     private val rowFocused get() = cursor in entries.indices && (scroll.maximum == 0.0 ||
         cursor * ROW < scroll.offset + scroll.viewport && (cursor + 1) * ROW - 1 > scroll.offset)
 
-    fun scroll(by: Double) = !closed && scroll.scroll(by)
+    override fun scroll(by: Double) = !closed && scroll.scroll(by)
 
     private fun close(dismiss: () -> Unit, invalidate: () -> Unit, entry: MenuEntry? = null) {
         if (closed || entry?.enabled == false) return
@@ -64,7 +65,7 @@ class MenuState(val entries: List<MenuEntry>) {
         if (moved || changed) invalidate()
     }
 
-    fun key(event: Key, dismiss: () -> Unit, invalidate: () -> Unit): Boolean {
+    override fun key(event: Key, dismiss: () -> Unit, invalidate: () -> Unit): Boolean {
         if (closed) return false
         val key = event.name
         when {
@@ -113,7 +114,7 @@ class MenuState(val entries: List<MenuEntry>) {
         return Rect(x, y, width, height)
     }
 
-    fun paint(
+    override fun paint(
         scene: Scene, id: String, title: String, anchor: Rect, bounds: Rect,
         dismiss: () -> Unit, invalidate: () -> Unit,
     ) {
@@ -140,16 +141,18 @@ class MenuState(val entries: List<MenuEntry>) {
                 }
             }
             scene.inside(box) {
-                val local = Rect(0.0, 0.0, width, height)
-                scene.rounded(local, scene.colors.outline, 9.0)
-                scene.rounded(local.outset(-1.0), scene.colors.paper, 8.0)
-                scene.label(title, Rect(14.0, 3.0, width - 58, 32.0), strong = true)
                 val closeAt = Rect(width - 39, 4.0, 30.0, 29.0)
-                if (scene.active("$id-close") || closeFocused) scene.rounded(closeAt, scene.colors.hover)
-                scene.label("×", closeAt, center = true)
+                if (!scene.layoutOnly || scene.paintTrace != null) {
+                    val local = Rect(0.0, 0.0, width, height)
+                    scene.rounded(local, scene.colors.outline, 9.0)
+                    scene.rounded(local.outset(-1.0), scene.colors.paper, 8.0)
+                    scene.label(title, Rect(14.0, 3.0, width - 58, 32.0), strong = true)
+                    if (scene.active("$id-close") || closeFocused) scene.rounded(closeAt, scene.colors.hover)
+                    scene.label("×", closeAt, center = true)
+                    scene.line(9.0, 37.0, width - 18)
+                }
                 scene.item("$id-close", closeAt, MarkIStrings.closeMenu.text, parent = id, role = Role.BUTTON, focused = closeFocused,
                     onFocus = { focus(entries.size, invalidate) }) { close(dismiss, invalidate) }
-                scene.line(9.0, 37.0, width - 18)
                 scene.inside(Rect(5.0, 40.0, width - 10, viewport)) {
                     paintRows(scene, id, title, width - 10, dismiss, invalidate)
                 }
@@ -168,7 +171,7 @@ class MenuState(val entries: List<MenuEntry>) {
             val at = Rect(1.0, y, rowWidth, ROW - 1)
             val hint = entry.detail.ifEmpty { null }
             if (visible) {
-                drawEntry(scene, at, entry, cursor == index)
+                if (!scene.layoutOnly || scene.paintTrace != null) drawEntry(scene, at, entry, cursor == index)
                 scene.item(entry.id, at, entry.label, entry.checked, entry.enabled, id, index, entries.size,
                     role = Role.MENU_ITEM, focused = cursor == index, hint = hint,
                     onFocus = if (scene.describing) ({ focus(index, invalidate) }) else null) {

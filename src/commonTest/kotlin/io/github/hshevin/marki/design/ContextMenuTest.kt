@@ -62,7 +62,7 @@ class ContextMenuTest {
         assertTrue(h.surface.context(h.point))
         assertTrue(h.ui.menuOpen)
         assertFalse(h.show(h.secondary))
-        val expected = MenuState(h.entries.toList()).frame(h.anchor,
+        val expected = MenuSession(h.entries.toList()).frame(h.anchor,
             h.outer.intersection(h.limit.translate(h.outer.x, h.outer.y))!!)
         h.entries.clear()
         h.draw()

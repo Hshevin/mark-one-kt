@@ -19,7 +19,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
     private var focusTimer: Cancellation? = null
     private var observed: TextField? = null
     private var registeredBy: String? = null
-    private var menu: MenuState? = null
+    private var menu: MenuLayer? = null
     private var anchor = Rect(0.0, 0.0, 0.0, 0.0)
     var bounds = anchor
         private set
@@ -332,7 +332,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         input.cancel()
         window?.finishText()
         anchor = at
-        menu = MenuState(entries)
+        menu = menuLayer(entries)
         workspace.invalidate()
     }
 

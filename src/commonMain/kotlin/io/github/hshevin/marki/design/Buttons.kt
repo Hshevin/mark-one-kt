@@ -60,7 +60,7 @@ fun Ui.iconButton(
     action: () -> Unit,
 ) = actionButton(id, "IconButton", "", name, icon, style, enabled, selected, hint, subject, size, action)
 
-/** 每次打开时创建菜单项。菜单沿用 MenuState 的方向键、Esc、焦点与滚动。 */
+/** 每次打开时创建菜单项。支持方向键、Esc、焦点与滚动。 */
 fun Ui.menuButton(
     id: String, label: String, enabled: Boolean = true, size: Size = Size.Natural, entries: () -> List<MenuEntry>,
 ) = actionButton(id, "MenuButton", label, label, Icon.DOWN, ButtonStyle.SECONDARY, enabled, false,
