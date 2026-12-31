@@ -42,14 +42,14 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
     fun declare(scene: Scene, opaque: Boolean, draw: (RegionLifetime, Boolean) -> Boolean) {
         val surface = scene.nativeSurface ?: host
         val previous = owner
-        val next = previous?.takeIf { it.matches(scene.inputOwner, surface) }
-            ?: InputOwner(scene.inputOwner, surface)
-        val registration = scene.Registration(next)
+        val next = previous?.takeIf { it.matches(scene.controls.inputOwner, surface) }
+            ?: InputOwner(scene.controls.inputOwner, surface)
+        val registration = scene.controls.Registration(next, scene)
         var published = false
         try {
             // Reserve the parent before the children. An explicitly routed panel owns
             // its own dispatch and coordinate conversion, even inside a live window.
-            if (host != null && scene.nativeSurface === host && !scene.delegatedInput)
+            if (host != null && scene.nativeSurface === host && !scene.controls.delegatedInput)
                 host.regions.mount(next, this, opaque)
             if (!draw(next, previous === next)) return
             published = true
@@ -94,7 +94,7 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
     /** Match a freshly declared, visible target before drawing its focus ring. */
     fun acceptFocus(scene: Scene, destination: Any, id: String): Boolean {
         val move = host?.access?.declaringMove ?: return false
-        if (scene.nativeSurface !== host || scene.inputOwner !== move.owner || move.owner !== owner ||
+        if (scene.nativeSurface !== host || scene.controls.inputOwner !== move.owner || move.owner !== owner ||
             move.destination !== destination || !move.owner.live || !scene.acceptsInput) return false
         move.id = id
         return true
@@ -137,7 +137,7 @@ fun scopedSubject(prefix: String?, subject: String?): String? = when {
 /** Mark the dynamically published bindings without adding a reader node. */
 @FrameworkApi
 fun Scene.tabBlock(id: String, draw: () -> Unit) {
-    val previous = tabBlock
-    if (previous == null) tabBlock = id
-    try { draw() } finally { tabBlock = previous }
+    val previous = controls.tabBlock
+    if (previous == null) controls.tabBlock = id
+    try { draw() } finally { controls.tabBlock = previous }
 }

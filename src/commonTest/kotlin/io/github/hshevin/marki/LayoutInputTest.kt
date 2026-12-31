@@ -100,7 +100,7 @@ class LayoutInputTest {
                     scene.custom(box)
                     scene.describe(ControlInfo("extra", box, "Extra", Role.TEXT, offscreen = true))
                     val at = assertNotNull(surface.field(scene, field, box, style))
-                    scene.fieldHit(field, at) {}
+                    scene.controls.fieldHit(field, at) {}
                     assertFalse(surface.declares(field))
                 })
             }
@@ -159,7 +159,7 @@ class LayoutInputTest {
                         scene.inside(Rect(10.0, 30.0, 200.0, 80.0)) {
                             if (!removed) {
                                 val at = surface.field(scene, field, Rect(5.0, 10.0, 90.0, 25.0), style)
-                                if (at != null) scene.fieldHit(field, at) { surface.focus(field) }
+                                if (at != null) scene.controls.fieldHit(field, at) { surface.focus(field) }
                             }
                         }
                     }

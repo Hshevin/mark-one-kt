@@ -91,16 +91,16 @@ internal class SurfaceEditing(
     }
 
     fun namedField(scene: Scene, field: TextField, box: Rect, style: FieldStyle, id: String): Rect? {
-        if (scene.fieldCovered(box)) {
+        if (scene.controls.fieldCovered(box)) {
             if (scene.acceptsInput && focused === field) {
                 coveredField = field
-                coveredOwner = scene.inputOwner
+                coveredOwner = scene.controls.inputOwner
             }
             return null
         }
-        val visible = scene.fieldBounds(field, box, focused === field, focused === field && cover == null, id) ?: return null
+        val visible = scene.controls.fieldBounds(field, box, focused === field, focused === field && cover == null, id) ?: return null
         if (scene.acceptsInput) {
-            fields[field] = Placement(visible, style, density, id, scene.inputOwner, scene.scoped(null), field.label)
+            fields[field] = Placement(visible, style, density, id, scene.controls.inputOwner, scene.scoped(null), field.label)
             if (field === focused) scene.paintTrace?.placement(visible)
         }
         return visible

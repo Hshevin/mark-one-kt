@@ -53,21 +53,21 @@ internal class SurfaceAccess(
 
     fun describe(scene: Scene, bounds: Rect, draw: () -> Unit) {
         described = true
-        scene.onModal = {
-            val next = scene.modalKey?.let { Dialog(scene.inputOwner, scene.scoped(null), it) }
+        scene.controls.onModal = {
+            val next = scene.controls.modalKey?.let { Dialog(scene.controls.inputOwner, scene.scoped(null), it) }
             if (next == null || next != dialog) {
                 cancelMove()
                 navigating = false
             }
             modal = true
-            modalOwner = scene.inputOwner
+            modalOwner = scene.controls.inputOwner
             dialog = next
             surface.clearFields()
         }
         try {
             if (covered || panel != null) scene.collect(bounds, null, draw)
             else controls.describe(scene, bounds, move, draw)
-        } finally { scene.onModal = null }
+        } finally { scene.controls.onModal = null }
     }
 
     fun beginFrame() {

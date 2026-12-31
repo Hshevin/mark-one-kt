@@ -51,8 +51,8 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
         scene.collect(bounds, entries, draw)
         // A modal and the underlying page can use identical IDs. Compare the final layer
         // once per frame so repainting the same dialog preserves its live objects.
-        if (modalDepth != scene.modalDepth) {
-            modalDepth = scene.modalDepth
+        if (modalDepth != scene.controls.modalDepth) {
+            modalDepth = scene.controls.modalDepth
             live?.clear()
             over = null
             if (held != null) interrupted = true

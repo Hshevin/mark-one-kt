@@ -27,7 +27,7 @@ import io.github.hshevin.marki.*
  * the fields of another panel or replace the window's observer. */
 @FrameworkApi
 fun Scene.observingFields(report: (TextField) -> Unit, draw: () -> Unit) {
-    val outer = onField
-    onField = { field -> report(field); outer?.invoke(field) }
-    try { draw() } finally { onField = outer }
+    val outer = controls.onField
+    controls.onField = { field -> report(field); outer?.invoke(field) }
+    try { draw() } finally { controls.onField = outer }
 }

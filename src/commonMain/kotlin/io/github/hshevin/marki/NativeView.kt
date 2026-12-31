@@ -89,12 +89,12 @@ fun Scene.nativeView(
             val full = area.translate(offset.x, offset.y)
             val clip = nativeClip(area)
             val reason = when {
-                !acceptsInput || clip == null || clip.w < 1 || clip.h < 1 || fieldCovered(area) -> NativeViewState.COVERED
+                !acceptsInput || clip == null || clip.w < 1 || clip.h < 1 || controls.fieldCovered(area) -> NativeViewState.COVERED
                 layer != null || suspendNative -> NativeViewState.TRANSFORMED
                 else -> null
             }
             checkNotNull(surface.nativeViews).offer(
-                NativeRequest(id, scoped(subject), name, host, full, clip, density, reason, inputOwner))
+                NativeRequest(id, scoped(subject), name, host, full, clip, density, reason, controls.inputOwner))
         }
     }
     if (status == NativeViewState.VISIBLE) {

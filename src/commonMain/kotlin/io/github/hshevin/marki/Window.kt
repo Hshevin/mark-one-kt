@@ -236,7 +236,7 @@ class Window internal constructor(
             val scene = Scene(canvas, options.colors(dark), scale, hits, hover, pressed)
             scene.layoutOnly = layoutOnly
             surface.describe(scene, bounds) { content.paint(scene, bounds) }
-            surface.cursor.mayResize = scene.hasResizeHandles
+            surface.cursor.mayResize = scene.controls.hasResizeHandles
         }
         if (layoutOnly) surface.layout(draw) else surface.frame(scale, draw)
     }
@@ -259,7 +259,7 @@ class Window internal constructor(
                 }
             }
         }
-        scene.fieldHit(field, visible) { focus(field) }
+        scene.controls.fieldHit(field, visible) { focus(field) }
     }
 
     fun focus(field: TextField) { if (open) surface.focus(field) }

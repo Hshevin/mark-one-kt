@@ -28,7 +28,7 @@ fun Surface.placeField(
     val visible = namedField(scene, field, editor, style, id) ?: return
     if (editing !== field) {
         scene.shield("$id.focus", box, focus)
-        scene.fieldHit(field, visible, id, focus)
+        scene.controls.fieldHit(field, visible, id, focus)
     }
 }
 

@@ -48,7 +48,7 @@ class ModalCanvasTest {
             origins.clear()
             scene.layoutOnly = mode == "measure"
             fun paint() = scene.collect(box, null) {
-                val reg = scene.Registration(InputOwner(null, null))
+                val reg = scene.controls.Registration(InputOwner(null, null), scene)
                 scene.inside(local) {
                     scene.foreground {
                         scene.fill(box, red)
@@ -85,7 +85,7 @@ class ModalCanvasTest {
             val scene = Scene(target, palette, 1.0, mutableListOf(), null, null)
             val data = Storage()
             fun render() = scene.collect(box, null) {
-                val registration = scene.Registration(InputOwner(null, null))
+                val registration = scene.controls.Registration(InputOwner(null, null), scene)
                 scene.foreground {
                     scene.modal()
                     RasterImage(data).use { image ->
