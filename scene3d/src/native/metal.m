@@ -96,8 +96,14 @@ const char *mk3_open(void **out, int count, int *samples) {
     if (e)
       return e;
     r->parts = [NSMutableArray arrayWithCapacity:count];
-    for (int i = 0; i < count; i++)
-      [r->parts addObject:[MK3Part new]];
+    for (int i = 0; i < count; i++) {
+      MK3Part *m = [MK3Part new];
+      for (int j = 0; j < 5; j++) {
+        m->textures[j] = r->white;
+        m->samplers[j] = r->sampler;
+      }
+      [r->parts addObject:m];
+    }
     *samples = r->samples;
     *out = (__bridge_retained void *)r;
     return NULL;
@@ -108,6 +114,19 @@ void mk3_close(void *handle) {
     MK3Renderer *r = (__bridge_transfer MK3Renderer *)handle;
     [r->encoder endEncoding];
   }
+}
+void mk3_share_mesh(void *handle, int part, int source) {
+  MK3Renderer *r = (__bridge MK3Renderer *)handle;
+  MK3Part *m = r->parts[part], *src = r->parts[source];
+  m->vertices = src->vertices;
+  m->indices = src->indices;
+  m->count = src->count;
+}
+void mk3_share_map(void *handle, int part, int slot, int source, int index) {
+  MK3Renderer *r = (__bridge MK3Renderer *)handle;
+  MK3Part *m = r->parts[part], *src = r->parts[source];
+  m->textures[slot] = src->textures[index];
+  m->samplers[slot] = src->samplers[index];
 }
 const char *mk3_mesh(void *handle, int part, const float *v, int n,
                      const int *idx, int length) {
@@ -121,10 +140,6 @@ const char *mk3_mesh(void *handle, int part, const float *v, int n,
                                         length:length * 4
                                        options:MTLResourceStorageModeShared];
     m->count = length;
-    for (int i = 0; i < 5; i++) {
-      m->textures[i] = r->white;
-      m->samplers[i] = r->sampler;
-    }
     return m->vertices && m->indices ? NULL : "Metal mesh allocation failed";
   }
 }

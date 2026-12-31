@@ -18,7 +18,17 @@ internal fun Mesh.pack(): FloatArray {
     return data
 }
 
-internal class Draw(val id: Int, part: Part) {
+private fun Mesh.center(): FloatArray = FloatArray(3) { axis ->
+    var low = positions[axis]
+    var high = low
+    for (i in axis until positions.size step 3) {
+        low = minOf(low, positions[i])
+        high = maxOf(high, positions[i])
+    }
+    low * .5f + high * .5f
+}
+
+internal class Draw(val id: Int, part: Part, centers: MutableMap<Mesh, FloatArray>) {
     val blend = part.material.alphaMode == AlphaMode.BLEND
     val cull = !part.material.doubleSided
     val q = FloatArray(52)
@@ -43,15 +53,9 @@ internal class Draw(val id: Int, part: Part) {
             q[50] = if (normalMap != null) 1f else 0f
         }
         if (blend) {
-            val p = part.mesh.positions
+            val local = centers.getOrPut(part.mesh) { part.mesh.center() }
             for (axis in 0..2) {
-                var low = p[axis]
-                var high = low
-                for (i in axis until p.size step 3) {
-                    low = minOf(low, p[i])
-                    high = maxOf(high, p[i])
-                }
-                for (j in 0..2) center[j] += w[axis * 4 + j] * (low * .5f + high * .5f)
+                for (j in 0..2) center[j] += w[axis * 4 + j] * local[axis]
             }
             for (j in 0..2) center[j] += w[12 + j]
         }

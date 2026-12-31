@@ -5,6 +5,8 @@ extern "C" {
 // Null means success. No input pointers survive a call.
 const char *mk3_open(void **out, int count, int *samples);
 void mk3_close(void *handle);
+void mk3_share_mesh(void *handle, int part, int source);
+void mk3_share_map(void *handle, int part, int slot, int source, int index);
 const char *mk3_mesh(void *handle, int part, const float *vertices, int n,
                      const int *indices, int length);
 const char *mk3_map(void *handle, int part, int slot, int w, int h,

@@ -229,9 +229,21 @@ const char *mk3_open(void **out, int count, int *samples) {
     return error;
   }
   leave(r);
+  for (int i = 0; i < count; i++)
+    for (int j = 0; j < 5; j++)
+      r->parts[i].maps[j] = r->white;
   *out = r;
   *samples = r->samples;
   return NULL;
+}
+void mk3_share_mesh(void *handle, int part, int source) {
+  Part *parts = ((Renderer *)handle)->parts;
+  parts[part].vao = parts[source].vao;
+  parts[part].count = parts[source].count;
+}
+void mk3_share_map(void *handle, int part, int slot, int source, int index) {
+  Part *parts = ((Renderer *)handle)->parts;
+  parts[part].maps[slot] = parts[source].maps[index];
 }
 const char *mk3_mesh(void *handle, int part, const float *v, int n,
                      const int *idx, int length) {
@@ -254,7 +266,6 @@ const char *mk3_mesh(void *handle, int part, const float *v, int n,
     glEnableVertexAttribArray(i);
     glVertexAttribPointer(i, sizes[i], GL_FLOAT, GL_FALSE, 64, (void *)offset);
     offset += sizes[i] * 4;
-    m->maps[i] = r->white;
   }
   const char *error = status();
   leave(r);

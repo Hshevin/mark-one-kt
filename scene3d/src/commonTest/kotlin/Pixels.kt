@@ -118,3 +118,39 @@ class Pixels {
         pixels(layer(AlphaMode.BLEND)) { assertTrue(it.pixel(50,50).a in 127..128) }
     }
 }
+
+class Sharing {
+    @Test fun atlasAndMesh() {
+        val atlas = Texture(4096,4096,ByteArray(4096*4096*4).apply { fill(-1) })
+        val source = face(red).mesh
+        val mesh = Mesh(source.positions.copyOf(21_000 * 3), source.indices)
+        val model = Model(List(200) {
+            Part(mesh, Material(floatArrayOf(1f,0f,0f,1f), baseColorMap = atlas, unlit = true))
+        }, bounds)
+        val plan = model.validate()
+        assertEquals(21_000, plan.vertices)
+        assertEquals(6, plan.indices)
+        assertEquals(1, plan.meshes.size)
+        assertEquals(1, plan.textures.size)
+        assertEquals(16_777_216L, plan.pixels)
+        assertEquals(22_369_621L, plan.mipPixels)
+        repeat(2) {
+            Renderer(model).use { r ->
+                r.render(camera, 32, 32).use { assertEquals(Rgba(255,0,0), it.pixel(16,16)) }
+            }
+        }
+    }
+
+    @Test fun textureIdentityAndColorSpace() {
+        val bytes = byteArrayOf(-128,-128,-128,-1)
+        val tex = Texture(1,1,bytes)
+        val material = Material(baseColorMap = tex, emissiveMap = tex, occlusionMap = tex, metallicRoughnessMap = tex)
+        val model = Model(listOf(face(material), face(Material(baseColorMap = Texture(1,1,bytes)))), bounds)
+        val plan = model.validate()
+        assertEquals(3, plan.textures.size)
+        assertEquals(3L, plan.pixels)
+        assertEquals(Slot(0,0), plan.textures[MapUse(tex,true)])
+        assertEquals(Slot(0,1), plan.textures[MapUse(tex,false)])
+        pixels(face(material)) { assertEquals(255, it.pixel(50,50).a) }
+    }
+}

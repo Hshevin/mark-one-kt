@@ -155,6 +155,17 @@ const char *mk3_open(void **out, int count, int *samples) {
   return nullptr;
 }
 void mk3_close(void *handle) { delete static_cast<Renderer *>(handle); }
+void mk3_share_mesh(void *handle, int part, int source) {
+  auto parts = static_cast<Renderer *>(handle)->parts;
+  parts[part].vertices = parts[source].vertices;
+  parts[part].indices = parts[source].indices;
+  parts[part].count = parts[source].count;
+}
+void mk3_share_map(void *handle, int part, int slot, int source, int index) {
+  auto parts = static_cast<Renderer *>(handle)->parts;
+  parts[part].maps[slot] = parts[source].maps[index];
+  parts[part].samplers[slot] = parts[source].samplers[index];
+}
 const char *mk3_mesh(void *handle, int part, const float *v, int n,
                      const int *idx, int length) {
   auto r = static_cast<Renderer *>(handle);

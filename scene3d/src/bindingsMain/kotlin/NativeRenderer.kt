@@ -23,9 +23,10 @@ actual class Renderer actual constructor(model: Model) : AutoCloseable {
     internal val timing = DoubleArray(2)
 
     init {
-        model.validate()
+        val resources = model.validate()
         val parts = model.parts + ground(model.bounds)
-        val draws = parts.mapIndexed(::Draw)
+        val centers = mutableMapOf<Mesh, FloatArray>()
+        val draws = parts.mapIndexed { id, part -> Draw(id, part, centers) }
         floor = draws.last()
         solid = draws.dropLast(1).filterNot { it.blend }
         transparent = draws.filter { it.blend }
@@ -37,22 +38,28 @@ actual class Renderer actual constructor(model: Model) : AutoCloseable {
             count.value
         }
         try {
-            parts.forEachIndexed(::upload)
+            parts.forEachIndexed { id, part -> upload(id, part, resources) }
         } catch (e: Throwable) {
             close()
             throw e
         }
     }
 
-    private fun upload(id: Int, part: Part) {
+    private fun upload(id: Int, part: Part, resources: Resources) {
         val mesh = part.mesh
-        mesh.pack().usePinned { v ->
+        val owner = resources.meshes[mesh] ?: id // Generated ground is outside the model budget.
+        if (owner != id) mk3_share_mesh(handle, id, owner)
+        else mesh.pack().usePinned { v ->
             mesh.indices.usePinned { i ->
                 mk3_mesh(handle, id, v.addressOf(0), mesh.positions.size / 3, i.addressOf(0), mesh.indices.size).verify()
             }
         }
         part.material.maps.forEachIndexed { slot, map ->
-            map?.rgba?.usePinned {
+            if (map == null) return@forEachIndexed
+            val source = resources.textures.getValue(MapUse(map, slot == 0 || slot == 3))
+            if (source.part != id || source.index != slot) {
+                mk3_share_map(handle, id, slot, source.part, source.index)
+            } else map.rgba.usePinned {
                 mk3_map(handle, id, slot, map.width, map.height, it.addressOf(0),
                     map.wrapU.ordinal, map.wrapV.ordinal, if (map.linearFilter) 1 else 0).verify()
             }
