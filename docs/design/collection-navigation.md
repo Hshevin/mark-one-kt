@@ -58,7 +58,7 @@ val keys = CollectionNavigation(
 
 1. 保留原来的 `collectionItem`、自绘和辅助按钮。将需要键盘移动的 `collection` 改为 `navigableCollection`，给出列数、位置和按全局序号查询的 `CollectionTarget`。普通 `collection` 维持原键盘行为。辅助按钮仍有自己的 Tab 位置，不占集合索引。
 2. `CollectionTarget` 和对应条目的本地 `id`、`subject`、`enabled` 必须一致。用稳定键标识数据，按键回调只查询轻量元数据。排序、过滤或换数据源时更新不可变的 `revision`，让上一批未完成的按键失效。业务数据变化仍应使用 `stateOf` 或显式请求更新。
-3. 独立窗口按 F6 进入，Tab 和 Shift+Tab 切换可见控件。嵌入宿主设置 `surface.keyboardNavigation = true`，将未接管的按键传给 `surface.key(event, composing)`。输入法组字和原生编辑保持原有优先级。左右按全局顺序跨行，上下按列移动，Home、End、PageUp、PageDown 按可用目标移动。回车和空格由框架执行当前项的 `onPress`。Esc 或再次按 F6 退出。
+3. 独立窗口按 F6 进入，Tab 和 Shift+Tab 按声明顺序切换可用控件，首尾循环。页面和嵌套滚动区会把目标滚入视口。普通 Tab 只在字段间移动。虚拟列表、表格和集合仍只遍历已显示的可操作项。嵌入宿主设置 `surface.keyboardNavigation = true`，将未接管的按键传给 `surface.key(event, composing)`。输入法组字和原生编辑保持原有优先级。左右按全局顺序跨行，上下按列移动，Home、End、PageUp、PageDown 按可用目标移动。回车和空格由框架执行当前项的 `onPress`。Esc 或再次按 F6 退出。
 4. 若需从事件中显式定位，可用 `ui.focusItem("files", 42)` 或 `ui.focusItem("files", "file-abc")`。前者按全局零基序号，后者按条目本地 ID。离屏身份查询须提供 `indexOf`。传入作用域解析后的集合 ID。返回 `true` 表示接受请求，下一次有效布局仍会核实目标。不要在声明、测量或绘制时发焦点命令。
 5. 当前控件的 `ControlDraw.state.focused` 与语义焦点使用同一目标。`selected` 只表示业务选择。焦点移动时不触发选择或打开。无需自行缓存读屏序号、排队补焦点或模拟 F6。
 6. 有同步输入布局时，快速回车会先核实新目标。暂时不能出帧的嵌入宿主可以继续合并移动，激活要等发布新布局并回到主事件循环。撤下目标、替换身份、禁用、切换焦点、打开菜单或关闭表面会撤销不再有效的动作。没有可用布局时不会回放旧坐标。
