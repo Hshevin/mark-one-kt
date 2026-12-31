@@ -173,3 +173,23 @@ class Mipmaps {
         }
     }
 }
+
+class Recovery {
+    @Test fun injectedFailures() {
+        val model = Model(listOf(face(red)), bounds)
+        for ((fault, message) in listOf(Renderer.Fault.ALLOCATION to "out of memory",
+            Renderer.Fault.DEVICE_LOST to "device lost")) {
+            val renderer = Renderer(model)
+            renderer.render(camera, 32, 32).use { assertEquals(255, it.pixel(16,16).r) }
+            renderer.fault = fault
+            val error = assertFailsWith<IllegalStateException> { renderer.render(camera, 64, 64) }
+            assertContains(error.message.orEmpty(), message)
+            val closed = assertFailsWith<IllegalStateException> { renderer.render(camera, 32, 32) }
+            assertContains(closed.message.orEmpty(), "closed")
+            renderer.close()
+            Renderer(model).use { fresh ->
+                fresh.render(camera, 64, 64).use { assertEquals(Rgba(255,0,0), it.pixel(32,32)) }
+            }
+        }
+    }
+}

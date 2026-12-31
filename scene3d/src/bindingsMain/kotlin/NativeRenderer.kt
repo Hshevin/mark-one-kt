@@ -20,6 +20,8 @@ actual class Renderer actual constructor(model: Model) : AutoCloseable {
     private val solid: List<Draw>
     private val transparent: List<Draw>
     private val floor: Draw
+    internal enum class Fault { ALLOCATION, DEVICE_LOST }
+    internal var fault: Fault? = null
     internal val timing = DoubleArray(2)
 
     init {
@@ -100,10 +102,12 @@ actual class Renderer actual constructor(model: Model) : AutoCloseable {
         }
         return RasterImage.fromNative(width, height, RasterFormat.BGRA_PREMULTIPLIED) { pixels, stride ->
             try {
+                if (fault == Fault.ALLOCATION) error("GPU out of memory allocating render target")
                 clear.usePinned { mk3_begin(device, width, height, it.addressOf(0)).verify() }
                 if (grid) draw(floor)
                 solid.forEach(::draw)
                 ordered.forEach(::draw)
+                if (fault == Fault.DEVICE_LOST) error("GPU device lost before readback")
                 timing.usePinned { mk3_read(device, pixels, stride, it.addressOf(0)).verify() }
             } catch (e: Throwable) {
                 close()
