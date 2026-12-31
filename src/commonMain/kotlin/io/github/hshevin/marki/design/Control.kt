@@ -200,27 +200,29 @@ internal inline fun Ui.measuredControl(
     val entry = member ?: ControlEntry(key, role, subject, enabled = enabled)
     val style = theme
     val clipped = skin == null
+    val content: Frame.(Node, Rect, Rgba) -> Unit = { _, at, background ->
+        val scope = scene.scoped(entry.subject)
+        val open = entry.enabled && state.popup?.let {
+            it.surfaceAnchor == null && it.id == key && it.subject == scope
+        } == true
+        if (open) {
+            anchorPopup(entry.box)
+            state.popup?.name = name
+        }
+        register(inputs, entry, entry.box)
+        val status = control(key, entry.enabled, selected, role, entry.subject, entry.parent)
+        ink {
+            control(key, at, style, background, status, open, clipped, draw)
+        }
+    }
     add(Node(key, skin?.component ?: type, style, size, customDrawing = custom != null, ink = skin?.ink ?: InkBounds.box,
         unboundedInk = skin?.unbounded == true, measure = skin ?: { scene ->
             val natural = ControlMeasure(scene, style, null).run(checkNotNull(measure))
             Extent(natural.width, natural.height, natural.minimumWidth)
         }, heightAt = if (skin != null) null else { scene, width ->
             ControlMeasure(scene, style, width).run(checkNotNull(measure)).height
-        }, draw = { _, at, background ->
-            val scope = scene.scoped(entry.subject)
-            val open = entry.enabled && state.popup?.let {
-                it.surfaceAnchor == null && it.id == key && it.subject == scope
-            } == true
-            if (open) {
-                anchorPopup(entry.box)
-                state.popup?.name = name
-            }
-            register(inputs, entry, entry.box)
-            val status = control(key, entry.enabled, selected, role, entry.subject, entry.parent)
-            ink {
-                control(key, at, style, background, status, open, clipped, draw)
-            }
-            // Like Ui.custom, host artwork may include native drawing and additional hits.
-            if (custom != null) scene.inside(at) { scene.custom(Rect(0.0, 0.0, at.w, at.h)) }
+        }, draw = if (custom == null) content else { node, at, background ->
+            content(node, at, background)
+            scene.inside(at) { scene.custom(Rect(0.0, 0.0, at.w, at.h)) }
         }).also { it.controls = entry })
 }
