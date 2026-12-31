@@ -16,11 +16,11 @@ private fun Scene.caption(
 }
 
 private class InputExample(private val window: Window, private val back: () -> Unit) : WindowContent {
-    private var rows = UiState(window, "rail")
-    private var rail = Rect(0.0, 0.0, 0.0, 0.0)
+    private val rows = UiState(window, "example")
+    private val layout = SplitLayout(minFirst = 180.0, minSecond = 370.0)
     private var selected = 0
     private var value = readOnly(0)
-    private var sidebar = 218.0
+    private var ratio = .26
     private var directory: String? = null
     private val pan = ScrollState()
     private var preview = Rect(0.0, 0.0, 0.0, 0.0)
@@ -50,18 +50,25 @@ private class InputExample(private val window: Window, private val back: () -> U
         if (preview.contains(at) && pan.scroll(if (by.x != 0.0) by.x else by.y)) window.invalidate()
     }
 
-    override fun paint(scene: Scene, bounds: Rect) = with(scene) {
-        val panes = SplitPane(bounds, Axis.HORIZONTAL, sidebar, minFirst = 180.0, minSecond = 370.0)
-        val side = panes.position
-        val x = side + 28
-        val width = bounds.w - x - 28
-        fill(bounds, colors.surface)
-        label("一万行", Rect(21.0, 12.0, 90.0, 36.0), 20.0, strong = true)
-        tool(this, "back", "返回便笺", Rect(side - 98, 14.0, 84.0, 32.0), hint = "返回便笺并清空安全输入 (Esc)", action = back)
-        rail = Rect(9.0, 60.0, side - 18, bounds.h - 70)
-        rows.paint(scene, rail, Theme(window.dark, sizes = Sizes(row = HEIGHT))) {
-            list("lines", "一万行", COUNT, selected, Size.Grow, ::row)
+    override fun paint(scene: Scene, bounds: Rect) {
+        val pane = layout.bounds(bounds, ratio).second
+        rows.paint(scene, bounds, Theme(window.dark, sizes = Sizes(row = HEIGHT))) {
+            splitView("split", "调整列表宽度", ratio, layout, onPreview = { ratio = it }, onCommit = { ratio = it },
+                first = {
+                    custom("heading", Size(height = 48.0)) { bar ->
+                        label("一万行", Rect(21.0, 12.0, 90.0, 36.0), 20.0, strong = true)
+                        tool(this, "back", "返回便笺", Rect(bar.w - 98, 14.0, 84.0, 32.0),
+                            hint = "返回便笺并清空安全输入 (Esc)", action = back)
+                    }
+                    list("lines", "一万行", COUNT, selected, Size.Grow, this@InputExample::row)
+                },
+                second = { custom("details", Size.Grow) { details(this, pane) } })
         }
+    }
+
+    private fun details(scene: Scene, pane: Rect) = with(scene) {
+        val x = 28.0
+        val width = pane.w - 2 * x
         label("输入示例", Rect(x, 12.0, width - 116, 36.0), 20.0, strong = true)
         tool(this, "directory", "选择文件夹…", Rect(x + width - 110, 14.0, 110.0, 32.0)) {
             window.chooseDirectory("选择示例文件夹") { path ->
@@ -78,19 +85,19 @@ private class InputExample(private val window: Window, private val back: () -> U
         window.field(scene, password, Rect(x, 241.0, width, 34.0))
         line(x, 277.0, width)
         caption("directory-name", directory ?: "只显示所选文件夹的路径。", Rect(x, 319.0, width, 23.0))
-        preview = Rect(x, 352.0, width, 69.0)
+        val rulerBox = Rect(x, 352.0, width, 69.0)
+        preview = rulerBox.translate(pane.x, pane.y)
         val advance = fixedWidth(ruler, 13.0) ?: 0.0
         val content = 56.0 + advance
         pan.layout(content, width)
-        inside(preview) {
+        inside(rulerBox) {
             val left = -pan.offset
             curve(Pt(left + 2, 32.0), Pt(left + 21, 32.0), Pt(left + 21, 10.0), Pt(left + 44, 10.0), colors.text)
             segment(Pt(left + 44, 10.0), Pt(left + content, 10.0), colors.muted, 1.0)
             fixed(ruler, Rect(left + 50, 17.0, advance + 4, 30.0), 13.0)
         }
-        pan.bar(scene, "ruler", "横向滚动刻度", Rect(x, preview.bottom - 14, width, 14.0),
+        pan.bar(scene, "ruler", "横向滚动刻度", Rect(x, rulerBox.bottom - 14, width, 14.0),
             Axis.HORIZONTAL, window::invalidate)
-        panes.handle(scene, "divider", "调整列表宽度") { sidebar = it; window.invalidate() }
     }
 
     private companion object {

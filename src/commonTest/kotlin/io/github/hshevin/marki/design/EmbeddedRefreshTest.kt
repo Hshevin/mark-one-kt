@@ -136,28 +136,29 @@ class EmbeddedRefreshTest {
             val changes = mutableListOf<Double>()
             val body: Ui.() -> Unit = {
                 val current = if (observed) width.value else plain
-                custom("split", Size(height = 200.0)) { box ->
-                    SplitPane(box, Axis.HORIZONTAL, current).handle(this, "grip", "Resize") {
-                        if (observed) width.value = it else {
-                            plain = it
-                            view.invalidate()
-                        }
-                        changes += it
+                val room = area.w - 6.0
+                splitView("split", "Resize", current / room, size = Size(height = 200.0), onPreview = {
+                    val next = it * room
+                    if (observed) width.value = next else {
+                        plain = next
+                        view.invalidate()
                     }
-                }
+                    changes += next
+                }, onCommit = {}, first = {}, second = {})
             }
             draw(body)
             view.press(Pt(100.0, 45.0))
             view.move(Pt(132.0, 45.0))
             view.release(Pt(132.0, 45.0))
-            assertEquals(listOf(132.0), changes)
+            assertEquals(132.0, changes.single(), 1e-8)
             draw(body)
             view.press(Pt(132.0, 45.0))
             view.move(Pt(140.0, 45.0))
             view.invalidate()
             view.move(Pt(156.0, 45.0))
             view.release(Pt(156.0, 45.0))
-            assertEquals(listOf(132.0, 140.0, 132.0), changes)
+            assertEquals(3, changes.size)
+            listOf(132.0, 140.0, 132.0).forEachIndexed { i, expected -> assertEquals(expected, changes[i], 1e-8) }
         }
     }
 

@@ -4,6 +4,7 @@ package consumer
 
 import consumer.gtk.*
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
 import kotlin.test.*
 
 class GtkSplitCursorTest {
@@ -13,15 +14,24 @@ class GtkSplitCursorTest {
         var locked = false
         val ink = Rgba(0, 0, 0)
         val colors = SceneStyle(ink, ink, ink)
+        val columns = UiState("columns") {}
+        val rows = UiState("rows") {}
+        val theme = Theme(false)
         lateinit var view: GtkView
         view = GtkView(object : SurfaceContent {}, { view.queueDraw() }, { cr, width, height, scale, _ ->
             val bounds = Rect(0.0, 0.0, width, height)
             view.surface.frame(scale) { hits, over, down ->
                 val scene = Scene(systemCanvas(cr), colors, scale, hits, over, down)
                 view.surface.describe(scene, bounds) {
-                    SplitPane(bounds, Axis.HORIZONTAL, 90.0, 90.0, 40.0, if (locked) 90.0 else 190.0)
-                        .handle(scene, "x", "Columns") {}
-                    SplitPane(bounds, Axis.VERTICAL, 120.0).handle(scene, "y", "Rows") {}
+                    columns.paintOverlay(scene, bounds, bounds, theme) {
+                        val layout = SplitLayout(minFirst = 87.0, minSecond = 37.0, maxFirst = if (locked) 87.0 else 187.0)
+                        splitView("x", "Columns", 0.0, layout, onPreview = {}, onCommit = {}, first = {}, second = {})
+                    }
+                    rows.paintOverlay(scene, bounds, bounds, theme) {
+                        val ratio = 117.0 / (height - 6.0).coerceAtLeast(117.0)
+                        splitView("y", "Rows", ratio, SplitLayout(Axis.VERTICAL), onPreview = {}, onCommit = {},
+                            first = {}, second = {})
+                    }
                 }
                 painted++
             }

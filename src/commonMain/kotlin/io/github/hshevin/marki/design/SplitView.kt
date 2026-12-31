@@ -60,7 +60,7 @@ fun Ui.splitView(
         val grip = Node(key, "Divider", theme, Size.Natural, draw = { node, box, _ ->
             val palette = node.theme.palette
             val adjustable = box.h > 0 && box.w > 0
-            val status = control(key, adjustable, false, Role.DRAG_HANDLE, identity)
+            val status = control(key, adjustable, false, Role.SPLITTER, identity)
             ink {
                 val color = when {
                     status.focused -> palette.focus
@@ -77,7 +77,7 @@ fun Ui.splitView(
                 }
             }
         })
-        grip.controls = ControlEntry(key, Role.DRAG_HANDLE, identity)
+        grip.controls = ControlEntry(key, Role.SPLITTER, identity)
         grip.register = { _, _ ->
             val bounds = layout.bounds(root.bounds, ratio)
             if (bounds.low < bounds.high) {
@@ -125,8 +125,8 @@ private fun ControlRegistration.registerDivider(
     var start: Double? = null
     fun clamp(next: Double) = next.coerceIn(boxes.low, boxes.high)
     if (describing) {
-        val range = ControlRange(boxes.low, boxes.high, value, minOf(.05, boxes.high - boxes.low), axis)
-        slider(id, name, boxes.divider, subject, range, { value }) {
+        val range = ControlRange(boxes.low, boxes.high, value, minOf(.05, boxes.high - boxes.low), axis.other)
+        splitter(id, name, boxes.divider, subject, range, { value }) {
             value = it
             commit(it)
         }

@@ -1,6 +1,28 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.design.*
 import kotlin.test.*
+
+/** Exercise the same design component from the native and the offscreen cursor tests.
+ * Points in these tests denote the centre of an eight-unit grip. */
+internal class CursorDivider(private val id: String, private val axis: Axis = Axis.HORIZONTAL) {
+    private val ui = UiState(id + "-host", onRedraw = {})
+    private val theme = Theme(false)
+
+    fun draw(
+        scene: Scene, box: Rect, center: Double, min: Double = 4.0, max: Double = Double.POSITIVE_INFINITY,
+        update: (Double) -> Unit = {},
+    ) {
+        val layout = SplitLayout(axis, divider = 8.0, minFirst = min - 4, maxFirst = max - 4)
+        val room = (axis.length(box) - layout.divider).coerceAtLeast(1.0)
+        val ratio = ((center - 4) / room).coerceIn(0.0, 1.0)
+        ui.paintOverlay(scene, box, box, theme) {
+            splitView(id, id, ratio, layout, onPreview = { update(4 + it * room) },
+                onCommit = { update(4 + it * room) }, first = {}, second = {})
+        }
+    }
+}
+
 
 class SplitCursorTest {
     private val box = Rect(0.0, 0.0, 320.0, 240.0)
@@ -9,6 +31,8 @@ class SplitCursorTest {
     private val outside = Pt(410.0, 270.0)
 
     private class Panel {
+        private val columns = CursorDivider("col")
+        private val rows = CursorDivider("row", Axis.VERTICAL)
         var width = 100.0
         var locked = false
         var showRow = true
@@ -26,9 +50,8 @@ class SplitCursorTest {
             surface.frame(1.25) { hits, over, down ->
                 val scene = Scene(TestCanvas(), palette, 1.25, hits, over, down)
                 surface.describe(scene, bounds) {
-                    SplitPane(bounds, Axis.HORIZONTAL, width, 50.0, 50.0, if (locked) 50.0 else 200.0)
-                        .handle(scene, "col", "Width") { width = it }
-                    if (showRow) SplitPane(bounds, Axis.VERTICAL, 150.0).handle(scene, "row", "Height") {}
+                    columns.draw(scene, bounds, width, 50.0, if (locked) 50.0 else 200.0) { width = it }
+                    if (showRow) rows.draw(scene, bounds, 150.0)
                     scene.extra()
                 }
             }
@@ -134,7 +157,7 @@ class SplitCursorTest {
         val controls = Controls {}
         val scene = controls.scene(TestCanvas(), palette, 2.0)
         scene.inside(Rect(30.0, 20.0, 190.0, 80.0)) {
-            SplitPane(box, Axis.HORIZONTAL, 100.0).handle(scene, "grip", "Column") {}
+            CursorDivider("grip").draw(scene, box, 100.0)
         }
         assertEquals(Axis.HORIZONTAL, controls.resizeCursor(Pt(130.0, 40.0)))
         assertNull(controls.resizeCursor(Pt(130.0, 110.0)))
@@ -144,7 +167,7 @@ class SplitCursorTest {
         val turn = Affine.rotation(kotlin.math.PI / 6)
         rotated.groupLayer(box, turn, null) {
             rotated.groupLayer(box, turn, null) {
-                SplitPane(box, Axis.HORIZONTAL, 100.0).handle(rotated, "grip", "Column") {}
+                CursorDivider("grip").draw(rotated, box, 100.0)
             }
         }
         val hit = controls.hits.single()
@@ -173,7 +196,7 @@ class SplitCursorTest {
                 override fun paint(scene: Scene, bounds: Rect) {
                     scene.hit("ordinary", bounds) {}
                     win.surface.targets.last().precise = { checks++; true }
-                    if (split) SplitPane(bounds, Axis.HORIZONTAL, 100.0).handle(scene, "col", "Width") {}
+                    if (split) CursorDivider("col").draw(scene, bounds, 100.0)
                 }
             }
         }
@@ -205,7 +228,7 @@ class SplitCursorTest {
         host.release(x)
         assertEquals(Axis.HORIZONTAL, panel.changes.last())
         host.press(x)
-        panel.draw { modal(); shield("col", box) }
+        panel.draw { modal(); shield("col/divider", box) }
         assertNull(host.resizeCursor(x))
         assertNull(panel.changes.last())
         host.cancelPointer()

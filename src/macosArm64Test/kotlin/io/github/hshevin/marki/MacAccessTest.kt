@@ -102,22 +102,23 @@ class MacAccessTest {
     }
 
     @Test fun nativeAndLegacyRangeQueriesRespectTheVisibleOrientation() {
+        val columns = CursorDivider("split")
         var width = 90.0
         val scroll = ScrollState().apply { layout(800.0, 100.0) }
         window({ win, scene ->
-            SplitPane(bounds, Axis.HORIZONTAL, width, 50.0, 100.0).handle(scene, "divider", "Columns") {
+            columns.draw(scene, bounds, width, 50.0, bounds.w - 100.0) {
                 width = it
                 win.invalidate()
             }
             scroll.bar(scene, "code", "Code", Rect(10.0, 208.0, 100.0, 9.0), Axis.HORIZONTAL, win::invalidate)
         }) {
-            val splitter = surface.child("divider") as NSAccessibilityElement
+            val splitter = surface.child("split/divider") as NSAccessibilityElement
             assertEquals(NSAccessibilitySplitterRole, splitter.accessibilityRole())
             assertEquals(NSAccessibilityOrientationVertical, splitter.accessibilityOrientation())
             assertEquals(NSAccessibilityVerticalOrientationValue, splitter.accessibilityAttributeValue(NSAccessibilityOrientationAttribute))
-            splitter.setAccessibilityValue(NSNumber(double = 120.0))
+            splitter.setAccessibilityValue(NSNumber(double = (120.0 - 4) / (bounds.w - 8)))
             frame()
-            assertEquals(120.0, width)
+            assertEquals(120.0, width, 1e-8)
             val bar = surface.child("code") as NSAccessibilityElement
             assertEquals(NSAccessibilityOrientationHorizontal, bar.accessibilityOrientation())
             assertEquals(NSAccessibilityHorizontalOrientationValue, bar.accessibilityAttributeValue(NSAccessibilityOrientationAttribute))

@@ -15,13 +15,17 @@ class WinSplitCursorTest {
         var locked = false
         var scale = 1.0
         var width = 90.0
+        val columns = CursorDivider("columns")
+        val rows = CursorDivider("rows", Axis.VERTICAL)
         withSystemWindow(settings, { window ->
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
                     scale = scene.density
-                    SplitPane(bounds, Axis.HORIZONTAL, width, 60.0, 60.0, if (locked) 60.0 else 180.0)
-                        .handle(scene, "columns", "Width") { width = it; window.invalidate() }
-                    SplitPane(bounds, Axis.VERTICAL, 120.0).handle(scene, "rows", "Height") {}
+                    columns.draw(scene, bounds, width, 60.0, if (locked) 60.0 else 180.0) {
+                        width = it
+                        window.invalidate()
+                    }
+                    rows.draw(scene, bounds, 120.0)
                 }
             }
         }) { window, _ ->
@@ -50,15 +54,15 @@ class WinSplitCursorTest {
                 assertEquals(hwnd, GetCapture())
                 send(WM_MOUSELEAVE)
                 assertEquals(ew, GetCursor())
-                assertEquals(90.0, width)
+                assertEquals(90.0, width, 1e-8)
                 val end = point(210, 120)
                 send(WM_MOUSEMOVE, MK_LBUTTON.toULong(), end)
-                assertEquals(180.0, width)
+                assertEquals(180.0, width, 1e-8)
                 draw()
                 assertEquals(ew, GetCursor())
                 send(WM_CANCELMODE)
                 draw()
-                assertEquals(90.0, width)
+                assertEquals(90.0, width, 1e-8)
                 assertEquals(ns, GetCursor())
                 send(WM_MOUSEMOVE, 0u, point(90, 40))
                 assertEquals(ew, GetCursor())

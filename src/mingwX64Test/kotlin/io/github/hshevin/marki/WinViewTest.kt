@@ -34,6 +34,7 @@ class WinViewTest {
     @Test fun splitCursorUsesLogicalClientCoordinatesAndKeepsCaptureOutsideTheRegion() =
         embedded(object : SurfaceContent {}) { view, _ ->
             val area = Rect(37.5, 16.0, 260.0, 120.0)
+            val cursor = CursorDivider("width")
             val grip = Pt(92.0, 20.0)
             val at = area.topLeft + grip
             val outside = Pt(520.0, 110.0)
@@ -41,8 +42,7 @@ class WinViewTest {
                 view.paint(LayoutCanvas, box, 1.5, cover) {
                     view.surface.frame(1.5) { hits, hover, pressed ->
                         val scene = Scene(LayoutCanvas, palette, 1.5, hits, hover, pressed)
-                        SplitPane(Rect(0.0, 0.0, box.w, box.h), Axis.HORIZONTAL, grip.x)
-                            .handle(scene, "width", "Width") {}
+                        cursor.draw(scene, Rect(0.0, 0.0, box.w, box.h), grip.x)
                     }
                 }
             }
@@ -401,6 +401,7 @@ class WinViewTest {
         embedded(object : SurfaceContent {}) { view, window ->
             val surface = view.surface
             val area = Rect(0.0, 0.0, 480.0, 220.0)
+            val columns = CursorDivider("split")
             var width = 90.0
             val scroll = ScrollState().apply { layout(700.0, 200.0) }
             fun draw() {
@@ -408,8 +409,7 @@ class WinViewTest {
                     surface.frame(1.0) { hits, over, down ->
                         val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
                         surface.describe(scene, area) {
-                            SplitPane(area, Axis.HORIZONTAL, width, 50.0, 100.0)
-                                .handle(scene, "divider", "Columns") { width = it }
+                            columns.draw(scene, area, width, 50.0, area.w - 100.0) { width = it }
                             scroll.bar(scene, "bar", "Code", Rect(120.0, 205.0, 150.0, 9.0), Axis.HORIZONTAL) {}
                         }
                     }
@@ -423,11 +423,11 @@ class WinViewTest {
                 assertEquals(2, orientation(split))
                 assertEquals(1, orientation(bar))
                 val divider = pattern(split, 10003)
-                assertTrue(setRange(divider, 20.0) < 0)
-                assertEquals(0, setRange(divider, 112.5))
+                assertTrue(setRange(divider, .01) < 0)
+                assertEquals(0, setRange(divider, (112.5 - 4) / (area.w - 8)))
                 assertEquals(0, setRange(pattern(bar, 10003), 45.0))
                 onWindow {
-                    assertEquals(112.5, width)
+                    assertEquals(112.5, width, 1e-8)
                     assertEquals(45.0, scroll.offset)
                 }
             }

@@ -22,6 +22,20 @@ fun Scene.adjustable(
     position: () -> Double, hint: String? = null, change: (Double) -> Unit,
 ) {
     val acts = if (role == Role.DRAG_HANDLE) sliderActions else adjustments
+    describeRange(id, name, at, role, range, parent, position, hint, acts, change)
+}
+
+/** Design splitters participate in keyboard traversal. Workspace splitters keep
+ * their existing accessibility actions without adding a Tab stop. */
+@FrameworkApi
+fun Scene.focusableSplitter(
+    id: String, name: String, at: Rect, range: ControlRange, position: () -> Double, change: (Double) -> Unit,
+) = describeRange(id, name, at, Role.SPLITTER, range, null, position, null, sliderActions, change)
+
+private fun Scene.describeRange(
+    id: String, name: String, at: Rect, role: Role, range: ControlRange, parent: String?,
+    position: () -> Double, hint: String?, acts: Set<Act>, change: (Double) -> Unit,
+) {
     describe(ControlInfo(id, at, name, role, parent = parent, range = range, hint = hint, acts = acts)) { act, text ->
         if (act == Act.FOCUS) return@describe Act.FOCUS in acts
         val current = position()

@@ -10,11 +10,13 @@ import kotlin.test.*
 class MacSplitCursorTest {
     @Test fun nativeTrackingAndDragResolveBothSystemCursorsWithoutActivatingTheApp() {
         NSApplication.sharedApplication
+        val columns = CursorDivider("width")
+        val rows = CursorDivider("height", Axis.VERTICAL)
         val host = MacWindow(options) { window ->
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
-                    SplitPane(bounds, Axis.HORIZONTAL, 90.0).handle(scene, "width", "Width") { window.invalidate() }
-                    SplitPane(bounds, Axis.VERTICAL, 120.0).handle(scene, "height", "Height") {}
+                    columns.draw(scene, bounds, 90.0) { window.invalidate() }
+                    rows.draw(scene, bounds, 120.0)
                 }
             }
         }

@@ -81,4 +81,5 @@ private fun Scene.installRange(
     }
 }
 
-internal val ControlInfo.slider get() = role == Role.DRAG_HANDLE && range != null
+internal val ControlInfo.slider get() = range != null &&
+    (role == Role.DRAG_HANDLE || role == Role.SPLITTER && Act.FOCUS in acts)

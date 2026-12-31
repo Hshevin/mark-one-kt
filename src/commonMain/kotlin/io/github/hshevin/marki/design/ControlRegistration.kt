@@ -46,11 +46,11 @@ internal class ControlRegistration(private val frame: Frame) {
         scene.previewGesture(id, at, name, cancel, finish, resizeAxis, reset, move)
     }
 
-    fun slider(
+    fun splitter(
         id: String, name: String, at: Rect, subject: String, values: ControlRange,
         position: () -> Double, change: (Double) -> Unit,
     ) = scene.scope(subject) {
-        scene.adjustable(id, name, at, Role.DRAG_HANDLE, values, null, position, change = change)
+        scene.focusableSplitter(id, name, at, values, position, change)
     }
 
     fun editor(id: String, field: TextField, at: Rect, edit: Rect, style: FieldStyle) {
