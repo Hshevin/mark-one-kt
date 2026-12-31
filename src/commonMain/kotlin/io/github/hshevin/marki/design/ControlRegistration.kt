@@ -1,0 +1,42 @@
+package io.github.hshevin.marki.design
+
+import io.github.hshevin.marki.*
+import io.github.hshevin.marki.spi.*
+
+/** A control registers its input before a painter can run. Neither callback
+ * can get the other's capabilities or keep a borrowed scene. */
+@FrameDsl
+internal class ControlRegistration(private val frame: Frame) {
+    private val scene get() = frame.scene
+    val state get() = frame.state
+    val port get() = frame.port
+    val describing get() = scene.describing
+    fun scoped(subject: String?) = scene.scoped(subject)
+    fun bind(id: String, at: Rect, target: InputTarget, subject: String? = null) = frame.bind(id, at, target, subject)
+    fun describe(info: ControlInfo) = scene.describe(info)
+
+    fun action(
+        key: String, at: Rect, name: String, role: Role, enabled: Boolean, selected: Boolean,
+        hint: String?, subject: String?, member: CollectionMember?, onPress: ControlAction.() -> Unit,
+        onKey: (ControlAction.(Key) -> Boolean)?, onWheel: ((Double, Double) -> Boolean)?,
+    ) {
+        if (!scene.acceptsInput || scene.nativeClip(at) == null) return
+        val input = if (enabled && state.input.collecting)
+            ControlInput(state, key, scoped(subject), name, role, onPress, onKey, onWheel) else null
+        if (input != null) bind(key, at, input, subject)
+        val viewport = port.takeIf { it.outer != null && scene.inputProjection == null }
+        scene.item(key, at, name, selected, enabled, member?.parent, member?.index ?: -1, member?.count ?: 0,
+            subject = subject, role = role, hint = hint,
+            onFocus = input?.let { target -> { target.focus(viewport, at) } }) { input?.press() }
+    }
+
+    fun range(key: String, name: String, at: Rect, input: RangeInput, enabled: Boolean, subject: String?, hint: String?) =
+        scene.rangeInput(key, name, at, input, enabled, subject, hint)
+
+    fun editor(id: String, field: TextField, at: Rect, edit: Rect, style: FieldStyle) {
+        val host = state.host
+        if (host != null) host.placeField(scene, id, field, at, edit, style) { host.focus(field) }
+        else if (describing) describe(ControlInfo(id, edit, field.label, Role.FIELD,
+            readOnly = field.readOnly, password = field.password))
+    }
+}

@@ -58,6 +58,37 @@ class HostInputTest {
         override fun close() { ui.clear(); surface.close() }
     }
 
+    @Test fun inputLayoutRegistersControlsWithoutCallingPainters() = Host(Driver.LAYOUT).use { h ->
+        var paints = 0
+        val tint = stateOf(Rgba(0, 0, 0))
+        var custom = 0
+        var presses = 0
+        val field = TextField("name", "Name")
+        h.surface.keyboardNavigation = true
+        h.body = {
+            control("choose", "Choose", measure = { ControlSize(100.0, 40.0) },
+                onPress = { presses++ }) { paints++; fill(bounds, tint.value) }
+            textField(field)
+            custom("canvas", Size(height = 40.0)) { at ->
+                custom++
+                button("inside", "Inside", at) {}
+            }
+        }
+        h.draw()
+        val nodes = h.surface.semantics.nodes
+        val hits = h.surface.targets.map { it.id to it.at }
+        h.surface.invalidate()
+        assertTrue(h.surface.refreshActions())
+        assertEquals(1, paints)
+        assertEquals(1, tint.observerCount)
+        assertEquals(2, custom)
+        assertEquals(nodes, h.surface.semantics.nodes)
+        assertEquals(hits, h.surface.targets.map { it.id to it.at })
+        assertTrue(h.surface.declares(field))
+        assertTrue(h.surface.perform(h.serial("choose"), Act.PRESS))
+        assertEquals(1, presses)
+    }
+
     private fun all(block: Host.() -> Unit) {
         for (driver in Driver.entries) Host(driver).use { it.block() }
     }

@@ -35,6 +35,7 @@ class UiState(
     init { require(regionId.isNotBlank()) }
 
     val scroll = ScrollState()
+    internal val layoutInk = VisualRecord()
     internal val textMeasurements = TextMeasurements()
     internal val input = InputRouter(this) { popup }
     private val rollback = mutableListOf<() -> Unit>()
@@ -133,7 +134,7 @@ class UiState(
         }
         textMeasurements.within(scene, host) {
             if (observation != null) {
-                observation.layout { render(scene, bounds, popupBounds, theme, observer, body) }
+                observation.layout(scene.measuringLayout) { render(scene, bounds, popupBounds, theme, observer, body) }
                 observation.compareInk = scene.contentSurface === host && scene.directDrawing
             } else previewReads { render(scene, bounds, popupBounds, theme, observer, body) }
         }
@@ -248,7 +249,7 @@ class UiState(
         popup?.anchor = null
         scene.inside(bounds) {
             val frame = Frame(scene, this, bounds, observer)
-            if (popupBounds == null) scene.fill(frame.viewport, theme.palette.background)
+            if (popupBounds == null) frame.ink { fill(frame.viewport, theme.palette.background) }
             frame.paint(root, null, theme.palette.background, nestedScrolls)
             if (bar > 0) scroll.bar(scene, barId, DesignStrings.pageScroll.text, Rect(width, 0.0, bar, bounds.h), ::invalidate)
             if (registry.dialog != null) {

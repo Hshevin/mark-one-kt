@@ -4,6 +4,7 @@ import io.github.hshevin.marki.*
 import io.github.hshevin.marki.spi.*
 
 /** The only design object that borrows a Scene. Event handlers must capture UiState instead. */
+@FrameDsl
 internal class Frame(
     val scene: Scene, val state: UiState, val area: Rect, val observer: LayoutObserver?,
     private val overlay: Rect? = null, scroll: ScrollState = state.scroll,
@@ -51,6 +52,16 @@ internal class Frame(
         } else paintContent(node, parent, background)
     }
 
+    val inputs = ControlRegistration(this)
+    private val visuals = ControlInk(this)
+
+    // A retained host may also be measuring damage during a layout pass.
+    // Only that pass borrows an ink trace. Normal paints run directly.
+    inline fun ink(crossinline paint: ControlInk.() -> Unit) {
+        if (scene.measuringLayout) state.layoutInk.paint(scene, false) { visuals.paint() }
+        else visuals.paint()
+    }
+
     private var ancestor: InputRoute? = null
 
     fun bind(id: String, box: Rect, target: InputTarget, subject: String? = null) {
@@ -65,7 +76,7 @@ internal class Frame(
         try {
             if (scene.acceptsInput) {
                 if (outer != null) state.input.enclose(node.id, node.field, outer)
-                node.register?.invoke(this, node, node.bounds)
+                node.register?.invoke(inputs, node, node.bounds)
             }
             val branch = node.tabs
             if (branch?.block == true && scene.describing && scene.acceptsInput) {
@@ -106,7 +117,7 @@ internal class Frame(
         val fill = if (panel) theme.palette.surface else background
         val limit = clip?.pixels
         if (node.group == null || paintsBox(box)) {
-            if (panel) scene.outlined(box, fill, theme.palette.divider, theme.shape.panel, theme.shape.border)
+            if (panel) ink { outlined(box, fill, theme.palette.divider, theme.shape.panel, theme.shape.border) }
             // An ordinary foreground action can occlude a sibling scroll view. Do not
             // duplicate every hit inside the scroll view or retain its callback.
             val first = if (state.input.needsCover(ancestor)) scene.hitCount else -1

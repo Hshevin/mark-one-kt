@@ -20,7 +20,7 @@ internal fun Ui.declareCollection(
         node.tabs = TabBranch(node.id, Role.GROUP, block = true, revision = navigation.revision)
         val path = ids
         node.register = { _, at ->
-            bind(list.id, at, CollectionInput(state, list, navigation, path, scene.scoped(null), at, port))
+            bind(list.id, at, CollectionInput(state, list, navigation, path, scoped(null), at, port))
         }
     }
     node.layer = GroupLayer(MotionPose.Identity)
@@ -52,7 +52,7 @@ fun Ui.collectionText(
     val item = member(id, name, index, Role.TEXT, true, false, hint, subject)
     measuredControl(id, "CollectionText", name, null, Role.TEXT, true, false, subject, size,
         measure, draw, item.parent) { key, at ->
-        if (scene.describing) scene.describe(ControlInfo(key, at, name, Role.TEXT, parent = item.parent,
+        if (describing) describe(ControlInfo(key, at, name, Role.TEXT, parent = item.parent,
             hint = hint, index = index, count = item.count, subject = subject))
     }
 }

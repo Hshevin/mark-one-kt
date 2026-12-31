@@ -74,7 +74,7 @@ class ControlDraw internal constructor(
         frame.visual(saved, at, background, paint, value, draw)
 
     internal fun run(block: ControlDraw.() -> Unit) {
-        try { block() } finally { borrowed = null }
+        try { paintObserved(block) } finally { borrowed = null }
     }
 }
 
@@ -92,7 +92,7 @@ class ControlAction internal constructor(private var open: ((List<MenuEntry>) ->
     internal fun finish() { open = null }
 }
 
-private class ControlInput(
+internal class ControlInput(
     private val owner: UiState, private val id: String, private val subject: String?, private val name: String,
     override val identity: Role, private val onPress: ControlAction.() -> Unit,
     private val onKey: (ControlAction.(Key) -> Boolean)?, private val onWheel: ((Double, Double) -> Boolean)?,
@@ -160,13 +160,7 @@ internal fun Ui.control(
 ) {
     val component = if (member == null) "Control" else "CollectionItem"
     measuredControl(id, component, name, skin, role, enabled, selected, subject, size, measure, draw, member?.parent) { key, at ->
-        val input = if (enabled && state.input.collecting && scene.acceptsInput && scene.nativeClip(at) != null)
-            ControlInput(state, key, scene.scoped(subject), name, role, onPress, onKey, onWheel) else null
-        if (input != null) bind(key, at, input, subject)
-        val viewport = port.takeIf { it.outer != null && scene.inputProjection == null }
-        scene.item(key, at, name, selected, enabled, member?.parent, member?.index ?: -1, member?.count ?: 0,
-            subject = subject, role = role, hint = hint,
-            onFocus = input?.let { target -> { target.focus(viewport, at) } }) { input?.press() }
+        action(key, at, name, role, enabled, selected, hint, subject, member, onPress, onKey, onWheel)
     }
 }
 
@@ -178,14 +172,14 @@ fun Ui.rangeControl(
 ) {
     require(name.isNotBlank()) { "Give the control a readable name" }
     measuredControl(id, "RangeControl", name, null, Role.DRAG_HANDLE, enabled, false, subject, size, measure, draw) { key, at ->
-        scene.rangeInput(key, name, at, input, enabled, subject, hint)
+        range(key, name, at, input, enabled, subject, hint)
     }
 }
 
 internal fun Ui.measuredControl(
     id: String, type: String, name: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
     subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize, draw: ControlDraw.() -> Unit,
-    listId: String? = null, register: Frame.(String, Rect) -> Unit,
+    listId: String? = null, register: ControlRegistration.(String, Rect) -> Unit,
 ) {
     val key = ids[id]
     val style = theme
@@ -204,10 +198,11 @@ internal fun Ui.measuredControl(
                 anchorPopup(at)
                 state.popup?.name = name
             }
+            register(inputs, key, at)
             val status = control(key, enabled, selected, role, subject, listId)
-            val painter = ControlDraw(this, key, at, style, background, status, open, clipped = skin == null)
-            if (skin == null) scene.inside(at) { painter.run(draw) } else painter.run(draw)
-            register(key, at)
+            ink {
+                control(key, at, style, background, status, open, skin == null, draw)
+            }
         }).also {
             if (enabled && role != Role.TEXT) it.tabs = TabBranch(key, role, subject, parent = listId)
         })

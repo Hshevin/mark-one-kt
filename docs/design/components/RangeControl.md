@@ -53,4 +53,4 @@ fun Ui.exampleRangeControl(value: Double, change: (Double) -> Unit) {
 ./marki inspect RangeControl --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Control.kt#L174) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L282) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Control.kt#L168) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L282) · [组件索引](README.md) · [接入指南](../README.md)

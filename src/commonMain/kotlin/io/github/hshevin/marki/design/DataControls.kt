@@ -49,14 +49,14 @@ private fun <T : Any> Frame.paintData(
     val body = view.body
     val id = binding.id
     val colors = theme.palette
-    scene.fill(at, colors.surface)
+    ink { fill(at, colors.surface) }
     if (scene.describing) scene.describe(ControlInfo(id, at, name, Role.LIST, count = model.count))
     val columns = view.columns()
     val header = Rect(0.0, 0.0, body.w, body.y)
     scene.inside(header.translate(at.x, at.y)) {
-        scene.fill(header, colors.hover)
+        ink { fill(header, colors.hover) }
         for (i in columns) paintHeader(theme, binding, at.topLeft, i)
-        scene.fill(Rect(0.0, header.bottom - theme.shape.border, header.w, theme.shape.border), colors.divider)
+        ink { fill(Rect(0.0, header.bottom - theme.shape.border, header.w, theme.shape.border), colors.divider) }
     }
     val origin = at.topLeft + body.topLeft
     observe("$id.body", id, "DataBody", body, at.topLeft, view.bounds)
@@ -65,8 +65,10 @@ private fun <T : Any> Frame.paintData(
             val empty = Rect(0.0, 0.0, body.w, body.h)
             val status = "$id.empty"
             if (scene.describing) scene.describe(ControlInfo(status, empty, emptyText, Role.STATUS, parent = id))
-            label(status, emptyText, empty, theme.type.body, colors.muted, colors.surface,
-                Overflow.ELLIPSIS, center = true, relativeTo = origin)
+            ink {
+                label(status, emptyText, empty, theme.type.body, colors.muted, colors.surface,
+                    Overflow.ELLIPSIS, center = true, relativeTo = origin)
+            }
         } else if (!columns.isEmpty()) {
             val rows = view.rows(model.count, area)
             if (!rows.isEmpty()) {
@@ -80,7 +82,7 @@ private fun <T : Any> Frame.paintData(
     }
     view.bars(scene, id, name, at.topLeft, binding::barMoved)
     val line = minOf(theme.shape.border, at.h)
-    scene.fill(Rect(at.x, at.bottom - line, at.w, line), colors.divider)
+    ink { fill(Rect(at.x, at.bottom - line, at.w, line), colors.divider) }
 }
 
 private fun <T : Any> Frame.neighbor(binding: DataBinding<T>, i: Int) {
@@ -105,28 +107,32 @@ private fun <T : Any> Frame.paintHeader(theme: Theme, binding: DataBinding<T>, o
     val sort = binding.model.sort?.takeIf { it.column == column.id }
     val sortable = column.comparator != null
     val box = view.cell(i, 0.0, view.body.y)
-    val palette = theme.palette
-    val fill = when {
-        sortable && scene.active(id) -> if (state.host?.pressedId == id) palette.pressed else palette.selected
-        sort != null -> palette.selected
-        else -> palette.hover
-    }
-    scene.fill(box, fill)
-    val pad = minOf(theme.space.md, box.w / 4)
-    val arrow = if (sortable) minOf(theme.icons.size, box.w / 3) else 0.0
-    val words = Rect(box.x + pad, 0.0, box.w - 2 * pad - arrow, box.h)
-    val ink = palette.text
     observe(id, binding.id, "ColumnHeader", box, origin, view.bounds)
-    label(id, column.title, words, theme.type.label, ink, fill, Overflow.ELLIPSIS, relativeTo = origin)
-    val border = theme.shape.border
-    scene.fill(Rect(box.right - border, box.h / 4, border, box.h / 2), palette.outline)
+    val direction = sort?.ascending
+    ink {
+        val palette = theme.palette
+        val fill = when {
+            sortable && active(id) -> if (pressedId == id) palette.pressed else palette.selected
+            sort != null -> palette.selected
+            else -> palette.hover
+        }
+        fill(box, fill)
+        val pad = minOf(theme.space.md, box.w / 4)
+        val arrow = if (sortable) minOf(theme.icons.size, box.w / 3) else 0.0
+        val words = Rect(box.x + pad, 0.0, box.w - 2 * pad - arrow, box.h)
+        val ink = palette.text
+        label(id, column.title, words, theme.type.label, ink, fill, Overflow.ELLIPSIS, relativeTo = origin)
+        val border = theme.shape.border
+        fill(Rect(box.right - border, box.h / 4, border, box.h / 2), palette.outline)
+        if (sortable) {
+            val marker = Rect(words.right, 0.0, arrow, box.h)
+            if (direction == null) {
+                chevron(marker.translate(0.0, -arrow / 5), -1, palette.muted, theme, .16)
+                chevron(marker.translate(0.0, arrow / 5), 1, palette.muted, theme, .16)
+            } else chevron(marker, if (direction) -1 else 1, ink, theme)
+        }
+    }
     if (sortable) {
-        val marker = Rect(words.right, 0.0, arrow, box.h)
-        val direction = sort?.ascending
-        if (direction == null) {
-            chevron(marker.translate(0.0, -arrow / 5), -1, palette.muted, theme, .16)
-            chevron(marker.translate(0.0, arrow / 5), 1, palette.muted, theme, .16)
-        } else chevron(marker, if (direction) -1 else 1, ink, theme)
         val status = when (direction) {
             null -> DesignStrings.sortAscending.text
             true -> DesignStrings.sortDescending.text
@@ -157,7 +163,7 @@ private fun <T : Any> Frame.paintRow(
         index % 2 == 1 -> palette.surface.mix(palette.hover, .32)
         else -> palette.surface
     }
-    scene.fill(box, background)
+    ink { fill(box, background) }
     val first = model.columns[columns.first].text(row.value)
     val name = binding.rowName(row, index, first)
     val component = if (binding.tree) "TreeRow" else "TableRow"
@@ -169,7 +175,7 @@ private fun <T : Any> Frame.paintRow(
         val value = if (i == columns.first) first else model.columns[i].text(row.value)
         paintCell(theme, binding, row, enabled, i, value, origin, background, view.cell(i, box.y, box.h), viewport)
     }
-    scene.fill(Rect(0.0, box.bottom - theme.shape.border, box.w, theme.shape.border), palette.divider)
+    ink { fill(Rect(0.0, box.bottom - theme.shape.border, box.w, theme.shape.border), palette.divider) }
 }
 
 private fun <T : Any> Frame.paintCell(
@@ -191,9 +197,11 @@ private fun <T : Any> Frame.paintCell(
         else -> background
     }
     observe(id, rowId, "DataCell", box, origin, viewport)
-    if (fill != background) scene.fill(box, fill)
-    if (selected) scene.outlined(box.outset(-theme.shape.border), fill, colors.focus,
-        theme.shape.corner / 2, theme.shape.focus)
+    ink {
+        if (fill != background) fill(box, fill)
+        if (selected) outlined(box.outset(-theme.shape.border), fill, colors.focus,
+            theme.shape.corner / 2, theme.shape.focus)
+    }
     val pad = minOf(theme.space.md, box.w / 5)
     val ink = if (enabled) colors.text else colors.disabled
     var start = box.x
@@ -207,10 +215,12 @@ private fun <T : Any> Frame.paintCell(
             val toggle = "$rowId.toggle"
             val title = (if (expanded) DesignStrings.collapse else DesignStrings.expand)(value.ifBlank { key })
             observe(toggle, id, "Disclosure", marker, origin, viewport)
-            if (enabled && scene.active(toggle)) {
-                scene.rounded(marker.outset(-theme.space.xs), colors.pressed, theme.shape.corner)
+            ink {
+                if (enabled && active(toggle)) {
+                    rounded(marker.outset(-theme.space.xs), colors.pressed, theme.shape.corner)
+                }
+                chevron(marker, if (expanded) 1 else 0, ink, theme)
             }
-            chevron(marker, if (expanded) 1 else 0, ink, theme)
             scene.item(toggle, marker, title, enabled = enabled, parent = rowId, subject = key,
                 role = Role.BUTTON, hint = title, onFocus = { binding.focus(key, i) }) { binding.toggle(key) }
         }
@@ -221,22 +231,26 @@ private fun <T : Any> Frame.paintCell(
     if (field != null && editor != null) {
         val inset = minOf(maxOf(theme.shape.focus, 2.0), box.h / 4)
         val edit = Rect(left, box.y + inset, (box.right - left - pad).coerceAtLeast(0.0), box.h - 2 * inset)
-        scene.fill(edit, colors.surface)
+        ink { fill(edit, colors.surface) }
         editor.field(scene, field, edit, FieldStyle(theme.dark, colors.surface, colors.text))
-        if (editor.editing !== field) {
-            label(id, field.text, edit, theme.type.body, ink, colors.surface, Overflow.ELLIPSIS, relativeTo = origin)
+        ink {
+            if (editor.editing !== field) {
+                label(id, field.text, edit, theme.type.body, ink, colors.surface, Overflow.ELLIPSIS, relativeTo = origin)
+            }
         }
         return
     }
-    val end = box.right - pad
-    val pencil = if (selected && editable && end - left > theme.icons.size * 3) theme.icons.size else 0.0
-    val words = Rect(left, box.y, (end - left - pencil).coerceAtLeast(0.0), box.h)
-    label(id, value, words, theme.type.body, ink, fill, Overflow.ELLIPSIS, enabled, relativeTo = origin)
-    if (pencil > 0) {
-        val p = Pt(end - pencil / 2, box.centerY)
-        val d = pencil / 4
-        scene.segment(Pt(p.x - d, p.y + d), Pt(p.x + d, p.y - d), ink, theme.icons.stroke * 1.6)
-        scene.segment(Pt(p.x - d, p.y + d * 1.6), Pt(p.x + d, p.y + d * 1.6), ink, theme.icons.stroke)
+    ink {
+        val end = box.right - pad
+        val pencil = if (selected && editable && end - left > theme.icons.size * 3) theme.icons.size else 0.0
+        val words = Rect(left, box.y, (end - left - pencil).coerceAtLeast(0.0), box.h)
+        label(id, value, words, theme.type.body, ink, fill, Overflow.ELLIPSIS, enabled, relativeTo = origin)
+        if (pencil > 0) {
+            val p = Pt(end - pencil / 2, box.centerY)
+            val d = pencil / 4
+            segment(Pt(p.x - d, p.y + d), Pt(p.x + d, p.y - d), ink, theme.icons.stroke * 1.6)
+            segment(Pt(p.x - d, p.y + d * 1.6), Pt(p.x + d, p.y + d * 1.6), ink, theme.icons.stroke)
+        }
     }
     val name = DesignStrings.description(column.title, value.ifBlank { DesignStrings.empty.text }) +
         if (editable) DesignStrings.editable.text else ""
@@ -251,12 +265,12 @@ private fun Frame.observe(id: String, parent: String, type: String, box: Rect, o
         0.0, 0.0, Layer.SCROLL))
 }
 
-private fun Frame.chevron(at: Rect, direction: Int, color: Rgba, theme: Theme, ratio: Double = .26) {
+private fun ControlInk.chevron(at: Rect, direction: Int, color: Rgba, theme: Theme, ratio: Double = .26) {
     val d = minOf(at.w, at.h, theme.icons.size) * ratio
     val x = at.centerX
     val y = at.centerY
     fun point(u: Double, v: Double) = if (direction == 0) Pt(x + v * d, y + u * d)
         else Pt(x + u * d, y + direction * v * d)
     val middle = point(0.0, .5)
-    for (edge in listOf(-1.0, 1.0)) scene.segment(point(edge, -.5), middle, color, theme.icons.stroke)
+    for (edge in listOf(-1.0, 1.0)) segment(point(edge, -.5), middle, color, theme.icons.stroke)
 }

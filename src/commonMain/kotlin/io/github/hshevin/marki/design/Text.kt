@@ -48,15 +48,15 @@ private fun Ui.copyText(
         if (unbounded) alwaysPaint = lines.indices.filter { lines[it].hasUnboundedInk() }
         lines.size * style.lineHeight
     }, draw = { _, box, background ->
-        val ink = when (tone) {
-            Tone.NORMAL -> theme.palette.text
-            Tone.MUTED -> theme.palette.muted
-            Tone.DANGER -> theme.palette.danger
+        if (inputs.describing && value.isNotEmpty()) inputs.describe(ControlInfo(id, box, value, Role.TEXT))
+        ink {
+            val ink = when (tone) {
+                Tone.NORMAL -> theme.palette.text
+                Tone.MUTED -> theme.palette.muted
+                Tone.DANGER -> theme.palette.danger
+            }
+            paragraph(saved, id, lines, box, style, ink, background, overflow, alwaysPaint)
         }
-        visual(saved, box, background) {
-            paragraph(id, lines, box, style, ink, background, overflow, alwaysPaint)
-        }
-        if (scene.describing && value.isNotEmpty()) scene.describe(ControlInfo(id, box, value, Role.TEXT))
     }))
 }
 

@@ -27,9 +27,11 @@ fun Ui.nativeView(
             val state = if (result == NativeViewState.VISIBLE) NativeViewState.PREVIEW else result
             val description = fallback(state).ifBlank { name }
             val palette = theme.palette
-            if (fill) scene.outlined(box, palette.surface, palette.outline, theme.shape.corner, theme.shape.border)
-            label(key, description, box.outset(-theme.space.sm), face, palette.muted,
-                palette.surface, Overflow.ELLIPSIS, center = true)
+            ink {
+                if (fill) outlined(box, palette.surface, palette.outline, theme.shape.corner, theme.shape.border)
+                label(key, description, box.outset(-theme.space.sm), face, palette.muted,
+                    palette.surface, Overflow.ELLIPSIS, center = true)
+            }
             if (fill && result != NativeViewState.VISIBLE && scene.describing) {
                 scene.describe(ControlInfo(key, box, name, Role.STATUS, value = description, subject = subject))
             }

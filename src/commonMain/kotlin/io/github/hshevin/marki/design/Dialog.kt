@@ -119,7 +119,7 @@ internal class Dialogs(private val state: UiState) : InputLayer {
         val frame = Frame(scene, state, page.area, page.observer, overlay = box, scroll = scroll)
         scene.beginModal(action.key.takeIf { action.open })
         scene.scope(action.key) {
-            scene.fill(area, Rgba(0, 0, 0, if (theme.dark) 142 else 92))
+            frame.ink { fill(area, Rgba(0, 0, 0, if (theme.dark) 142 else 92)) }
             scene.shield("${action.id}.shade", area, action::shade)
             scene.shield("${action.id}.frame", box)
             if (action.open && scene.describing) {

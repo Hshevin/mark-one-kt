@@ -39,6 +39,9 @@ class VisualRecord {
     /** Return true when the caller should commit the visual key for this pass. */
     fun paint(scene: Scene, unchanged: Boolean, draw: () -> Unit): Boolean {
         val trace = scene.paintTrace
+        // An input refresh needs no visual commands. A damage comparison,
+        // even on a layout canvas, still needs the complete sequence.
+        if (scene.layoutOnly && trace == null) return false
         if (trace == null || !trace.safe) {
             draw()
             return false

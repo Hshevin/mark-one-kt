@@ -31,11 +31,11 @@ internal class FormAction(
     private var scope: String? = null
     private var owner: UiState? = null
 
-    fun register(frame: Frame, box: Rect) {
+    fun register(frame: ControlRegistration, box: Rect) {
         val state = frame.state
         frame.bind(id, box, this)
         owner = state
-        scope = frame.scene.scoped(null)
+        scope = frame.scoped(null)
         for (input in inputs) state.input.field(input.editor, id)
     }
 

@@ -117,7 +117,7 @@ internal class Node(
         else -> null
     }
     val field get() = tabs?.field
-    var register: (Frame.(Node, Rect) -> Unit)? = null
+    var register: (ControlRegistration.(Node, Rect) -> Unit)? = null
     var regionLayout: RegionLayout? = null
 
     fun fieldBox(target: TextField): Rect? = if (field === target) bounds

@@ -77,6 +77,8 @@ internal fun requireEventWrite() {
 }
 
 private class ReadPass(private val observe: Boolean) {
+    var painting = false
+    var visualReads: MutableSet<ObservableState<*>>? = null
     var region: StateReads? = null
     var values: MutableMap<ObservableState<*>, Rect?>? = null
     private var held: MutableMap<ObservableState<*>, Long>? = null
@@ -94,6 +96,10 @@ private class ReadPass(private val observe: Boolean) {
     fun finish() { held?.keys?.forEach { it.release() } }
 
     fun read(value: ObservableState<*>) {
+        if (painting && observe) {
+            val ink = visualReads ?: mutableSetOf<ObservableState<*>>().also { visualReads = it }
+            ink += value
+        }
         val reads = region
         if (reads == null) subscribe(value, null) else {
             hold(value)
@@ -108,6 +114,15 @@ private class ReadPass(private val observe: Boolean) {
         // One read outside a bounded declaration makes the entire subscription unbounded.
         dependencies[value] = if (area == null || value !in dependencies) area else dependencies[value]?.union(area)
     }
+}
+
+/** A pure input layout cannot retire subscriptions made only by a painter.
+ * The next real paint replaces those reads, including a removed control. */
+internal fun ControlDraw.paintObserved(block: ControlDraw.() -> Unit) {
+    val pass = Reading.current ?: return block()
+    val previous = pass.painting
+    pass.painting = true
+    try { block() } finally { pass.painting = previous }
 }
 
 /** A declaration, intrinsic measurement or width-specific flow can have a different read set.
@@ -150,6 +165,7 @@ class UiObservation(private val host: Surface) {
     private var lifetime: Cancellation? = null
     private var revision = 0
     private var reading = false
+    private var painted: Set<ObservableState<*>>? = null
 
     internal fun areaFor(state: ObservableState<*>) = subscriptions[state]
     // Standalone UiState can compare the complete input layout before asking the host to paint.
@@ -159,9 +175,9 @@ class UiObservation(private val host: Surface) {
 
     fun <T> observe(draw: () -> T): T = collect(false, draw)
 
-    internal fun <T> layout(draw: () -> T): T = collect(true, draw)
+    internal fun <T> layout(measuring: Boolean, draw: () -> T): T = collect(true, draw, measuring)
 
-    private fun <T> collect(layout: Boolean, draw: () -> T): T {
+    private fun <T> collect(layout: Boolean, draw: () -> T, measuring: Boolean = false): T {
         check(Reading.thread === thread) { "Observe on the UI thread that owns this region" }
         check(!reading && !host.closed) { "An observation requires a live, non-reentrant region" }
         val token = revision
@@ -173,11 +189,13 @@ class UiObservation(private val host: Surface) {
         try {
             val result = draw()
             if (revision == token && !host.closed) {
+                if (measuring) painted?.forEach { pass.subscribe(it, null) }
                 val values = pass.values ?: emptyMap()
                 if (layout && (values.isNotEmpty() || subscriptions.isNotEmpty())) {
                     staged = host.onLayoutResult { success ->
                         try {
                             if (success && revision == token && !host.closed) {
+                                if (!measuring) painted = pass.visualReads
                                 replace(values)
                                 // A later sibling or the end of an editor can update a new
                                 // dependency after the draw but before its first subscription.
@@ -186,7 +204,10 @@ class UiObservation(private val host: Surface) {
                         } finally { pass.finish() }
                     }
                 }
-                if (!staged) replace(values)
+                if (!staged) {
+                    if (!measuring) painted = pass.visualReads
+                    replace(values)
+                }
             }
             return result
         } finally {
@@ -209,6 +230,7 @@ class UiObservation(private val host: Surface) {
     fun clear() {
         check(Reading.thread === thread) { "Clear observations on the UI thread that owns this region" }
         revision++
+        painted = null
         replace(emptyMap())
     }
 }

@@ -25,30 +25,27 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
     }, draw = { _, at, _ ->
         val host = state.host
         val colors = theme.palette
-        val focus = host?.focused === field
-        val edge = if (focus) colors.focus else if (scene.active(id)) colors.muted else colors.outline
-        scene.outlined(at, colors.surface, edge, theme.shape.corner, if (focus) theme.shape.focus else theme.shape.border)
         val padding = theme.space.sm
         val lead = if (icon == null) padding else padding + theme.icons.size + theme.space.xs
-        if (icon != null) scene.icon(icon, Rect(at.x + padding, at.y, theme.icons.size, at.h), colors.muted, theme.icons)
         val inset = maxOf(2.0, theme.shape.focus)
         val edit = Rect(at.x + lead, at.y + inset, (at.w - lead - padding).coerceAtLeast(0.0),
             (at.h - 2 * inset).coerceAtLeast(0.0))
-        val style = FieldStyle(theme.dark, colors.surface, colors.text)
-        if (host != null) {
-            host.placeField(scene, id, field, at, edit, style) { host.focus(field) }
-        } else if (scene.describing) {
-            scene.describe(ControlInfo(id, edit, field.label, Role.FIELD, readOnly = field.readOnly, password = field.password))
-        }
-        if (host?.editing !== field) {
-            val placeholder = field.text.isEmpty()
-            val display = when {
-                placeholder -> field.label
-                field.password -> "•".repeat(field.text.length)
-                else -> field.text
+        inputs.editor(id, field, at, edit, FieldStyle(theme.dark, colors.surface, colors.text))
+        ink {
+            val focus = host?.focused === field
+            val edge = if (focus) colors.focus else if (active(id)) colors.muted else colors.outline
+            outlined(at, colors.surface, edge, theme.shape.corner, if (focus) theme.shape.focus else theme.shape.border)
+            if (icon != null) icon(icon, Rect(at.x + padding, at.y, theme.icons.size, at.h), colors.muted, theme.icons)
+            if (host?.editing !== field) {
+                val placeholder = field.text.isEmpty()
+                val display = when {
+                    placeholder -> field.label
+                    field.password -> "•".repeat(field.text.length)
+                    else -> field.text
+                }
+                label(id, display, edit.outset(-1.0), face,
+                    if (placeholder) colors.muted else colors.text, colors.surface, Overflow.ELLIPSIS)
             }
-            label(id, display, edit.outset(-1.0), face,
-                if (placeholder) colors.muted else colors.text, colors.surface, Overflow.ELLIPSIS)
         }
     }).also { it.tabs = TabBranch(id, Role.FIELD, field = field) })
 }
@@ -134,21 +131,23 @@ fun Ui.list(
             }
         }, invalidate = owner::invalidate) { index, box ->
             val entry = checkNotNull(current)
-            val paint = frame.animatedPaint(entry.id, theme, ButtonStyle.QUIET,
-                frame.control(entry.id, entry.enabled, index == selected, Role.ITEM, entry.subject, listId), background)
-            val fill = paint.fill ?: background
-            if (paint.fill != null || paint.focus != null) {
-                outlined(box.outset(-1.0), fill, paint.focus, theme.shape.corner, theme.shape.focus)
+            frame.ink {
+                val paint = frame.animatedPaint(entry.id, theme, ButtonStyle.QUIET,
+                    frame.control(entry.id, entry.enabled, index == selected, Role.ITEM, entry.subject, listId), background)
+                val fill = paint.fill ?: background
+                if (paint.fill != null || paint.focus != null) {
+                    outlined(box.outset(-1.0), fill, paint.focus, theme.shape.corner, theme.shape.focus)
+                }
+                val inset = theme.space.md
+                val words = Rect(box.x + inset, box.y, (box.w - 2 * inset).coerceAtLeast(0.0), box.h)
+                if (frame.observer != null) {
+                    val bounds = frame.absolute(box.translate(at.x, at.y))
+                    frame.observer.placed(Placement(entry.id, listId, "ListRow", bounds, frame.absolute(at),
+                        0.0, rowHeight, Layer.SCROLL))
+                }
+                frame.label(entry.id, entry.name, words, theme.type.body, paint.ink, fill, Overflow.ELLIPSIS,
+                    entry.enabled, relativeTo = at.topLeft)
             }
-            val inset = theme.space.md
-            val words = Rect(box.x + inset, box.y, (box.w - 2 * inset).coerceAtLeast(0.0), box.h)
-            if (frame.observer != null) {
-                val bounds = frame.absolute(box.translate(at.x, at.y))
-                frame.observer.placed(Placement(entry.id, listId, "ListRow", bounds, frame.absolute(at),
-                    0.0, rowHeight, Layer.SCROLL))
-            }
-            frame.label(entry.id, entry.name, words, theme.type.body, paint.ink, fill, Overflow.ELLIPSIS,
-                entry.enabled, relativeTo = at.topLeft)
         }
     }).also { it.tabs = TabBranch(listId, Role.GROUP, block = true) })
 }
