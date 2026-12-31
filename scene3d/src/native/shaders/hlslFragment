@@ -1,0 +1,18 @@
+    Out o = {clip,wp.xyz,normal,tangent,uv,color};
+    return o;
+}
+Texture2D maps[5] : register(t0);
+SamplerState s[5] : register(s0);
+#define DX ddx
+#define DY ddy
+#define KILL discard
+#define BASE maps[0].Sample(s[0],uv)
+#define MR maps[1].Sample(s[1],uv)
+#define NORMAL_TEX maps[2].Sample(s[2],uv)
+#define EMIT maps[3].Sample(s[3],uv)
+#define OCC maps[4].Sample(s[4],uv)
+float srgb(float v) { return v<=0.0031308 ? v*12.92 : 1.055*pow(max(v,0.0),1.0/2.4)-0.055; }
+float4 ps(Out i, bool front:SV_IsFrontFace):SV_Target {
+    float3 pos=i.pos,n=i.n;
+    float4 color=i.color,t=i.t;
+    float2 uv=i.uv;

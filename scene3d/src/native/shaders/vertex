@@ -1,0 +1,5 @@
+F4 wp = q[4]*p.x + q[5]*p.y + q[6]*p.z + q[7];
+F4 clip = q[0]*wp.x + q[1]*wp.y + q[2]*wp.z + q[3];
+F3 a = q[4].xyz, b = q[5].xyz, c = q[6].xyz;
+F3 normal = (cross(b,c)*n.x + cross(c,a)*n.y + cross(a,b)*n.z)*q[8].w;
+F4 tangent = F4(a*t.x+b*t.y+c*t.z, t.w*q[8].w);

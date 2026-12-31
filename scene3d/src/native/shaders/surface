@@ -1,0 +1,46 @@
+F4 base = q[9]*color*BASE;
+float alpha = q[12].x > 1.5 ? base.a : 1.0;
+if (q[12].x == 1.0 && base.a < q[11].w) { KILL; }
+F3 rgb = base.rgb;
+if (q[12].y == 0.0) {
+    F3 N = normalize(n);
+    if (q[12].z > 0.0) {
+        F3 T = t.xyz;
+        float hand = t.w;
+        if (hand == 0.0) {
+            F2 dx = DX(uv), dy = DY(uv);
+            float det = dx.x*dy.y - dx.y*dy.x;
+            T = (DX(pos)*dy.y - DY(pos)*dx.y)*sign(det);
+            hand = sign(dot(cross(N,T), (DY(pos)*dx.x - DX(pos)*dy.x)*sign(det)));
+        }
+        T -= N*dot(T,N);
+        if (dot(T,T)>1e-16) {
+            T = normalize(T);
+            F3 m = NORMAL_TEX.xyz*2.0-1.0;
+            N = normalize((T*m.x + cross(N,T)*hand*m.y)*q[10].w + N*m.z);
+        }
+    }
+    if (!front) N = -N;
+    F3 V = normalize(q[8].xyz-pos);
+    F3 L = normalize(F3(0.45,0.8,0.6));
+    F3 H = normalize(L+V);
+    float nl = max(dot(N,L),0.0), nv = max(dot(N,V),0.001);
+    float nh = max(dot(N,H),0.0), vh = max(dot(V,H),0.0);
+    F4 mr = MR;
+    float metal = mr.b*q[11].x;
+    float rough = max(0.08,mr.g*q[11].y);
+    float a2 = rough*rough*rough*rough;
+    float denom = nh*nh*(a2-1.0)+1.0;
+    float D = a2/(3.141593*denom*denom);
+    float k = (rough+1.0)*(rough+1.0)*0.125;
+    float vis = 0.25/((nl*(1.0-k)+k)*(nv*(1.0-k)+k));
+    F3 f0 = 0.04*(1.0-metal)+rgb*metal;
+    F3 F = f0+(1.0-f0)*pow(max(1.0-vh,0.0),5.0);
+    F3 diffuse = (1.0-metal)*rgb;
+    float ao = 1.0-q[11].z*(1.0-OCC.r);
+    F3 ambient = (diffuse+f0)*(0.22+0.12*N.y)*ao;
+    rgb = ambient + nl*3.0*((1.0-F)*diffuse/3.141593 + D*vis*F) + EMIT.rgb*q[10].xyz;
+    rgb = clamp((rgb*(2.51*rgb+0.03))/(rgb*(2.43*rgb+0.59)+0.14),0.0,1.0);
+}
+F3 encoded = F3(srgb(rgb.r),srgb(rgb.g),srgb(rgb.b));
+return F4(encoded*alpha,alpha);

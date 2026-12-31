@@ -1,0 +1,20 @@
+#version 330 core
+#define F2 vec2
+#define F3 vec3
+#define F4 vec4
+#define DX dFdx
+#define DY dFdy
+#define KILL discard
+#define BASE texture(maps[0],uv)
+#define MR texture(maps[1],uv)
+#define NORMAL_TEX texture(maps[2],uv)
+#define EMIT texture(maps[3],uv)
+#define OCC texture(maps[4],uv)
+uniform sampler2D maps[5];
+uniform vec4 q[13];
+in vec3 worldPos, worldNormal;
+in vec4 worldTangent, tint;
+in vec2 coord;
+out vec4 pixel;
+float srgb(float v) { return v<=0.0031308 ? v*12.92 : 1.055*pow(v,1.0/2.4)-0.055; }
+vec4 shade(vec3 pos,vec3 n,vec4 t,vec4 color,vec2 uv,bool front) {
