@@ -95,7 +95,7 @@ internal class Frame(
                 node.id == port.contentId || parent == null && state.scroll.maximum > 0 -> Layer.SCROLL
                 else -> Layer.CONTENT
             }
-            val visible = if (overlay == null) box else box.intersection(overlay)
+            val visible = if (overlay == null) box else box.intersection(overlay)?.intersection(port.box)
             if (visible != null) {
                 val view = if (port.outer == null) area else {
                     val clip = scene.nativeClip(port.box)
@@ -141,7 +141,7 @@ internal class Frame(
             }
         } finally { port = previous }
         val owner = state
-        plan.scroll.bar(scene, "${node.id}.scroll", MarkIStrings.scrollBar(plan.name),
+        plan.scroll.bar(scene, plan.barId, MarkIStrings.scrollBar(plan.name),
             Rect(inner.right, box.y, box.w - inner.w, box.h), owner::invalidate)
     }
 

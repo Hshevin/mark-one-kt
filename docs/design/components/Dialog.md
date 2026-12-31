@@ -1,14 +1,14 @@
 <!-- 由 ./marki generate 从公开 API 和独立消费端生成 -->
 # Dialog · 编辑别名
 
-在页面之上展示一个模态对话框。保留声明并切换 open，遮罩持续到退出动画结束。
+在页面之上展示一个模态对话框。保留声明并切换 open，遮罩持续到退出动画结束。actions 固定在标题与关闭按钮之间。
 
 ```kotlin
 fun Ui.dialog(
     id: String, open: Boolean, title: String, width: Double = 440.0, subject: String? = null,
     initialFocus: TextField? = null, restoreFocus: TextField? = null, dismissOnOutside: Boolean = false,
     enter: MotionEffect = fadeIn(160) + slideIn(12, tween(160)), exit: MotionEffect = fadeOut(120),
-    onDismiss: () -> Unit, content: Ui.() -> Unit,
+    actions: Ui.() -> Unit = {}, onDismiss: () -> Unit, content: Ui.() -> Unit,
 )
 ```
 
@@ -24,6 +24,7 @@ fun Ui.dialog(
 | `dismissOnOutside` | `Boolean` | `false` |
 | `enter` | `MotionEffect` | `fadeIn(160) + slideIn(12, tween(160))` |
 | `exit` | `MotionEffect` | `fadeOut(120)` |
+| `actions` | `Ui.() -> Unit` | `{}` |
 | `onDismiss` | `() -> Unit` | 必填 |
 | `content` | `Ui.() -> Unit` | 必填 |
 

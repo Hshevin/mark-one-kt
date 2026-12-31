@@ -3,12 +3,12 @@ package io.github.hshevin.marki.design
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.spi.*
 
-/** 在页面之上展示一个模态对话框。保留声明并切换 open，遮罩持续到退出动画结束。 */
+/** 在页面之上展示一个模态对话框。保留声明并切换 open，遮罩持续到退出动画结束。actions 固定在标题与关闭按钮之间。 */
 fun Ui.dialog(
     id: String, open: Boolean, title: String, width: Double = 440.0, subject: String? = null,
     initialFocus: TextField? = null, restoreFocus: TextField? = null, dismissOnOutside: Boolean = false,
     enter: MotionEffect = fadeIn(160) + slideIn(12, tween(160)), exit: MotionEffect = fadeOut(120),
-    onDismiss: () -> Unit, content: Ui.() -> Unit,
+    actions: Ui.() -> Unit = {}, onDismiss: () -> Unit, content: Ui.() -> Unit,
 ) {
     require(title.isNotBlank() && width.isFinite() && width > 0)
     val key = ids[id]
@@ -17,21 +17,21 @@ fun Ui.dialog(
     val root = Node(key, "Dialog", theme, Size.Natural, Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
     val action = DialogAction(key, subject, open, title, initialFocus, restoreFocus, dismissOnOutside, onDismiss)
     val start = registry.scrollCount
+    var panel: DialogPanel? = null
     child(root, stable = false).idScope(id) {
         animatedVisibility("layer", open, enter, exit, animateInitially = true, subject = subject) {
-            // Short cards move with the animation. A tall card has a fixed shell and a
-            // clipped content viewport, so its border must not scroll with the children.
-            val card = Node(ids["panel"], "Panel", theme, Size.Natural,
-                Group(Axis.VERTICAL, Align.STRETCH, theme.space.md, theme.space.lg), draw = { node, at, _ ->
-                    if (!port.scrollable) ink { dialogFrame(at, node.theme) }
-                })
-            add(card)
-            child(card).apply {
-                row("heading") {
+            val layout = DialogPanel(ids, theme)
+            panel = layout
+            add(layout.card)
+            child(layout.card).apply {
+                add(layout.heading)
+                child(layout.heading).apply {
                     title("title", title, style = theme.type.heading, size = Size.Grow)
+                    idScope("actions", actions)
                     iconButton("dismiss", Icon.CLOSE, MarkIStrings.closeNamed(title), action = action::dismiss)
                 }
-                idScope("body", content)
+                child(layout.body).idScope("body", content)
+                if (layout.body.childCount > 0) add(layout.viewport)
             }
         }
     }
@@ -41,16 +41,23 @@ fun Ui.dialog(
     require(!open || previous?.action?.open != true) {
         "Only one dialog may be open in a region. Found '${previous?.action?.id}' and '$key'"
     }
-    if (open || previous == null) registry.dialog = DialogPlan(action, root, width, scrolls)
+    if (open || previous == null) registry.dialog = DialogPlan(action, root, width, scrolls, panel)
 }
 
-private fun ControlInk.dialogFrame(at: Rect, theme: Theme) {
-    outlined(at, theme.palette.surface, theme.palette.divider, theme.shape.panel, theme.shape.border)
-}
+/** 保留已有签名及位置参数。 */
+public fun Ui.dialog(
+    id: String, open: Boolean, title: String, width: Double = 440.0, subject: String? = null,
+    initialFocus: TextField? = null, restoreFocus: TextField? = null, dismissOnOutside: Boolean = false,
+    enter: MotionEffect = fadeIn(160) + slideIn(12, tween(160)), exit: MotionEffect = fadeOut(120),
+    onDismiss: () -> Unit, content: Ui.() -> Unit,
+) = dialog(
+    id, open, title, width, subject, initialFocus, restoreFocus, dismissOnOutside, enter, exit,
+    actions = {}, onDismiss = onDismiss, content = content,
+)
 
 internal data class DialogPlan(
     val action: DialogAction, val root: Node, val width: Double, val scrolls: ((Scene, UiState) -> Unit)?,
-    val placement: PopupPlacement? = null,
+    val panel: DialogPanel?, val placement: PopupPlacement? = null,
 )
 
 internal class DialogAction(
@@ -70,6 +77,7 @@ internal class Dialogs(private val state: UiState) : InputLayer {
     private var pending: TextField? = null
     private var previous: TextField? = null
     private var previousAction: ControlInfo? = null
+    private val fixed = ScrollState()
     private val scroll = ScrollState()
     val present get() = active != null
     override val exiting get() = active?.open == false
@@ -115,24 +123,22 @@ internal class Dialogs(private val state: UiState) : InputLayer {
         val area = page.viewport
         val margin = minOf(theme.space.md, area.w / 8, area.h / 8)
         val width = minOf(plan.width, area.w - 2 * margin)
+        val panel = plan.panel
         val available = minOf(area.h - 2 * margin, plan.placement?.maxHeight ?: area.h)
-        val bar = root.measurePage(scene, width, available)
-        val height = minOf(root.height, available)
+        root.measurePage(scene, width, available) { panel?.bar = it }
+        val limit = maxOf(plan.placement?.maxHeight ?: area.h, panel?.minimum ?: 0.0)
+        val height = minOf(root.height, area.h - 2 * margin, limit)
         val box = plan.placement?.place(area, margin, theme.space.xs, width, height)
             ?: Rect((area.w - width) * .5, (area.h - height) * .5, width, height)
-        val inset = if (bar == 0.0) 0.0 else minOf(theme.space.md, theme.space.lg, height / 8)
-        val clip = Rect(box.x, box.y + inset, width - bar, height - 2 * inset)
-        // Reuse the column's top and bottom padding at the limits of the scroll range.
-        scroll.layout((root.height - 2 * inset).coerceAtLeast(0.0), clip.h)
-        fun arrange() = root.arrange(Rect(box.x, box.y - scroll.offset, width - bar, root.height))
-        arrange()
+        panel?.bind(scroll, action, height)
+        root.arrange(box)
         val request = pending
-        if (request != null && scroll.maximum > 0) root.fieldBox(request)?.let {
-            val offset = scroll.offset - clip.y
-            if (scroll.reveal(offset + it.top, offset + it.bottom)) arrange()
+        if (request != null && scroll.maximum > 0 && panel != null) panel.body.fieldBox(request)?.let {
+            val offset = scroll.offset - panel.viewport.bounds.y
+            if (scroll.reveal(offset + it.top, offset + it.bottom)) root.arrange(box)
         }
         plan.scrolls?.invoke(scene, state)
-        val frame = Frame(scene, state, page.area, page.observer, overlay = clip, scroll = scroll)
+        val frame = Frame(scene, state, page.area, page.observer, overlay = box, scroll = fixed)
         scene.beginModal(action.key.takeIf { action.open })
         scene.scope(action.key) {
             if (plan.placement == null) frame.ink { fill(area, Rgba(0, 0, 0, if (theme.dark) 142 else 92)) }
@@ -144,14 +150,7 @@ internal class Dialogs(private val state: UiState) : InputLayer {
                     if (act == Act.DISMISS) dismiss(action) else false
                 }
             }
-            if (bar == 0.0) frame.paint(root, null, theme.palette.surface)
-            else {
-                if (scroll.maximum > 0) frame.ink { dialogFrame(box, theme) }
-                scene.clippedGroup(clip) { frame.paint(root, null, theme.palette.surface) }
-                val edge = minOf(theme.shape.border, bar / 2)
-                if (action.open) scroll.bar(scene, "${action.id}.scroll", action.title,
-                    Rect(clip.right, clip.y, bar - edge, clip.h), state::invalidate)
-            }
+            frame.paint(root, null, theme.palette.surface)
         }
         if (request != null && host != null && host.includesField(request) && !scene.measuringLayout) {
             pending = null

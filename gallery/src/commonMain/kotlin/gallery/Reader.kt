@@ -50,8 +50,10 @@ private val commentVisible = LocalKey<ObservableState<Boolean>>("commentVisible"
 internal fun Ui.exampleAnchoredPopup(model: GalleryModel) {
     var visible by remember(commentVisible) { stateOf(false) }
     button("show", "查看批注") { visible = true }
+    val note = "这段文字描述了校订人对手稿顺序的判断。请对照第二章末尾的注释。".repeat(12)
     anchoredPopup("note", visible, "批注", Rect(64.0, 160.0, 0.0, 0.0), maxHeight = 268.0,
+        actions = { button("copy", "复制", ButtonStyle.QUIET) { model.copy(note) } },
         onDismiss = { visible = false }) {
-        text("words", "这段文字描述了校订人对手稿顺序的判断。请对照第二章末尾的注释。".repeat(12))
+        text("words", note)
     }
 }
