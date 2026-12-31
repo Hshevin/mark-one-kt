@@ -84,10 +84,12 @@ fun Ui.scrollArea(
 
 /** Declare once after the parent's width probes. Nested viewports see
  * the child's final placement from the same layout pass. */
-internal class ScrollPlan(val node: Node, val name: String, val scroll: ScrollState) {
-    val content = Node("${node.id}.content", "ScrollContent", node.theme, Size.Natural,
-        Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0))
-}
+internal class ScrollPlan(
+    val node: Node, val name: String, val scroll: ScrollState,
+    val barId: String = "${node.id}.scroll",
+    val content: Node = Node("${node.id}.content", "ScrollContent", node.theme, Size.Natural,
+        Group(Axis.VERTICAL, Align.STRETCH, 0.0, 0.0)),
+)
 
 /** Value coordinates and scroll states only. Reveal from the inside out, subtracting
  * each actual movement before deciding what its parent still needs to reveal. */

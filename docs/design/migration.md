@@ -52,6 +52,18 @@ fun Scene.done(box: Rect, field: TextField) {
 - 分栏的 `onPreview` 只更新画面，Esc 会传回按下前的偏好。用 `onCommit` 更新并保存。自绘宿主可用 `SplitLayout.bounds(area, ratio)` 取两侧矩形，也可在两栏里用 `custom` 和 `Size.Grow`。纯布局夹限不会改写偏好。示例给每栏左侧留出与右侧滚动槽相同的宽度，避免分隔条两边留白不等。
 - 锚定浮层的坐标相对当前页面视口。跨工具栏展示批注时，让浮层所在的 `paintOverlay` 使用整个文档区作为页面。浮层独立滚动，点外面或 Esc 关闭，焦点在事件循环下一轮归还。一个区域同时只开一个浮层或对话框。长内容和滚动条位于同一圆角面板内。Page Down 和 End 交给当前区域，宿主无需再滚一次。
 
+将复制等常用操作放入 `actions`。标题过长时会省略，读屏保留完整名称。标题、操作和关闭按钮固定，分隔线下方只有正文滚动。窗口有空间时，即使 `maxHeight` 很小，也会为标题栏和一行正文留出高度。
+
+```kotlin
+fun Ui.exampleAnchoredPopup(open: Boolean, anchor: Rect, note: String, copy: (String) -> Unit, dismiss: () -> Unit) {
+    anchoredPopup("comment", open, "批注", anchor,
+        actions = { button("copy", "复制", ButtonStyle.QUIET) { copy(note) } },
+        onDismiss = dismiss) {
+        text("words", note)
+    }
+}
+```
+
 ## 自绘批注行和摘录
 
 [独立消费端](../../checks/design/src/commonMain/kotlin/starter/BookRows.kt) 直接组合 [collectionRows](components/CollectionRows.md) 和 [collectionItem](components/CollectionItem.md)，无需叠放空控件。每个索引声明一个根节点。行高由布局分配。单独使用时用 `size` 或 `measure` 给出高度。

@@ -1,13 +1,13 @@
 <!-- 由 ./marki generate 从公开 API 和独立消费端生成 -->
 # AnchoredPopup · 锚定浮层
 
-在当前页面的锚点旁展示可滚动内容。anchor 相对页面视口，支持零面积的点。点击外侧或按 Esc 请求关闭。
+在当前页面的锚点旁展示可滚动内容。anchor 相对页面视口，支持零面积的点。actions 固定在标题与关闭按钮之间。点击外侧或按 Esc 请求关闭。
 
 ```kotlin
 fun Ui.anchoredPopup(
     id: String, open: Boolean, title: String, anchor: Rect, width: Double = 340.0,
     maxHeight: Double = 444.0, subject: String? = null, initialFocus: TextField? = null,
-    restoreFocus: TextField? = null, onDismiss: () -> Unit, content: Ui.() -> Unit,
+    restoreFocus: TextField? = null, actions: Ui.() -> Unit = {}, onDismiss: () -> Unit, content: Ui.() -> Unit,
 )
 ```
 
@@ -22,6 +22,7 @@ fun Ui.anchoredPopup(
 | `subject` | `String?` | `null` |
 | `initialFocus` | `TextField?` | `null` |
 | `restoreFocus` | `TextField?` | `null` |
+| `actions` | `Ui.() -> Unit` | `{}` |
 | `onDismiss` | `() -> Unit` | 必填 |
 | `content` | `Ui.() -> Unit` | 必填 |
 
@@ -31,8 +32,10 @@ fun Ui.anchoredPopup(
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
-fun Ui.exampleAnchoredPopup(open: Boolean, anchor: Rect, note: String, dismiss: () -> Unit) {
-    anchoredPopup("comment", open, "批注", anchor, onDismiss = dismiss) {
+fun Ui.exampleAnchoredPopup(open: Boolean, anchor: Rect, note: String, copy: (String) -> Unit, dismiss: () -> Unit) {
+    anchoredPopup("comment", open, "批注", anchor,
+        actions = { button("copy", "复制", ButtonStyle.QUIET) { copy(note) } },
+        onDismiss = dismiss) {
         text("words", note)
     }
 }

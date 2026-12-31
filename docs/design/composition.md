@@ -57,3 +57,9 @@ Tab 和 Shift+Tab 在当前层的字段间切换。F6 进入可操作控件，Ta
 ## 独立应用
 
 [联系人示例](../../checks/design/src/commonMain/kotlin/starter/CompositionStarter.kt) 同屏显示两个同构表单，可以交换顺序、查看修改历史并在弹窗里填写备注。编译 `./gradlew -p checks/design linkDebugExecutableMacosArm64` 后运行 `checks/design/build/bin/macosArm64/debugExecutable/MarkIStarter.kexe --composition`。Linux 换用 `LinuxX64` 目标与 `linuxX64` 目录。Windows 换用 `MingwX64` 与 `mingwX64`，运行 `MarkIStarter.exe`。追加 `--smoke` 自动核查原生编辑器、重排、弹窗中断和焦点恢复。
+
+## 固定标题栏
+
+`dialog` 和 `anchoredPopup` 的 `actions` 放在标题右侧、关闭按钮左侧。使用简短的操作名或带名称的图标按钮，参见[批注复制示例](migration.md#双文档和批注)。操作与正文分别使用 `actions` 和 `body` 作用域。
+
+Tab 依次访问标题栏操作、关闭按钮和正文控件，移到屏外控件时正文自动滚入。滚轮、Page Up、Page Down、Home 和 End 只滚动正文。正文放不下时才显示分隔线和滚动条。

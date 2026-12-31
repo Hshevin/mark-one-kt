@@ -172,12 +172,17 @@ internal class Node(
 
     /** Each scroll owner chooses its final width independently. Only nodes that borrowed
      * aggregate heights from a different width can need materialization after that choice. */
-    fun measurePage(scene: Scene, available: Double, viewport: Double): Double {
+    fun measurePage(
+        scene: Scene, available: Double, viewport: Double, reserveInside: ((Double) -> Unit)? = null,
+    ): Double {
         measureTree(scene)
         val deferred = mutableListOf<Node>()
         reflow(scene, available, deferred)
         val bar = if (minHeight > viewport) minOf(10.0, available / 4) else 0.0
-        if (bar > 0) reflow(scene, available - bar)
+        if (bar > 0) {
+            reserveInside?.invoke(bar)
+            reflow(scene, if (reserveInside == null) available - bar else available)
+        }
         for (node in deferred) {
             if (node.regionLayout?.current?.width != node.width) node.reflow(scene, node.width)
         }

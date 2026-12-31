@@ -45,4 +45,4 @@ fun Ui.exampleCollectionRows(scroll: ScrollState, open: (Int) -> Unit) {
 ./marki inspect CollectionRows --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/CollectionRows.kt#L6) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L412) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/CollectionRows.kt#L6) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L414) · [组件索引](README.md) · [接入指南](../README.md)
