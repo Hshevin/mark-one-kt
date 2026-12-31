@@ -20,11 +20,11 @@
 
 | 维护方 | 职责 |
 | --- | --- |
-| Core 主线 | 维护 `Canvas`、`Colors`、`Scene`、`Hit`、`Controls`、`Surface`、`Window`、`SplitPane`、语义、输入和原生宿主。保证旧调用方式、`Scene` 子类、配色传递和默认行为兼容。 |
+| Core 主线 | 维护 `Canvas`、`SceneStyle`、`Scene`、`Hit`、`Controls`、`Surface`、`Window`、语义、输入和原生宿主。验证自绘场景、配色传递和输入行为。 |
 | 工作区与停靠 | 维护 `Workspace`、`Dock`、`WorkspaceStyle`、布局树与快照、标签、跨窗面板、拖动、吸附和参考线。负责尺寸、预览、命中与交互阈值，向面板内容提供现有 `Scene`、局部 `Rect` 和当前宿主。 |
 | 设计系统 | 维护 `design` 包的 `Theme`、`Scheme`、排版、间距、图标、动效、通用组件与面板内部自动布局，复用 Core 的绘制、输入和语义。负责 Gallery 及其构建接入、CLI 和检查工具。 |
 
-[编译模块与验证](docs/architecture/modules.md)说明了源码归属、同版模块协议和依赖选择。工作区和设计系统分别依赖 Core。Core 不导入这两个功能包，功能分支不引用对方未合并的代码。旧应用可单独使用 `Colors`。公共主题只在 `design` 包中定义，通过 `Scheme.colors()` 提供原有色板。工作区默认使用 `Scene.colors`。主线在独立的 [integration 包](src/commonMain/kotlin/io/github/hshevin/marki/integration/WorkspaceTheme.kt)中维护可选的 `Theme.workspaceStyle()`。它只映射外观。布局默认固定，应用显式传入 `DockOptions()` 后才能调整结构。接入示例见[工作区说明](docs/workspace.md#可选主题适配)。
+[编译模块与验证](docs/architecture/modules.md)说明了源码归属、同版模块协议和依赖选择。工作区和设计系统分别依赖 Core。Core 不导入这两个功能包，功能分支不引用对方未合并的代码。公共主题只在 `design` 包中定义。`Scheme` 实现 Core 的 `SceneStyle`。工作区默认使用 `Scene.colors`。主线在独立的 [integration 包](src/commonMain/kotlin/io/github/hshevin/marki/integration/WorkspaceTheme.kt)中维护可选的 `Theme.workspaceStyle()`。它只映射外观。布局默认固定，应用显式传入 `DockOptions()` 后才能调整结构。接入示例见[工作区说明](docs/workspace.md#可选主题适配)。
 
 各功能在独立工作树中开发，新增源码、测试、示例和文档各用独立路径。改共享入口或公共签名前，向主线说明文件、符号、最小签名、兼容性和验证范围。主线与相关分支确定唯一实现方，共享改动单独提交，由主线复核兼容性。跨窗宿主接口由停靠侧先提出最小方案。根构建脚本和 README 只改必要部分，其他工作可并行推进。
 

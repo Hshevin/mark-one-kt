@@ -91,7 +91,7 @@ val design = DesignSystem { dark ->
 - `theme.type` 中的每种样式包括字号、字重和行高。按当前 `Canvas` 的实际字宽布局。宿主提供普通与粗体系统字体。原生编辑期间使用 MarkI 编辑器已有的平台字号。自定义画布若没有 `labelWidth`，布局使用保守估计，检查会报告缺失的真实测量。
 - `theme.space`、`sizes`、`shape` 和 `icons` 管理留白、控件尺寸、圆角与描边、图标尺寸与线宽。密度和显示器像素倍率彼此独立。图标由矢量路径绘制，无需附带图标字体。
 - `theme.motion` 控制悬停和开关过渡。每个区域最多保留一个计时器。减少动态效果时直接展示最终状态。键盘焦点与禁用立即更新。
-- `theme.palette.colors()` 为使用旧 API 的新窗口提供 `Colors`。既有宿主可保留它原来的 `Scene`、`Colors` 对象和子类，只在绘制设计区域时另传 `Theme(dark)`。已有菜单、滚动条和框架焦点框仍沿用宿主的 `scene.colors`。局部主题不会修改该对象。
+- 独立窗口用 `DesignSystem().options(...)`。嵌入时用 `controls.scene(canvas, theme.palette, density)`。局部主题只影响设计区域，宿主配色仍由 `scene.colors` 提供。只依赖 Core 时可直接用 `controls.scene(canvas)`。
 
 ## 嵌入、自绘和键盘
 

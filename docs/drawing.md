@@ -138,7 +138,7 @@ private val shape = VectorPath(FillRule.EVEN_ODD) {
 fun Scene.badge(photo: RasterImage) {
     val local = Affine.translation(36.0, 18.0) * Affine.rotation(0.12)
     transformed(local) {
-        fill(shape, colors.paper)
+        fill(shape, colors.surface)
         clipped(shape) {
             image(photo, Rect(0.0, 0.0, 128.0, 64.0), opacity = 0.8)
         }

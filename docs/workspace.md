@@ -50,7 +50,7 @@ fun openEditor(options: WindowOptions, allowDocking: Boolean = false) = runWindo
             scene.label(name.text, box, center = true)
         }
         panel("colors", "色板", Dock.Tab("layers")) { scene, box ->
-            scene.fill(box.outset(-16.0), scene.colors.strong)
+            scene.fill(box.outset(-16.0), scene.colors.accent)
         }
         panel("properties", "属性", Dock.bottom(180.0, "layers")) { scene, box ->
             checkNotNull(window).field(scene, name, Rect(12.0, 12.0, box.w - 24, 30.0))
@@ -76,13 +76,13 @@ fun openEditor(options: WindowOptions, allowDocking: Boolean = false) = runWindo
 - `center`、`panel` 接受可选的 `input = mySurfaceContent`。滚轮、未被控件接住的按压、中键手势和拖动使用面板内容坐标。拖动保留按下时的原点。面板隐藏或换窗会取消旧捕获。菜单和没有输入接收方的上层面板都会挡住下层。按键交给当前活动的内容，框架先处理编辑器、控件导航和菜单。
 - `input.context(at, hit)` 也使用面板内容坐标。标题栏和布局手柄不会触发内容菜单，面板空白处的 `hit` 为 `null`。命中控件时传回原始 `Hit`，其 `at` 矩形仍以所属视图为准。
 - 正在编辑字段的 Enter 和 Esc 优先交给登记该字段的面板 `input.fieldKey(field, event)`。按对象身份判断字段归属，程序主动聚焦时也无需先单击面板。[查找示例](design/recipes.md#查找与重复全选)展示了保留编辑焦点的用法。
-- 面板内的 `MenuState.paint` 会调用 `scene.modal()`。自绘模态内容也可在绘制控件前调用它。同窗其他面板照常绘制，暂停响应指针、滚轮、键盘和读屏操作。请把处理菜单按键的对象传给该面板的 `input`，让 Esc 可以关闭菜单。若多个面板同时声明模态内容，最后声明的模态层接管输入。关闭时调用 `invalidate()`，下一次布局恢复普通输入。
+- 面板菜单用 `UiState.showMenu` 或 `menuButton`，把该区域的 `UiState` 传给面板的 `input`。自绘模态内容也可在绘制控件前调用它。同窗其他面板照常绘制，暂停响应指针、滚轮、键盘和读屏操作。若多个面板同时声明模态内容，最后声明的模态层接管输入。关闭时调用 `invalidate()`，下一次布局恢复普通输入。
 - 点击和拖动回调可以调用 `PanelContext.invalidate()` 或 `workspace.invalidate()` 刷新关联窗口。不要跨帧持有 Scene。绘制也可能用于输入前的布局复核，避免在绘制中写入文件、编辑模型或启动任务。
 - 如果应用自绘工具条，用 `object : WindowContent by workspace` 复用事件和关闭流程，覆盖 `paint` 并在最后调用 `workspace.paint(scene, area)`。覆盖按键或滚轮时先处理工作区的菜单。在自管 Surface 下把输入和失焦交给工作区，移除前取消指针、结束编辑并调用 `workspace.closed()`。单独使用 Controls 时还要由宿主负责 Esc、丢失捕获和重绘。
 
 ## 可选主题适配
 
-在已有的[设计系统](design/README.md)中，导入 `io.github.hshevin.marki.integration.workspaceStyle` 即可将 `Theme` 转为 `WorkspaceStyle`。标签栏高度取自 `sizes.control`，限制在 22–96 个逻辑单位内。无参数调用会使用该主题的强调色。窗口需要跟随系统切换深浅色时，可传 `accent = null`，让每一帧使用当前 `Scene.colors.strong`。
+在已有的[设计系统](design/README.md)中，导入 `io.github.hshevin.marki.integration.workspaceStyle` 即可将 `Theme` 转为 `WorkspaceStyle`。标签栏高度取自 `sizes.control`，限制在 22–96 个逻辑单位内。无参数调用会使用该主题的强调色。窗口需要跟随系统切换深浅色时，可传 `accent = null`，让每一帧使用当前 `Scene.colors.accent`。
 
 下面是一个独立的 Kotlin 文件。搜索框保留原生编辑和滚动功能，右侧面板的位置固定。若应用要开放布局调整，在 `window.workspace` 中另外传入 `docking = DockOptions()`。
 
@@ -162,7 +162,7 @@ class Shape(private val redraw: () -> Unit) {
                 box = next
                 redraw()
             })
-        scene.fill(view.screen(preview?.bounds ?: box), scene.colors.strong)
+        scene.fill(view.screen(preview?.bounds ?: box), scene.colors.accent)
         preview?.let { scene.snapGuides(it, view) }
     }
 }

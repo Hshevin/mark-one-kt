@@ -5,7 +5,7 @@ MarkI 是一个 Kotlin/Native 桌面 UI 框架。用同一份 Kotlin 代码描�
 在 MarkI 布局中嵌入已有的 AppKit、Win32 或 GTK 3 控件时，使用 [NativeViewHost](docs/native-views.md)。示例可通过 `./marki preview NativeView` 运行。
 
 - [界面语言](docs/localization.md) 支持开放的语言标签、系统匹配、九种内置译文、应用注册和运行时切换。
-- [可选设计系统](docs/design/README.md) 提供主题、声明式布局、组件与 [MarkI Gallery](gallery)。可从 [Agent 入口](AGENTS.md) 或 [公开 API 示例](checks/design) 开始，用 `./marki preview SettingsPanel` 预览，`./marki check` 检查。原有 `Colors` 与自绘方式继续可用。
+- [可选设计系统](docs/design/README.md) 提供主题、声明式布局、组件与 [MarkI Gallery](gallery)。可从 [Agent 入口](AGENTS.md) 或 [公开 API 示例](checks/design) 开始，用 `./marki preview SettingsPanel` 预览，`./marki check` 检查。自绘用 `Scene.item` 登记操作，用 `theme.palette` 提供场景配色。
 - [表格与树](docs/design/data.md) 共用可编辑的数据模型，支持排序、筛选、键盘导航和按可见行列绘制。用 `./marki preview Table --row 100000` 或 `./marki preview Tree` 试用。
 - [局部更新](docs/design/regions.md) 说明可观察状态、区域复用和保留画面的条件。用 `./marki preview Region` 操作同一页里的两组按钮。普通滚动页面会[筛选可见内容](docs/design/paint-viewport.md)，布局会[复用文字测量结果](docs/design/text-measurement.md)。
 - [宿主重画](docs/surface-damage.md)、[显示时钟](docs/frame-clock.md)和 [Windows 渲染后端](docs/windows-renderer.md) 说明原生窗口如何提交画面，以及裁剪、遮挡和软件回退的限制。可用[独立消费端](checks/ui-performance)对照实际绘制次数和画面。
@@ -100,7 +100,7 @@ GDK_SCALE=2 sample/check-access-linux.sh
 
 运行时的声明异常、原生回调与显式重试见[绘制失败与恢复](docs/frame-recovery.md)。
 
-在主线程调用 `runWindow(options) { window -> ... }`，返回一个 `WindowContent`。它会运行到窗口关闭。主题由应用提供，示例中的 [palette](sample/src/commonMain/kotlin/sample/Notes.kt) 给出了完整颜色表。下例可以直接替换示例的 `main`，复用它的窗口配置。
+在主线程调用 `runWindow(options) { window -> ... }`，返回一个 `WindowContent`。它会运行到窗口关闭。[示例](sample/src/commonMain/kotlin/sample/Notes.kt) 用 `DesignSystem().options(...)` 选择主题。只依赖 Core 时，`WindowOptions` 默认跟随深浅色，也可用 `SceneStyle(surface, text, accent)` 指定配色。下例可以直接替换示例的 `main`，复用它的窗口配置。
 
 ```kotlin
 fun main() = runWindow(sample) { window ->
@@ -108,10 +108,12 @@ fun main() = runWindow(sample) { window ->
         val title = TextField("title", "标题")
 
         override fun paint(scene: Scene, bounds: Rect) {
-            scene.fill(bounds, scene.colors.paper)
+            scene.fill(bounds, scene.colors.surface)
             window.field(scene, title, Rect(24.0, 24.0, bounds.w - 48, 32.0))
-            scene.button("copy", "复制标题", Rect(24.0, 72.0, 112.0, 32.0),
-                enabled = title.text.isNotEmpty()) {
+            val area = Rect(24.0, 72.0, 112.0, 32.0)
+            val enabled = title.text.isNotEmpty()
+            scene.label("复制标题", area, color = if (enabled) scene.colors.text else scene.colors.disabled)
+            scene.item("copy", area, "复制标题", enabled = enabled, role = Role.BUTTON) {
                 window.copy(title.text)
             }
         }
@@ -121,10 +123,10 @@ fun main() = runWindow(sample) { window ->
 
 - [Scene](src/commonMain/kotlin/io/github/hshevin/marki/Scene.kt) 只在当前绘制回调中有效。坐标从左上角开始，使用逻辑单位。`inside` 同时变换画面与命中区域，并在退出时恢复裁剪。状态改变后用 `window.invalidate()` 请求重绘。如果点击或 Tab 键先于新画面到达，框架会先调用 `paint` 重新确定控件和输入框的位置。这一次只计算布局。把保存、请求和编辑等操作放在事件回调里。
 - [Controls](src/commonMain/kotlin/io/github/hshevin/marki/Controls.kt) 每帧重建命中列表。同一窗口中，控件标识要稳定且唯一。按钮在相同控件上按下并松开才执行。拖动以按下时的局部坐标为准，`finish` 提交，`cancel` 回滚预览。替换内容前调用 `window.cancelPointer()`。自行管理 `Controls` 的面板在移除时调用 `clear()`，让拖动取消并清掉旧的命中区域。破坏性操作还要由应用核对操作对象。在嵌入视图里，`surface.pressedId` 标识按住的控件，选区变化时可以用它取消特定按压。
-- 按钮的 `on` 只表示视觉强调，表示选中时传 `selected`。用 `name` 给符号按钮起可读的名字，`hint` 提供悬停提示。提示延时半秒出现，不参与命中。独立窗口中按 F6 可切到控件导航，Tab 和 Shift+Tab 按声明顺序切换可用控件，滚动区自动露出目标，空格或回车执行，Esc 或 F6 退出。用上下方向键、Home、End 或翻页键操作普通列表时，焦点导航结束，后续回车交给列表。嵌入视图保留应用自己的快捷键。
+- 自绘控件的外观由宿主绘制。用 `selected` 声明选中状态。用 `name` 给符号按钮起可读的名字，`hint` 提供悬停提示。提示延时半秒出现，不参与命中。独立窗口中按 F6 可切到控件导航，Tab 和 Shift+Tab 按声明顺序切换可用控件，滚动区自动露出目标，空格或回车执行，Esc 或 F6 退出。用上下方向键、Home、End 或翻页键操作普通列表时，焦点导航结束，后续回车交给列表。嵌入视图保留应用自己的快捷键。
 - [独立滚动区和集合导航](docs/design/collection-navigation.md) 可在一页固定标题、分别滚动目录和正文。`navigableCollection` 让焦点随方向键和翻页键移动，支持多列、变高行与按需声明，回车仍执行当前项。
 - [TextField 和 Window](src/commonMain/kotlin/io/github/hshevin/marki/Window.kt) 按对象身份复用编辑器。把字段存在内容对象中，避免每次重绘重新创建。普通 Tab 和 Shift+Tab 按声明顺序切换字段。设计层会把目标滚入视口，直接调用 `surface.focus(field)` 也一样。新增字段后先请求更新，再聚焦，框架会按新布局定位。多行编辑用 ⌘Enter 或 Ctrl+Enter 结束。组字时由系统处理按键。切换内容前调用 `finishText()`。Mac 的单行编辑器会横向滚动以显示光标。每次编辑都有独立的撤销记录，换焦时结束。`window.field` 和 `surface.field` 使用同一套 `FieldStyle`。`FieldStyle.selectAll` 只在进入编辑时生效，移动和换色保留原选区。`readOnly` 可选取并复制文字。`password` 仅支持单行，离开原生编辑器后只绘制掩码。
-- 编辑中的「完成」操作可用 `scene.submitButton("done", "完成", box, field)`。它与当前这次编辑绑定，读取系统仍未通知的最后文字，先调用 `onChange`（值改变时）和 `onEnd`，再调用字段的 `onSubmit`。支持多行。重开同一个字段时，旧按钮或读屏请求不能提交新会话。仅在焦点期间存在的临时编辑器可在首次布局前调用 `surface.focus(field, box, style)`。
+- 编辑中的「完成」操作可用 `scene.submitItem("done", box, "完成", field)` 登记，文字和背景另画。它与当前这次编辑绑定，读取系统仍未通知的最后文字，先调用 `onChange`（值改变时）和 `onEnd`，再调用字段的 `onSubmit`。支持多行。重开同一个字段时，旧按钮或读屏请求不能提交新会话。仅在焦点期间存在的临时编辑器可在首次布局前调用 `surface.focus(field, box, style)`。
 - 点击编辑器旁的普通按钮时，先验证按下和松开，再结束编辑。若提交文本导致重新布局，框架只跟随当前可见、身份仍唯一的同一操作。保留稳定的 ID、作用域、`subject` 和角色。无法同步验证、目标更换或移到另一模态层时取消这次操作。不要用易变的行号作操作 ID。
 - 需要[重复查找](docs/design/recipes.md#查找与重复全选)时，调用 `window.focus(field, selectAll = true)` 或 `surface.focus(field, selectAll = true)`，已打开的编辑器会再次全选。自管的 `SurfacePeer` 可实现 `selectAllText()`。在 `WindowContent` 或 `SurfaceContent` 中覆盖 `fieldKey(field, event)` 可先处理当前字段的 `enter` 和 `escape`。返回 `true` 时由应用决定是否结束编辑。默认返回 `false`，沿用原来的提交、换行和取消行为。
 - [Key](src/commonMain/kotlin/io/github/hshevin/marki/Window.kt) 的 `command` 表示主快捷键修饰键，在 Mac 对应 ⌘，在 Windows 和 Linux 对应 Ctrl。`control` 始终报告真实的 Ctrl 状态。空格键名为 `space`，等号键与小键盘加号均用 `+`。需要按住一个键的操作，在 `keyUp` 时结束，窗口失焦时也要在 `blur` 里清除状态。组字以外，按住按钮时按 Esc 会先取消这次按压，保留编辑焦点。
@@ -220,15 +222,17 @@ for ((index, slot) in strip.visible.withIndex()) {
         index = if (strip.compact) tabs.indexOf(tab) else index,
         count = tabs.size, subject = tab.id) { select(tab.id) }
     slot.close?.let { box ->
-        scene.button("close/${tab.id}", "×", box, name = "关闭${tab.title}", subject = tab.id) { close(tab.id) }
+        scene.label("×", box, center = true)
+        scene.item("close/${tab.id}", box, "关闭${tab.title}", role = Role.BUTTON, subject = tab.id) { close(tab.id) }
     }
 }
 strip.overflow?.let { box ->
-    scene.button("tabs/list", "▾", box, name = "切换文档") { showList(box) }
+    scene.label("▾", box, center = true)
+    scene.item("tabs/list", box, "切换文档", role = Role.BUTTON) { showList(box) }
 }
 ```
 
-- 示例中的 `select`、`close` 和 `showList` 由宿主提供。列表从全部标签生成，可复用 `MenuState` 或系统菜单。用 `TabItem.closable` 控制该帧是否为关闭按钮留位。操作前按稳定 ID 复核文档。
+- 示例中的 `select`、`close` 和 `showList` 由宿主提供。列表从全部标签生成，可用 `UiState.showMenu` 或系统菜单。用 `TabItem.closable` 控制该帧是否为关闭按钮留位。操作前按稳定 ID 复核文档。
 - 独立窗口中按 F6 进入控件导航，Tab 或 Shift+Tab 切换，空格或 Enter 执行，Esc 退出。换序后焦点跟随原标签，隐藏或关闭后不会移给占用原位置的按钮。若关闭按钮在按住时消失，即使松开前又恢复显示，`Controls` 也会取消这次点击。嵌入时由宿主分发快捷键，标签条本身不拦截键盘。
 - 标签等宽。`pitch` 是相邻起点的距离，包含末尾的 `gap`，`slot.bounds` 排除间隔。普通模式按可用宽度平分，步长上限为 `maxPitch`。多项平分后不足 `minPitch` 或传入 `forceCompact = true` 时进入紧凑模式。
 - 多项紧凑模式会从传入区域内预留 `overflowWidth` 给列表按钮。当前项最多占 `compactMaxPitch`，剩余空间不足 `minPitch` 或当前 ID 已失效时只留列表。单项不生成列表，仍按 `closable` 提供关闭按钮。空列表没有热区。
@@ -240,17 +244,16 @@ strip.overflow?.let { box ->
 
 只有最后一次 `modal()` 后登记的字段可以获得焦点或参与 Tab 导航。字段的 Enter 和 Esc 交给 `fieldKey`，组字期间由系统输入法处理。菜单没有活动字段时仍由 `key` 处理。在事件中关闭弹层时调用 `window.finishText()` 并重新请求绘制。切换层级会取消之前排队的读屏动作和未完成的控件按压。同层复用按钮操作不同对象时仍需传入不同的 `subject`。
 
-- 每次弹出新建一个 [MenuState](src/commonMain/kotlin/io/github/hshevin/marki/Menu.kt)，给菜单项稳定的 `id` 和 `label`。应用先结束编辑和指针操作，最后绘制菜单。菜单打开时把按键、滚轮优先转交给它。选择后先收起再执行，方向键和 Tab 跳过禁用项。自绘弹层用 `scene.modal()` 清掉底层命中、描述和字段顺序，用 `scene.shield` 拦截背景点击。
-- 在绘制前调用 `menu.frame(anchor, bounds)` 可取得弹出框的逻辑矩形。与 `paint` 传入相同的锚点和可用区域。查询不会移动焦点、改变滚动位置或登记控件。菜单已关闭或可用区域为空时返回零面积。给 `WinView.paint` 的 `overlay` 传宿主客户区坐标，只有在局部坐标中计算时才补上相应原点。没有菜单时传 `null`。
+- 固定入口用 [menuButton](docs/design/components/MenuButton.md)。上下文菜单在事件中调用 `ui.showMenu(id, name, anchor, entries)`，锚点使用表面坐标。菜单会接管方向键、Tab、滚轮和 Esc。每项使用稳定的 `MenuEntry.id` 和可读名称。自绘弹层用 `scene.modal()` 清掉底层命中、描述和字段顺序，用 `scene.shield` 拦截背景点击。
 - 色板可用 `MenuEntry("ink", "靛蓝", checked = selected, swatch = Rgba(62, 78, 160)) { chooseInk() }`。色点与勾选标记分开绘制，空间不足时优先保留文字。为颜色提供明确名称，读屏仍使用 `label`、`detail` 和 `checked`。
-- [ListView](src/commonMain/kotlin/io/github/hshevin/marki/ListView.kt) 按需取得等高行的名称、标识和操作。只绘制可见行。读屏时额外描述前后各一行，通过 `Act.REVEAL` 让相邻行进入视区。行的 `id` 跟随内容，插入、删除或排序后仍指向原对象。选中项放在应用中，列表只保留滚动状态。
+- [list](docs/design/components/List.md) 按需取得等高行的名称、标识和操作。只绘制可见行。读屏时额外描述前后各一行，通过 `Act.REVEAL` 让相邻行进入视区。行的 `id` 跟随内容，插入、删除或排序后仍指向原对象。选中项放在应用中，列表只保留滚动状态。
 - 不等高的内容直接使用 [ScrollState](src/commonMain/kotlin/io/github/hshevin/marki/Scroll.kt)。每帧用 `layout` 给出当前轴上的内容长度和视区长度，用 `scroll` 处理滚轮，`reveal` 显示指定区间，`bar` 声明可拖动和按页调整的滚动条。拖动取消后回到按下时的位置。
 
 ## 读屏与控件身份
 
 [AccessibilitySource](src/commonMain/kotlin/io/github/hshevin/marki/Semantics.kt) 用一份控件描述连接 [AppKit](src/macosArm64Main/kotlin/io/github/hshevin/marki/MacAccess.kt)、[Windows UI Automation](src/nativeInterop/cinterop/winAccess.h) 和 [GTK ATK](src/nativeInterop/cinterop/gtkAccess.h)。第一次系统查询或 F6 导航触发采集，下一帧发布。普通绘制不创建语义节点。测试可用 `scene.describeControls { … }` 只读一次布局。
 
-1. `Scene` 的按钮、列表项和输入框自带描述。需要自定义描述时，在 `scene.describing` 为真时调用 `scene.describe(ControlInfo(…))`。坐标相对当前 `inside`，父控件先于子控件声明。控件标识须在同一帧内唯一。重复标识、找不到父项的节点不发布。
+1. 设计层控件、`scene.item` 和原生输入框自带描述。需要自定义描述时，在 `scene.describing` 为真时调用 `scene.describe(ControlInfo(…))`。坐标相对当前 `inside`，父控件先于子控件声明。控件标识须在同一帧内唯一。重复标识、找不到父项的节点不发布。
 2. 动作作用于可替换的内容时，用 `subject` 或 `scene.scope` 标明目标。例如切换选中的卡片后，「删除」按钮也要换目标。只要控件标识、角色、父节点、目标与字段对象不变，重画后就沿用原来的编号。节点离开布局或更换目标后，旧引用永久失效。应用仍需在写入前核实原对象。
 3. 系统保存描述和编号，动作只在 UI 线程使用当前布局的回调。请勿在动作中捕获 `Scene` 或临时绘制上下文。独立窗口可重算布局。嵌入视图等待重绘时只接受一项待复核请求，交给绘制之后的事件循环处理。失焦、遮挡、关闭和新指针操作会取消它。
 4. 输入框未编辑时可通过控件动作换焦或修改文字。读屏光标移到编辑器旁的按钮时保留会话，执行按钮动作时再结束编辑。编辑期间由原生控件处理选区、组字和文字操作，避免重复发布。只读字段拒绝改写，密码值不写进控件树。

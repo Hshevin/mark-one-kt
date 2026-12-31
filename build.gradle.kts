@@ -109,8 +109,21 @@ val checkMarkIBoundary by tasks.registering {
         }
         check(remaining.isEmpty()) { "Unassigned production sources: $remaining" }
         val prefixes = listOf("kotlin.", "kotlinx.cinterop.", "platform.", "io.github.hshevin.marki.")
+        // Reject the retired Core declarations, not strings, comments or Ui.button.
+        val retiredType = Regex("""^(?:public |open |data |sealed )*(?:class|interface|object|typealias) (?:ListView|MenuState|Colors)\b""")
+        val retiredAction = Regex("""^(?:public )?fun (Scene\.)?(?:button|submitButton)\s*\(""")
         for (source in sources.files) {
-            val imports = source.readLines().map { it.trim() }.filter { it.startsWith("import ") }
+            val lines = source.readLines()
+            if (lines.any { it == "package io.github.hshevin.marki" }) {
+                for (line in lines) {
+                    val action = retiredAction.find(line.trimStart())
+                    check(!retiredType.containsMatchIn(line) &&
+                        (action == null || source.name != "Scene.kt" && action.groupValues[1].isEmpty())) {
+                        "Retired Core control in $source: ${line.trim()}"
+                    }
+                }
+            }
+            val imports = lines.map { it.trim() }.filter { it.startsWith("import ") }
             for (line in imports) {
                 val name = line.removePrefix("import ").substringBefore(' ')
                 check(prefixes.any { name.startsWith(it) }) {
