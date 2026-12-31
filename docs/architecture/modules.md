@@ -14,7 +14,9 @@
 | [marki-documents](../../modules/documents/build.gradle.kts) | Core | 文档窗口组、标签归属和原生文档窗口适配 |
 | [marki-integration](../../modules/integration/build.gradle.kts) | Design、Workspace | 显式使用 `Theme.workspaceStyle()` 时的外观映射 |
 
-`Workspace` 默认保持固定结构。引入工作区或主题映射不会自动开启 `DockOptions`。PDFium 和 WebView 各自维护独立构建，只有应用显式引入才会参与编译和链接。默认构建不下载 WebView2 SDK。
+`Workspace` 默认保持固定结构。引入工作区或主题映射不会自动开启 `DockOptions`。PDFium、WebView 和 [Scene3D](../../scene3d/README.md) 各自维护独立构建，只有应用显式引入才会参与编译和链接。默认构建不下载 WebView2 SDK。
+
+可选构件 `mark-one-kt-scene3d` 只依赖 Core 公开 API。它使用 Metal、D3D11 或 EGL/OpenGL 离屏渲染，返回可交给 `Scene.image` 的图像。模型解析、手势和静帧复用由应用负责。
 
 每个模块都编译为独立的 Kotlin/Native 库。为了保留包名和文档入口，共用 `src/<目标>Main/kotlin/io/github/hshevin/marki` 目录。`design`、`workspace`、`documents`、`integration` 子目录分别交给对应项目。Core 只包含包根、`drawing` 和 `spi` 下直接放置的 Kotlin 文件。增加目录时先在对应模块声明归属。工作区、文档窗口和 Core 仍可在同一 Kotlin 包下声明类型。编译器按模块区分 `internal`。检查任务核对生产源码的归属，重复或遗漏都会失败。
 
