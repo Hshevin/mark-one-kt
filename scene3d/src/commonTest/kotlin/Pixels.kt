@@ -84,6 +84,29 @@ class Pixels {
         }
     }
 
+    @Test fun wireframeBackgroundAndInvalidSize() {
+        Renderer(Model(listOf(face(red)), bounds)).use { r ->
+            assertFailsWith<IllegalArgumentException> { r.render(camera, Int.MAX_VALUE, 1) }
+            assertFailsWith<IllegalArgumentException> { r.render(camera, 8192, 8192) }
+            val background = Rgba(0,255,0,128)
+            r.render(camera, 100, 100, background, wireframe = true).use {
+                assertEquals(background, it.pixel(35,40))
+                assertTrue(it.copyRgba().filterIndexed { i, _ -> i % 4 == 0 }.any { v -> v != 0.toByte() })
+            }
+        }
+    }
+
+    @Test fun lightingAndTextureChannels() {
+        fun tex(r: Int, g: Int, b: Int) = Texture(1,1,byteArrayOf(r.toByte(),g.toByte(),b.toByte(),-1))
+        val black = floatArrayOf(0f,0f,0f,1f)
+        val lit = Material(black, metallicRoughnessMap = tex(0,128,255), normalMap = tex(128,128,255),
+            emissive = floatArrayOf(1f,1f,1f), emissiveMap = tex(128,0,0), occlusionMap = tex(0,0,0))
+        pixels(face(lit)) {
+            val p = it.pixel(50,50)
+            assertTrue(p.r in 150..160 && p.g < 3 && p.b < 3, "$p")
+        }
+    }
+
     @Test fun transparency() {
         fun layer(mode: AlphaMode) = face(Material(floatArrayOf(1f,0f,0f,.5f),
             unlit = true, alphaMode = mode, alphaCutoff = .6f), 1f)

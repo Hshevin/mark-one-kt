@@ -1,19 +1,22 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
 
 package io.github.hshevin.marki.scene3d
 
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.scene3d.native.*
 import kotlinx.cinterop.*
+import kotlin.concurrent.atomics.AtomicInt
 
 private fun CPointer<ByteVar>?.verify() {
     if (this != null) error(toKString())
 }
 
 /** 同一实例串行使用。创建时上传模型，设备故障后关闭并重新构造。 */
-class Renderer(model: Model) : AutoCloseable {
+actual class Renderer actual constructor(model: Model) : AutoCloseable {
     private var handle: COpaquePointer? = null
-    val samples: Int
+    private enum class State { READY, DRAWING, CLOSED }
+    private val state = AtomicInt(State.READY.ordinal)
+    actual val samples: Int
     private val solid: List<Draw>
     private val transparent: List<Draw>
     private val floor: Draw
@@ -56,9 +59,22 @@ class Renderer(model: Model) : AutoCloseable {
         }
     }
 
-    /** 返回独立图像。调用方负责缓存和关闭，可直接交给 Scene.image。 */
-    fun render(camera: Camera, width: Int, height: Int, background: Rgba = Rgba(0, 0, 0, 0),
-               grid: Boolean = false, wireframe: Boolean = false): RasterImage {
+    actual fun render(
+        camera: Camera, width: Int, height: Int, background: Rgba, grid: Boolean, wireframe: Boolean,
+    ): RasterImage {
+        check(state.compareAndSet(State.READY.ordinal, State.DRAWING.ordinal)) {
+            if (state.load() == State.CLOSED.ordinal) "Renderer closed" else "Renderer already in use"
+        }
+        try {
+            return frame(camera, width, height, background, grid, wireframe)
+        } finally {
+            if (!state.compareAndSet(State.DRAWING.ordinal, State.READY.ordinal)) release()
+        }
+    }
+
+    private fun frame(
+        camera: Camera, width: Int, height: Int, background: Rgba, grid: Boolean, wireframe: Boolean,
+    ): RasterImage {
         val device = checkNotNull(handle) { "Renderer closed" }
         require(width in 1..8192 && height in 1..8192 && width * height <= 16_777_216) { "Invalid frame size" }
         val vp = camera.viewProjection(width.toFloat() / height)
@@ -89,7 +105,11 @@ class Renderer(model: Model) : AutoCloseable {
         }
     }
 
-    override fun close() {
+    actual override fun close() {
+        if (state.exchange(State.CLOSED.ordinal) == State.READY.ordinal) release()
+    }
+
+    private fun release() {
         handle?.let { mk3_close(it) }
         handle = null
     }
