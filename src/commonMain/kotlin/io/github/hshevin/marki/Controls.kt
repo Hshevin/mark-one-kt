@@ -29,6 +29,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     var requestFrame: (() -> Unit)? = null
     override val semantics get() = tree?.snapshot ?: Semantics.EMPTY
     internal val describing get() = tree != null
+    internal val bindings get() = if (current && !pressed) tree?.bindings else null
     internal val focusedSerial get() = tree?.focus
     internal var focusVersion = 0L
         private set

@@ -1,6 +1,7 @@
 package io.github.hshevin.marki
 
 import io.github.hshevin.marki.spi.*
+import io.github.hshevin.marki.ControlTable.Placement
 
 /** A command is bound to one focus request, including the gap before its first placement. */
 internal class EditRequest(val field: TextField, val transient: Boolean) : EditIdentity
@@ -11,12 +12,7 @@ internal class SurfaceEditing(
     private val surface: Surface, private val peer: SurfacePeer, private val updates: SurfaceUpdates,
     private val controls: Controls, private val access: SurfaceAccess,
 ) {
-    private data class Placement(
-        val box: Rect, val style: FieldStyle, val density: Double, val id: String,
-        val owner: InputOwner? = null, val subject: String? = null, val label: String,
-    )
-
-    private val fields = linkedMapOf<TextField, Placement>()
+    private val fields get() = surface.controlTable.fields
     var density = 1.0
     private var placed: Placement? = null
     private var selectOnAttach = false
@@ -118,10 +114,6 @@ internal class SurfaceEditing(
         focus(field, initial)
     }
 
-    private fun order() = surface.regions.tabOrder(fields.map { (field, placement) ->
-        TabEntry(placement.owner, placement.id, field)
-    }, fields = true)
-
     /** A scroll is not an editing session. Wait for a fresh, clipped native
      * placement before granting the field commands or a native token. */
     fun acceptMove(move: FocusMove) {
@@ -141,7 +133,12 @@ internal class SurfaceEditing(
         val owner = entry.owner ?: return false
         val stop = entry.stop ?: return false
         if (peer.composing || !surface.canAct || !surface.regions.canMoveFocus(owner)) return true
-        if (entry.reveal?.invoke(false) != true && access.move?.field == null && !surface.staleBindings) return stop.field !in fields
+        if (entry.reveal?.invoke(false) != true && access.move?.field == null) {
+            // A freshly remounted visible editor already has its own placement,
+            // even if detaching the old one requested another frame.
+            if (stop.field in fields) return false
+            if (!surface.staleBindings) return true
+        }
         surface.nativeViews?.releaseFocus()
         finishText()
         if (focused != null || !surface.canAct || !surface.regions.canMoveFocus(owner)) return true
@@ -171,7 +168,7 @@ internal class SurfaceEditing(
             // A new row may have been added since the last declaration. A
             // host without a layout driver still owns pre-placement requests.
             if (declared == null && surface.staleModel && field !in fields) surface.refreshActions()
-            val entry = declared ?: order().firstOrNull { it.field === field }
+            val entry = declared ?: surface.controlTable.field(field)
             if (entry != null && reveal(entry, selectAll)) return
         }
         // Keep an already published target distinct from a new, pre-layout focus request.
@@ -299,7 +296,7 @@ internal class SurfaceEditing(
                 return placed == null || !field.multiline
             val ready = !surface.staleBindings || waiting == null && surface.refreshActions()
             if (!ready && surface.staleModel) return field != null || access.modal
-            val list = order()
+            val list = surface.controlTable.order(fieldsOnly = true)
             if (list.size == 1 && field != null && field in fields) return !field.multiline
             if (list.isEmpty() && field != null && surface.relayout != null) {
                 finishText()

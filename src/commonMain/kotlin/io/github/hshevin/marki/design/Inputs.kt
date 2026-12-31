@@ -47,7 +47,7 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
                     if (placeholder) colors.muted else colors.text, colors.surface, Overflow.ELLIPSIS)
             }
         }
-    }).also { it.tabs = TabBranch(id, Role.FIELD, field = field) })
+    }).also { it.controls = ControlEntry(id, Role.FIELD, field = field) })
 }
 
 private class ListBinding(
@@ -149,5 +149,5 @@ fun Ui.list(
                     entry.enabled, relativeTo = at.topLeft)
             }
         }
-    }).also { it.tabs = TabBranch(listId, Role.GROUP, block = true) })
+    }).also { it.controls = ControlEntry(listId, Role.GROUP, block = true) })
 }

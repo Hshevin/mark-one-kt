@@ -49,4 +49,4 @@ fun Ui.exampleCollectionText() {
 ./marki inspect CollectionText --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Collection.kt#L47) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L338) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Collection.kt#L48) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L338) · [组件索引](README.md) · [接入指南](../README.md)

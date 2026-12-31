@@ -19,9 +19,9 @@ internal class Frame(
 
     fun absolute(box: Rect) = box.translate(area.x, area.y)
 
-    fun paint(node: Node, parent: String?, background: Rgba, nestedScrolls: Boolean = false) = clipped(viewport) {
-        if (scene.acceptsInput && state.host != null && (port.scrollable || nestedScrolls))
-            node.tabs?.let { state.input.tabs(TabLayout(it, port, scene.scoped(null))) }
+    fun paint(node: Node, parent: String?, background: Rgba) = clipped(viewport) {
+        if (scene.acceptsInput && state.host != null)
+            node.controls?.let { state.input.controls(ControlLayout(it, port, scene.scoped(null))) }
         visit(node, parent, background)
     }
 
@@ -78,7 +78,7 @@ internal class Frame(
                 if (outer != null) state.input.enclose(node.id, node.field, outer)
                 node.register?.invoke(inputs, node, node.bounds)
             }
-            val branch = node.tabs
+            val branch = node.controls
             if (branch?.block == true && scene.describing && scene.acceptsInput) {
                 val pending = state.binding.destination as? TabStop
                 if (pending?.block == true && pending.id == node.id && pending.revision == branch.revision &&
@@ -130,7 +130,7 @@ internal class Frame(
         val index = node.paintIndex
         if (limit != null && index != null) {
             index.visit(node.children, limit) { visit(it, node.id, fill) }
-        } else for (child in node.children) visit(child, node.id, fill)
+        } else if (node.childCount > 0) for (child in node.children) visit(child, node.id, fill)
         following?.publish(this)
     }
 

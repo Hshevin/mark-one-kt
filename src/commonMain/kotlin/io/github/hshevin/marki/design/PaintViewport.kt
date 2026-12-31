@@ -71,7 +71,7 @@ private fun List<Node>.extent(initial: Rect, first: Int, end: Int): Rect? {
 /** The extent includes all descendant ink. A null extent means this branch must be visited
  * even offscreen, e.g. to bind a list, maintain a native attachment or place a moving layer. */
 internal fun Node.indexPaint(measured: Double, contentHeight: Double) {
-    val total = children.size
+    val total = childCount
     val index = if (total <= BLOCK) null else paintIndex?.takeIf { it.size == total } ?: PaintIndex(total)
     paintIndex = index
     val nested = index?.build(children)

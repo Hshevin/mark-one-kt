@@ -91,6 +91,8 @@ internal class RegionLayout(private val nested: List<RegionLayout>) {
     }
 }
 
+private val unplaced = Rect(0.0, 0.0, 0.0, 0.0)
+
 /** Row breaks are computed from measured minima before distributing width. Height is resolved
  * afterwards, including wrapped text. Only an explicit [Ui.region] can outlive a paint. */
 internal class Node(
@@ -103,28 +105,30 @@ internal class Node(
     val customDrawing: Boolean = false,
     val draw: Frame.(Node, Rect, Rgba) -> Unit = { _, _, _ -> },
 ) {
-    val children = mutableListOf<Node>()
+    private var descendants: MutableList<Node>? = null
+    val children get() = descendants ?: mutableListOf<Node>().also { descendants = it }
+    val childCount get() = descendants?.size ?: 0
     fun append(node: Node) {
         children += node
-        node.tabs?.let { tabs?.append(it) }
+        node.controls?.let { controls?.append(it) }
     }
 
     var layoutMotion: LayoutMotion? = null
     var layer: GroupLayer? = null
-    var tabs: TabBranch? = when {
-        customDrawing -> TabBranch(id, Role.GROUP, block = true)
-        group != null -> TabBranch(id)
+    var controls: ControlEntry? = when {
+        customDrawing -> ControlEntry(id, Role.GROUP, block = true)
+        group != null -> ControlEntry(id)
         else -> null
     }
-    val field get() = tabs?.field
+    val field get() = controls?.field
     var register: (ControlRegistration.(Node, Rect) -> Unit)? = null
     var regionLayout: RegionLayout? = null
 
     fun fieldBox(target: TextField): Rect? = if (field === target) bounds
-        else children.firstNotNullOfOrNull { it.fieldBox(target) }
+        else descendants?.firstNotNullOfOrNull { it.fieldBox(target) }
 
     fun ownsEditor(editor: TextField, state: UiState): Boolean =
-        field === editor || state.input[id]?.owns(editor) == true || children.any { it.ownsEditor(editor, state) }
+        field === editor || state.input[id]?.owns(editor) == true || descendants?.any { it.ownsEditor(editor, state) } == true
     var preferred = 0.0
         private set
     var minimum = 0.0
@@ -138,7 +142,7 @@ internal class Node(
     var width = 0.0
         private set
     private var arrangement: LayoutResult? = null
-    var bounds = Rect(0.0, 0.0, 0.0, 0.0)
+    var bounds = unplaced
         private set
     var paintBounds: Rect? = null
     var paintIndex: PaintIndex? = null
@@ -222,7 +226,7 @@ internal class Node(
         memo?.changed = true
         memo?.arranged = null
         bounds = at
-        tabs?.place(at, layer, layoutMotion != null)
+        controls?.place(at, layer, layoutMotion != null)
         val result = arrangement
         if (result != null) {
             val scope = LayoutPlacement(children, at)

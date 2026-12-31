@@ -5,18 +5,19 @@ import io.github.hshevin.marki.spi.*
 
 /** Geometry only. A saved region can share its branch. Do not retain Node,
  * layout callbacks, painters, input actions or a borrowed Scene for traversal. */
-internal class TabBranch(
+internal open class ControlEntry(
     val id: String, val role: Role? = null, var subject: String? = null, val field: TextField? = null,
     val block: Boolean = false, val parent: String? = null, val revision: Any? = null,
+    val enabled: Boolean = true,
 ) {
     lateinit var box: Rect
     var clips = false
     var hidden = false
     var scroll: ScrollState? = null
-    private var children: MutableList<TabBranch>? = null
+    private var children: MutableList<ControlEntry>? = null
 
-    fun append(child: TabBranch) {
-        val list = children ?: mutableListOf<TabBranch>().also { children = it }
+    fun append(child: ControlEntry) {
+        val list = children ?: mutableListOf<ControlEntry>().also { children = it }
         list += child
     }
 
@@ -28,7 +29,7 @@ internal class TabBranch(
     }
 
     fun visit(port: ScrollPort, prefix: String?, clip: Rect?, fields: Boolean, emit: (TabStop, (Boolean) -> Boolean) -> Unit) {
-        if (hidden) return
+        if (hidden || !enabled || role == Role.TEXT) return
         val limit = if (!clips) clip else if (clip == null) box else clip.intersection(box) ?: return
         val context = scopedSubject(prefix, subject)
         val at = box
@@ -56,6 +57,6 @@ internal class TabBranch(
     }
 }
 
-internal class TabLayout(private val root: TabBranch, private val page: ScrollPort, private val scope: String?) {
+internal class ControlLayout(private val root: ControlEntry, private val page: ScrollPort, private val scope: String?) {
     fun visit(fields: Boolean, emit: (TabStop, (Boolean) -> Boolean) -> Unit) = root.visit(page, scope, null, fields, emit)
 }

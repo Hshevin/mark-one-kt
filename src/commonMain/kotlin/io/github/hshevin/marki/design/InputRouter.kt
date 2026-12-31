@@ -68,7 +68,7 @@ internal class InputRoute(
 }
 
 private class Routes {
-    var tabs: TabLayout? = null
+    var controls: ControlLayout? = null
     val entries = mutableMapOf<String, InputRoute>()
     val fields = mutableMapOf<TextField, InputRoute>()
     val descendants = mutableMapOf<String, InputRoute>()
@@ -81,7 +81,7 @@ private class Routes {
         descendants.clear()
         wheel.clear()
         layer = null
-        tabs = null
+        controls = null
     }
 }
 
@@ -113,11 +113,11 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     private var revision = 0L
     var collecting = false
         private set
-    fun tabs(layout: TabLayout) { next.tabs = layout }
+    fun controls(layout: ControlLayout) { next.controls = layout }
     override fun tabStops(fields: Boolean, visit: (TabStop, (Boolean) -> Boolean) -> Unit) {
-        if (!collecting && visible != null && current.layer?.exiting != true) current.tabs?.visit(fields, visit)
+        if (!collecting && visible != null && current.layer?.exiting != true) current.controls?.visit(fields, visit)
     }
-    val retained get() = current.tabs != null || current.entries.isNotEmpty() || current.layer != null
+    val retained get() = current.controls != null || current.entries.isNotEmpty() || current.layer != null
 
     fun begin() { collecting = true }
     fun bind(route: InputRoute) {

@@ -159,7 +159,7 @@ internal fun Ui.control(
     draw: ControlDraw.() -> Unit,
 ) {
     val component = if (member == null) "Control" else "CollectionItem"
-    measuredControl(id, component, name, skin, role, enabled, selected, subject, size, measure, draw, member?.parent) { key, at ->
+    measuredControl(id, component, name, skin, role, enabled, selected, subject, size, measure, draw, member) { key, at ->
         action(key, at, name, role, enabled, selected, hint, subject, member, onPress, onKey, onWheel)
     }
 }
@@ -179,9 +179,10 @@ fun Ui.rangeControl(
 internal fun Ui.measuredControl(
     id: String, type: String, name: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
     subject: String?, size: Size, measure: ControlMeasure.() -> ControlSize, draw: ControlDraw.() -> Unit,
-    listId: String? = null, register: ControlRegistration.(String, Rect) -> Unit,
+    member: CollectionMember? = null, register: ControlRegistration.(String, Rect) -> Unit,
 ) {
-    val key = ids[id]
+    val key = member?.id ?: ids[id]
+    val entry = member ?: ControlEntry(key, role, subject, enabled = enabled)
     val style = theme
     add(Node(key, skin?.component ?: type, style, size, ink = skin?.ink ?: InkBounds.box,
         unboundedInk = skin?.unbounded == true, measure = { scene ->
@@ -199,11 +200,9 @@ internal fun Ui.measuredControl(
                 state.popup?.name = name
             }
             register(inputs, key, at)
-            val status = control(key, enabled, selected, role, subject, listId)
+            val status = control(key, entry.enabled, selected, role, entry.subject, entry.parent)
             ink {
                 control(key, at, style, background, status, open, skin == null, draw)
             }
-        }).also {
-            if (enabled && role != Role.TEXT) it.tabs = TabBranch(key, role, subject, parent = listId)
-        })
+        }).also { it.controls = entry })
 }

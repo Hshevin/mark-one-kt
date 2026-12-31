@@ -17,10 +17,11 @@ internal fun Ui.declareCollection(
     group.collection = list
     val node = Node(list.id, "Collection", theme, size, group)
     if (navigation != null) {
-        node.tabs = TabBranch(node.id, Role.GROUP, block = true, revision = navigation.revision)
+        val block = ControlEntry(node.id, Role.GROUP, block = true, revision = navigation.revision)
+        node.controls = block
         val path = ids
-        node.register = { _, at ->
-            bind(list.id, at, CollectionInput(state, list, navigation, path, scoped(null), at, port))
+        node.register = { _, _ ->
+            bind(list.id, block.box, CollectionInput(state, list, navigation, path, scoped(null), block, port))
         }
     }
     node.layer = GroupLayer(MotionPose.Identity)
@@ -51,7 +52,7 @@ fun Ui.collectionText(
 ) {
     val item = member(id, name, index, Role.TEXT, true, false, hint, subject)
     measuredControl(id, "CollectionText", name, null, Role.TEXT, true, false, subject, size,
-        measure, draw, item.parent) { key, at ->
+        measure, draw, item) { key, at ->
         if (describing) describe(ControlInfo(key, at, name, Role.TEXT, parent = item.parent,
             hint = hint, index = index, count = item.count, subject = subject))
     }
@@ -70,8 +71,8 @@ private fun Ui.member(
     require(index in 0 until list.count && scope.indices.add(index)) {
         "Invalid or duplicate index $index in '${list.id}' (count ${list.count})"
     }
-    val member = CollectionMember(list.id, index, list.count, name, role, enabled, selected, hint, subject)
-    list.items[ids[id]] = member
+    val member = CollectionMember(ids[id], list.id, index, list.count, name, role, enabled, selected, hint, subject)
+    list.items[member.id] = member
     return member
 }
 
@@ -81,9 +82,9 @@ internal class CollectionScope(val list: ItemCollection, val region: Region?) {
 
 /** Only value metadata, never the painter, action or item model. */
 internal class CollectionMember(
-    val parent: String, val index: Int, val count: Int, val name: String, val role: Role, val enabled: Boolean,
-    val selected: Boolean, val hint: String?, val subject: String?,
-)
+    id: String, parent: String, val index: Int, val count: Int, val name: String, role: Role, enabled: Boolean,
+    val selected: Boolean, val hint: String?, subject: String?,
+) : ControlEntry(id, role, subject, parent = parent, enabled = enabled)
 
 internal class ItemCollection(val id: String, private val name: String, val count: Int) {
     val items = mutableMapOf<String, CollectionMember>()
@@ -114,7 +115,7 @@ internal class ItemCollection(val id: String, private val name: String, val coun
                     at.bottom <= visible.top - scene.offset.y -> above.include(node.id, member, at)
                     at.top >= visible.bottom - scene.offset.y -> below.include(node.id, member, at)
                 }
-            } else if (node.children.isNotEmpty()) {
+            } else if (node.childCount > 0) {
                 val childClip = if (layer == null) clip else clip.intersection(node.bounds) ?: return
                 for (child in node.children) visit(child, childClip)
             }
@@ -136,7 +137,7 @@ internal class NeighborRow(private val above: Boolean) {
             top = at.top
             cells.clear()
         }
-        cells += ControlInfo(id, at, item.name, item.role, item.enabled, item.selected, parent = item.parent,
+        cells += ControlInfo(id, at, item.name, checkNotNull(item.role), item.enabled, item.selected, parent = item.parent,
             index = item.index, count = item.count, hint = item.hint, subject = item.subject,
             offscreen = true, acts = setOf(Act.REVEAL))
     }

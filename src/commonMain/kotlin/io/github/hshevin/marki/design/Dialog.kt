@@ -128,7 +128,7 @@ internal class Dialogs(private val state: UiState) : InputLayer {
                     if (act == Act.DISMISS) dismiss(action) else false
                 }
             }
-            if (bar == 0.0) frame.paint(root, null, theme.palette.background, plan.scrolls != null)
+            if (bar == 0.0) frame.paint(root, null, theme.palette.background)
             else {
                 val clip = box.copy(w = width - bar)
                 scene.clippedGroup(clip) { frame.paint(root, null, theme.palette.background) }

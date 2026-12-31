@@ -61,9 +61,9 @@ fun Ui.scrollArea(
     val plan = ScrollPlan(node, name, scroll)
     reserve(plan.content.id, "ScrollContent")
     group.scroll = plan
-    checkNotNull(node.tabs).apply {
+    checkNotNull(node.controls).apply {
         this.scroll = plan.scroll
-        append(checkNotNull(plan.content.tabs))
+        append(checkNotNull(plan.content.controls))
     }
     node.register = { _, at -> bind(key, at, ScrollInput(state, key, scroll)) }
     registry.deferScroll(scroll) { scene, state ->

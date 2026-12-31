@@ -243,14 +243,13 @@ class UiState(
         val height = maxOf(bounds.h, root.minHeight)
         scroll.layout(height, bounds.h)
         root.arrange(Rect(0.0, -scroll.offset, width, height))
-        val nestedScrolls = registry.scrollCount > 0
         registry.arrangeScrolls(scene, this)
         registry.regions?.placed(scene, bounds, theme, host, registry.dialog != null || popup != null)
         popup?.anchor = null
         scene.inside(bounds) {
             val frame = Frame(scene, this, bounds, observer)
             if (popupBounds == null) frame.ink { fill(frame.viewport, theme.palette.background) }
-            frame.paint(root, null, theme.palette.background, nestedScrolls)
+            frame.paint(root, null, theme.palette.background)
             if (bar > 0) scroll.bar(scene, barId, DesignStrings.pageScroll.text, Rect(width, 0.0, bar, bounds.h), ::invalidate)
             if (registry.dialog != null) {
                 input.modal(dialogs)

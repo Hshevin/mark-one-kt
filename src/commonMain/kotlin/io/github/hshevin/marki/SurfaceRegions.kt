@@ -3,6 +3,7 @@ package io.github.hshevin.marki
 import io.github.hshevin.marki.spi.RegionBinding
 import io.github.hshevin.marki.spi.FocusTraversal
 import io.github.hshevin.marki.spi.TabTraversal
+import io.github.hshevin.marki.spi.TabStop
 
 /** A single table per surface, shared by measured windows and host-painted views.
  * Only a completed layout can withdraw an absent region. An explicit clear is immediate.
@@ -98,42 +99,13 @@ internal class SurfaceRegions(private val surface: Surface) {
 
     val hasTabProvider get() = current.any { it.owner.live && it.receiver is TabTraversal }
 
-    /** Merge layout-only stops around their visible neighbours. Keep native
-     * fields and dynamically published items in their original relative order. */
-    fun tabOrder(visible: List<TabEntry>, fields: Boolean): List<TabEntry> {
-        val result = visible.toMutableList()
-        var cursor = 0
+    fun visitControls(fields: Boolean, visit: (InputOwner, TabStop, (Boolean) -> Boolean) -> Unit) {
         for (slot in current) {
             val provider = slot.receiver as? TabTraversal ?: continue
-            if (!canMoveFocus(slot.owner)) continue
-            val mounted = visible.filter { it.owner === slot.owner }
-            val singles = mounted.filter { it.block == null }.associateBy { it.id }
-            val blocks = mounted.filter { it.block != null }.groupBy { it.block }
-            val missing = mutableListOf<TabEntry>()
-            provider.tabStops(fields) { stop, reveal ->
-                val members = if (stop.block) blocks[stop.id] else null
-                val entry = if (stop.block) members?.firstOrNull() else singles[stop.id]
-                if (entry == null) missing += TabEntry(slot.owner, stop.id, stop.field, stop = stop, reveal = reveal)
-                else {
-                    if (members == null) {
-                        entry.stop = stop
-                        entry.reveal = reveal
-                    } else for (member in members) {
-                        member.stop = stop
-                        member.reveal = reveal
-                    }
-                    if (missing.isNotEmpty()) {
-                        result.addAll(result.indexOf(entry), missing)
-                        missing.clear()
-                    }
-                }
+            if (canMoveFocus(slot.owner)) provider.tabStops(fields) { stop, reveal ->
+                visit(slot.owner, stop, reveal)
             }
-            val end = result.indexOfLast { it.owner === slot.owner }
-            if (end >= 0) cursor = end + 1
-            result.addAll(cursor, missing)
-            cursor += missing.size
         }
-        return result
     }
 
     fun moveFocus(owner: InputOwner, event: Key, from: SemanticNode?, destination: Any?): Boolean {

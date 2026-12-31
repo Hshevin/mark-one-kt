@@ -68,6 +68,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val hint = Hint(this)
     internal val cursor = ResizeCursor(this, controls)
     internal val regions = SurfaceRegions(this)
+    internal val controlTable = ControlTable(regions, controls)
     internal val hasModal get() = access.modal
     internal val modalInput get() = access.modalOwner
     internal fun inputOwner(serial: Long) = controls.target(serial, Act.FOCUS)?.owner

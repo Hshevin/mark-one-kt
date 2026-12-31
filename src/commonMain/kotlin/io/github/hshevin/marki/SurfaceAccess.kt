@@ -398,7 +398,7 @@ internal class SurfaceAccess(
             waiting.steps.addLast(event.shift)
             return true
         }
-        val order = tabOrder()
+        val order = surface.controlTable.order()
         val current = order.firstOrNull {
             if (pending != null) it.owner === move?.owner && it.id == pending.id else it.serial != null && it.serial == focus
         }
@@ -429,12 +429,6 @@ internal class SurfaceAccess(
         return true
     }
 
-    private fun tabOrder() = surface.regions.tabOrder(snapshot.nodes.mapNotNull { node ->
-        if (node.info.role == Role.FIELD || node.info.offscreen || Act.FOCUS !in node.info.acts) return@mapNotNull null
-        val binding = controls.target(node.serial, Act.FOCUS) ?: return@mapNotNull null
-        TabEntry(binding.owner, node.info.id, serial = node.serial, block = binding.block)
-    }, fields = false)
-
     /** Layout has just completed. Continue through empty blocks or queued
      * steps without dispatching a user action from the paint callback. */
     private fun continueTabs(previous: FocusMove, serial: Long?) {
@@ -448,7 +442,7 @@ internal class SurfaceAccess(
             run.empty.clear()
             run.reverse = run.steps.removeFirst()
         }
-        val order = tabOrder()
+        val order = surface.controlTable.order()
         val index = order.indexOfFirst {
             if (serial != null) it.serial == serial else it.owner === previous.owner && it.stop?.id == previous.id
         }

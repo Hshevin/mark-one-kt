@@ -90,7 +90,8 @@ internal class SemanticTree {
     )
     private var next = 0L
     private var identities: Map<Identity, Long> = emptyMap()
-    private var bindings: Map<Long, Binding> = emptyMap()
+    var bindings: Map<Long, Binding> = emptyMap()
+        private set
     var snapshot = Semantics.EMPTY
         private set
     var focus: Long? = null

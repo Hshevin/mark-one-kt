@@ -102,10 +102,12 @@ private data class CollectionFocus(
 
 internal class CollectionInput(
     private val state: UiState, private val list: ItemCollection, private val navigation: CollectionNavigation,
-    private val ids: UiIds, private val scope: String?, private val box: Rect, private val port: ScrollPort,
+    private val ids: UiIds, private val scope: String?, private val block: ControlEntry, private val port: ScrollPort,
 ) : FocusTarget {
+    private val box get() = block.box
+
     private fun describeTarget(index: Int, target: CollectionTarget) = CollectionFocus(
-        list.id, scope, navigation.revision, list.count, navigation.columns, index, target,
+        block.id, scope, block.revision, list.count, navigation.columns, index, target,
         navigation.row(index / navigation.columns), port.scroll, box.w, port.box.h,
     )
 
