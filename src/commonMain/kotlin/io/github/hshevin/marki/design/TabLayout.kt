@@ -7,6 +7,7 @@ import io.github.hshevin.marki.spi.*
  * layout callbacks, painters, input actions or a borrowed Scene for traversal. */
 internal class TabBranch(
     val id: String, val role: Role? = null, var subject: String? = null, val field: TextField? = null,
+    val block: Boolean = false, val parent: String? = null, val revision: Any? = null,
 ) {
     lateinit var box: Rect
     var clips = false
@@ -32,7 +33,15 @@ internal class TabBranch(
         val context = scopedSubject(prefix, subject)
         val at = box
         if (role != null && fields == (field != null) && at.w > 0 && at.h > 0 && (limit == null || at.overlaps(limit))) {
-            emit(TabStop(id, role, context, field, port.side(at))) { port.reveal(at.top, at.bottom) }
+            emit(TabStop(id, role, context, field, port.side(at), block, parent, revision)) { reverse ->
+                val height = port.availableHeight
+                when {
+                    !block || at.h <= height -> port.reveal(at.top, at.bottom)
+                    reverse -> port.reveal(at.bottom - height, at.bottom)
+                    else -> port.reveal(at.top, at.top + height)
+                }
+            }
+            if (block) return
         }
         val items = children ?: return
         val state = scroll

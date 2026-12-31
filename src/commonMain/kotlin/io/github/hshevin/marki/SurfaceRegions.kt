@@ -106,14 +106,22 @@ internal class SurfaceRegions(private val surface: Surface) {
         for (slot in current) {
             val provider = slot.receiver as? TabTraversal ?: continue
             if (!canMoveFocus(slot.owner)) continue
-            val mounted = visible.filter { it.owner === slot.owner }.associateBy { it.id }
+            val mounted = visible.filter { it.owner === slot.owner }
+            val singles = mounted.filter { it.block == null }.associateBy { it.id }
+            val blocks = mounted.filter { it.block != null }.groupBy { it.block }
             val missing = mutableListOf<TabEntry>()
             provider.tabStops(fields) { stop, reveal ->
-                val entry = mounted[stop.id]
+                val members = if (stop.block) blocks[stop.id] else null
+                val entry = if (stop.block) members?.firstOrNull() else singles[stop.id]
                 if (entry == null) missing += TabEntry(slot.owner, stop.id, stop.field, stop = stop, reveal = reveal)
                 else {
-                    entry.stop = stop
-                    entry.reveal = reveal
+                    if (members == null) {
+                        entry.stop = stop
+                        entry.reveal = reveal
+                    } else for (member in members) {
+                        member.stop = stop
+                        member.reveal = reveal
+                    }
                     if (missing.isNotEmpty()) {
                         result.addAll(result.indexOf(entry), missing)
                         missing.clear()

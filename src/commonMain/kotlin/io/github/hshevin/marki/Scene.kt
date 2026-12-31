@@ -70,6 +70,7 @@ open class Scene(
         private set
     private var descriptions: MutableList<ControlInfo>? = null
 
+    internal var tabBlock: String? = null
     private var bindings: MutableList<Binding>? = null
     private var checkpoint: Registration? = null
     internal val inputOwner get() = checkpoint?.owner
@@ -296,7 +297,7 @@ open class Scene(
         val placed = if (mapping == null) safe else
             safe.copy(at = hit?.at ?: mapping.project(safe.at, !safe.offscreen) ?: return)
         descriptions?.add(placed)
-        bindings?.add(Binding(placed, hit, field, onFocus, action, owner = inputOwner))
+        bindings?.add(Binding(placed, hit, field, onFocus, action, owner = inputOwner, block = tabBlock))
     }
 
     protected fun absolute(area: Rect) =

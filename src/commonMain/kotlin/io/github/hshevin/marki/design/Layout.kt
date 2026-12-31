@@ -111,7 +111,11 @@ internal class Node(
 
     var layoutMotion: LayoutMotion? = null
     var layer: GroupLayer? = null
-    var tabs: TabBranch? = if (group != null) TabBranch(id) else null
+    var tabs: TabBranch? = when {
+        customDrawing -> TabBranch(id, Role.GROUP, block = true)
+        group != null -> TabBranch(id)
+        else -> null
+    }
     val field get() = tabs?.field
     var register: (Frame.(Node, Rect) -> Unit)? = null
     var regionLayout: RegionLayout? = null

@@ -3,11 +3,12 @@ package io.github.hshevin.marki
 import io.github.hshevin.marki.spi.TabStop
 
 /** One destination per surface. No borrowed scene, callback or previous hit. */
-internal class FocusMove(val owner: InputOwner, val destination: Any) {
+internal class FocusMove(val owner: InputOwner, val destination: Any, val run: TabRun? = null) {
     var id: String? = null
     var activate = false
     val field get() = (destination as? TabStop)?.field
     var selectAll = false
+    val block get() = (destination as? TabStop)?.block == true
 }
 
 /** Coordinates focus and native notifications without retaining a drawing context. */
@@ -102,6 +103,9 @@ internal class SurfaceAccess(
             val serial = controls.focusedSerial
             if (moved.field != null) {
                 surface.acceptFieldMove(moved)
+            } else if (moved.id != null && moved.owner.live && moved.run != null &&
+                (if (serial == null) moved.block else moved.run.steps.isNotEmpty())) {
+                continueTabs(moved, serial)
             } else if (serial == null || moved.id == null || !moved.owner.live) {
                 navigating = false
             } else if (moved.activate && !surface.needsFrame) {
@@ -224,12 +228,12 @@ internal class SurfaceAccess(
         surface.invalidateContent()
     }
 
-    fun requestMove(owner: InputOwner, destination: Any, reveal: () -> Unit): Boolean {
+    fun requestMove(owner: InputOwner, destination: Any, reveal: () -> Unit, run: TabRun? = null): Boolean {
         if (!surface.canAct || !surface.keyboardNavigation || surface.pressed || surface.focused != null ||
             surface.nativeViews?.focused == true || peer.composing || !surface.regions.canMoveFocus(owner)) return false
         reveal()
         cancelPending()
-        move = FocusMove(owner, destination)
+        move = FocusMove(owner, destination, run)
         navigating = true
         controls.unfocus()
         enable()
@@ -364,7 +368,8 @@ internal class SurfaceAccess(
         val advance = stepping && !surface.staleModel && (pending != null || !surface.staleBindings)
         if ((!ready && !advance) || !navigable) {
             if (moving != null && activating && move === moving && !surface.staleModel) {
-                moving.activate = true
+                // A block has no confirmed child identity yet.
+                if (moving.run == null) moving.activate = true
                 return true
             }
             if (event.name == "escape" && moving != null && move === moving && !modal && !surface.staleModel) {
@@ -377,7 +382,6 @@ internal class SurfaceAccess(
         // A removed, replaced or disabled destination must not fall through to
         // whichever action now happens to be first, selected or under a modal.
         if (moving != null && !navigating) return true
-        val visible = snapshot.nodes.filter { Act.FOCUS in it.info.acts && !it.info.offscreen && it.info.role != Role.FIELD }
         if (event.name == "escape") {
             finishNavigation(explicit = true)
             return !modal
@@ -385,29 +389,81 @@ internal class SurfaceAccess(
         val focus = controls.focusedSerial ?: snapshot.focus
         if (!stepping) {
             if (!activating) return false
-            visible.firstOrNull { it.serial == focus }?.let { perform(it.serial, Act.PRESS, null) }
+            if (moving?.run == null && focus != null && controls.target(focus, Act.FOCUS)?.info?.role != Role.FIELD)
+                perform(focus, Act.PRESS, null)
             return true
         }
-        val order = surface.regions.tabOrder(visible.map {
-            TabEntry(surface.inputOwner(it.serial), it.info.id, serial = it.serial)
-        }, fields = false)
-        val next = order.nextTab(event.shift) {
+        val waiting = move?.run
+        if (waiting != null) {
+            waiting.steps.addLast(event.shift)
+            return true
+        }
+        val order = tabOrder()
+        val current = order.firstOrNull {
             if (pending != null) it.owner === move?.owner && it.id == pending.id else it.serial != null && it.serial == focus
         }
+        val next = order.nextTab(event.shift) { it === current }
         if (next == null) {
             finishNavigation(explicit = false)
             return true
         }
         val stop = next.stop
-        if (stop != null && next.owner != null) {
+        val entering = stop?.block == true && (next.serial == null ||
+            current != null && (current.owner !== next.owner || current.block != stop.id))
+        if (stop != null && next.owner != null && (!stop.block || entering)) {
             val changed = next.reveal?.invoke(event.shift) == true
             if (changed || pending != null || next.serial == null || !ready) {
-                requestMove(next.owner, stop) {}
+                val run = if (entering) TabRun(event.shift) else null
+                if (requestMove(next.owner, stop, {}, run) && run != null) {
+                    // Resolve empty blocks now when a synchronous driver is available.
+                    while (move?.run === run && !surface.staleModel) {
+                        val prior = move
+                        surface.refreshActions()
+                        if (move === prior) break
+                    }
+                }
                 return true
             }
         }
         if (next.serial != null) perform(next.serial, Act.FOCUS, null)
         return true
+    }
+
+    private fun tabOrder() = surface.regions.tabOrder(snapshot.nodes.mapNotNull { node ->
+        if (node.info.role == Role.FIELD || node.info.offscreen || Act.FOCUS !in node.info.acts) return@mapNotNull null
+        val binding = controls.target(node.serial, Act.FOCUS) ?: return@mapNotNull null
+        TabEntry(binding.owner, node.info.id, serial = node.serial, block = binding.block)
+    }, fields = false)
+
+    /** Layout has just completed. Continue through empty blocks or queued
+     * steps without dispatching a user action from the paint callback. */
+    private fun continueTabs(previous: FocusMove, serial: Long?) {
+        val run = checkNotNull(previous.run)
+        if (surface.staleModel || !surface.regions.canMoveFocus(previous.owner)) {
+            navigating = false
+            return
+        }
+        if (serial == null) run.empty += previous.owner to checkNotNull(previous.id)
+        else {
+            run.empty.clear()
+            run.reverse = run.steps.removeFirst()
+        }
+        val order = tabOrder()
+        val index = order.indexOfFirst {
+            if (serial != null) it.serial == serial else it.owner === previous.owner && it.stop?.id == previous.id
+        }
+        if (index >= 0) for (distance in 1..order.size) {
+            val next = order[(index + if (run.reverse) -distance else distance).mod(order.size)]
+            val owner = next.owner ?: break
+            val stop = next.stop ?: break
+            if (stop.block && owner to stop.id in run.empty) continue
+            next.reveal?.invoke(run.reverse)
+            move = FocusMove(owner, stop, run)
+            controls.unfocus()
+            surface.invalidateContent()
+            return
+        }
+        navigating = false
     }
 
     private companion object {

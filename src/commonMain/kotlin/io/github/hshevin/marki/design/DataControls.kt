@@ -38,7 +38,7 @@ private fun <T : Any> Ui.dataControl(
         if (at.intersection(viewport) != null) scene.scope(model.subject) {
             paintData(theme, binding, name, emptyText, at)
         }
-    }))
+    }).also { it.tabs = TabBranch(id, Role.GROUP, model.subject, block = true) })
 }
 
 private fun <T : Any> Frame.paintData(

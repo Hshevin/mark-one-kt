@@ -80,7 +80,7 @@ interface AccessibilitySource {
 internal class Binding(
     val info: ControlInfo, val hit: Hit? = null, val field: TextField? = null,
     val onFocus: (() -> Unit)? = null, val action: ((Act, String?) -> Boolean)? = null,
-    val identity: Any? = field, val owner: InputOwner? = null,
+    val identity: Any? = field, val owner: InputOwner? = null, val block: String? = null,
 )
 
 internal class SemanticTree {
@@ -125,11 +125,26 @@ internal class SemanticTree {
             ids[key] = serial
             parents[info.id] = serial
             active[serial] = entry
-            if (move != null && move.id == info.id && entry.owner === move.owner && move.owner.live &&
+            if (move != null && !move.block && move.id == info.id && entry.owner === move.owner && move.owner.live &&
                 (entry.hit != null || info.slider) && info.enabled && !info.offscreen && Act.FOCUS in info.acts) {
                 focus = serial
             }
             nodes.add(SemanticNode(serial, info, parent))
+        }
+        if (move?.block == true && move.id != null && move.owner.live) {
+            val run = checkNotNull(move.run)
+            val stops = active.filterValues {
+                it.owner === move.owner && it.block == move.id && it.info.role != Role.FIELD &&
+                    it.info.enabled && !it.info.offscreen && Act.FOCUS in it.info.acts
+            }.keys.toList()
+            var index = if (run.reverse) stops.lastIndex else 0
+            while (run.steps.isNotEmpty()) {
+                val next = index + if (run.steps.first()) -1 else 1
+                if (next !in stops.indices) break
+                run.steps.removeFirst()
+                index = next
+            }
+            focus = stops.getOrNull(index)
         }
         identities = ids
         bindings = active

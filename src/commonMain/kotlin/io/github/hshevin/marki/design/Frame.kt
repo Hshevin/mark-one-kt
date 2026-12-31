@@ -67,7 +67,14 @@ internal class Frame(
                 if (outer != null) state.input.enclose(node.id, node.field, outer)
                 node.register?.invoke(this, node, node.bounds)
             }
-            paintNode(node, parent, background)
+            val branch = node.tabs
+            if (branch?.block == true && scene.describing && scene.acceptsInput) {
+                val pending = state.binding.destination as? TabStop
+                if (pending?.block == true && pending.id == node.id && pending.revision == branch.revision &&
+                    pending.subject == scene.scoped(branch.subject) && scene.nativeClip(node.bounds) != null)
+                    state.binding.acceptFocus(scene, pending, node.id)
+                scene.tabBlock(node.id) { paintNode(node, parent, background) }
+            } else paintNode(node, parent, background)
         } finally {
             ancestor = outer
         }
@@ -188,7 +195,7 @@ internal class Frame(
     private fun matchesFocus(id: String, role: Role, subject: String?, listId: String?): Boolean {
         if (listId != null && state.input.acceptsFocus(scene, listId, id)) return true
         val pending = state.binding.destination as? TabStop
-        if (pending != null && listId == null && pending.id == id && pending.role == role &&
+        if (pending != null && !pending.block && pending.parent == listId && pending.id == id && pending.role == role &&
             pending.subject == scene.scoped(subject) && state.binding.acceptFocus(scene, pending, id)) return true
         val node = focus ?: return false
         val old = node.info

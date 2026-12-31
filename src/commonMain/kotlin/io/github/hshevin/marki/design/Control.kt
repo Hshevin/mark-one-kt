@@ -209,7 +209,6 @@ internal fun Ui.measuredControl(
             if (skin == null) scene.inside(at) { painter.run(draw) } else painter.run(draw)
             register(key, at)
         }).also {
-            // Collection neighbours remain REVEAL-only. Their visible rows use the reader order.
-            if (enabled && listId == null) it.tabs = TabBranch(key, role, subject)
+            if (enabled && role != Role.TEXT) it.tabs = TabBranch(key, role, subject, parent = listId)
         })
 }

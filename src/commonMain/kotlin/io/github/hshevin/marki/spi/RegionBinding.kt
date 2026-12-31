@@ -124,6 +124,7 @@ interface TabTraversal {
 class TabStop(
     val id: String, val role: Role, val subject: String?, val field: TextField?,
     val side: Int = 0, val block: Boolean = false, val parent: String? = null,
+    val revision: Any? = null,
 )
 
 @FrameworkApi
@@ -131,4 +132,12 @@ fun scopedSubject(prefix: String?, subject: String?): String? = when {
     prefix == null -> subject
     subject == null -> prefix
     else -> "${prefix.length}:$prefix$subject"
+}
+
+/** Mark the dynamically published bindings without adding a reader node. */
+@FrameworkApi
+fun Scene.tabBlock(id: String, draw: () -> Unit) {
+    val previous = tabBlock
+    if (previous == null) tabBlock = id
+    try { draw() } finally { tabBlock = previous }
 }

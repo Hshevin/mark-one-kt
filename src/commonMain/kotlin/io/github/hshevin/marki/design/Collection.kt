@@ -17,6 +17,7 @@ internal fun Ui.declareCollection(
     group.collection = list
     val node = Node(list.id, "Collection", theme, size, group)
     if (navigation != null) {
+        node.tabs = TabBranch(node.id, Role.GROUP, block = true, revision = navigation.revision)
         val path = ids
         node.register = { _, at ->
             bind(list.id, at, CollectionInput(state, list, navigation, path, scene.scoped(null), at, port))

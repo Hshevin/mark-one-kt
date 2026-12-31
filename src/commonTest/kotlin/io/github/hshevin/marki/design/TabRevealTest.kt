@@ -434,4 +434,36 @@ class TabRevealTest {
     @Test fun enterNavigationReverse() = block("nav", reverse = true)
     @Test fun delayedListSteps() = block("list", delayed = true)
     @Test fun skipEmptyBlock() = block("empty")
+
+    @Test fun skipEmptyBlockReverse() = block("empty", reverse = true)
+
+    @Test fun pendingBlockStepsCanLeaveTheBlockAndSkipAnotherEmptyOne() = Page().use { p ->
+        p.surface.keyboardNavigation = true
+        p.surface.refreshForInput = null
+        p.body = {
+            repeat(3) { i -> button("a$i", "A$i", size = size) { fail() } }
+            custom("two", Size(height = 80.0)) {
+                repeat(2) { i -> button("r$i", "R$i", Rect(0.0, 40.0 * i, 100.0, 40.0)) { fail() } }
+            }
+            custom("empty", size) {}
+            repeat(2) { i -> button("z$i", "Z$i", size = size) { fail() } }
+        }
+        p.paint()
+        p.key("f6")
+        repeat(6) { p.key("tab") }
+        p.key("space")
+        repeat(5) { p.paint() }
+        assertEquals("z1", p.focus()?.id)
+    }
+
+    @Test fun unplacedEmbeddedFieldCannotSubmitWhileAwaitingDeclaration() = Page().use { p ->
+        p.body = { buttons() }
+        p.paint()
+        val absent = TextField("absent", "Absent", onSubmit = { fail() })
+        p.surface.refreshForInput = null
+        p.surface.focus(absent)
+        p.key("enter")
+        p.paint()
+        assertNull(p.surface.focused)
+    }
 }

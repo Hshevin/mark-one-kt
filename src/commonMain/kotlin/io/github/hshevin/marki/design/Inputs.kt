@@ -150,5 +150,5 @@ fun Ui.list(
             frame.label(entry.id, entry.name, words, theme.type.body, paint.ink, fill, Overflow.ELLIPSIS,
                 entry.enabled, relativeTo = at.topLeft)
         }
-    }))
+    }).also { it.tabs = TabBranch(listId, Role.GROUP, block = true) })
 }
