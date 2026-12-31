@@ -141,6 +141,31 @@ class MenuTest {
         assertEquals(listOf("dismiss", "blue"), actions)
     }
 
+    @Test fun longShortcutsWidenOneAlignedColumnWithoutTakingOverTheLabels() {
+        val base = TestCanvas()
+        val text = mutableMapOf<String, Rect>()
+        val canvas = object : Canvas by base {
+            override fun labelWidth(words: String, size: Double, strong: Boolean) = words.length * 6.0
+            override fun text(words: String, box: Rect, size: Double, color: Rgba, strong: Boolean, center: Boolean) {
+                text[words] = box.translate(base.origin.x, base.origin.y)
+            }
+        }
+        fun show(vararg details: String, area: Rect = bounds) {
+            text.clear()
+            frame(MenuSession(details.map { MenuEntry(it, "Open $it", detail = it) {} }), area, canvas = canvas)
+        }
+        show("Ctrl+O", "Ctrl+Shift+O")
+        val short = text.getValue("Ctrl+O")
+        val long = text.getValue("Ctrl+Shift+O")
+        assertTrue(long.w > 12 * 6.0)
+        assertEquals(short.left, long.left)
+        assertTrue(text.getValue("Open Ctrl+Shift+O").right < long.left)
+        show("Ctrl+O")
+        assertEquals(58.0, text.getValue("Ctrl+O").w)
+        show("Ctrl+Alt+Shift+Page Down", area = bounds.copy(w = 200.0))
+        assertEquals(node("Ctrl+Alt+Shift+Page Down").info.at.w * .4, text.getValue("Ctrl+Alt+Shift+Page Down").w, 1e-6)
+    }
+
     @Test fun theOptionalDotYieldsToTextInAVeryNarrowMenu() {
         val swatch = Rgba(72, 91, 252)
         val base = TestCanvas()

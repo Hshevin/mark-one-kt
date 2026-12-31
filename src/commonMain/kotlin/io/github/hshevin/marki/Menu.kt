@@ -164,12 +164,13 @@ internal class MenuSession(
         val bar = if (scroll.maximum > 0) minOf(10.0, width / 2) else 0.0
         val rowWidth = width - 7 - bar
         if (rowWidth <= 0) return
+        val detail = if (scene.layoutOnly && scene.paintTrace == null) 0.0 else detailWidth(scene, rowWidth)
         scroll.rows(entries.size, ROW, scene.describing, gap = 1.0) { index, y, visible ->
             val entry = entries[index]
             val at = Rect(1.0, y, rowWidth, ROW - 1)
             val hint = entry.detail.ifEmpty { null }
             if (visible) {
-                if (!scene.layoutOnly || scene.paintTrace != null) drawEntry(scene, at, entry, cursor == index)
+                if (!scene.layoutOnly || scene.paintTrace != null) drawEntry(scene, at, entry, cursor == index, detail)
                 scene.item(entry.id, at, entry.label, entry.checked, entry.enabled, id, index, entries.size,
                     role = Role.MENU_ITEM, focused = cursor == index, hint = hint,
                     onFocus = if (scene.describing) ({ focus(index, invalidate) }) else null) {
@@ -185,7 +186,15 @@ internal class MenuSession(
             Rect(width - bar, 0.0, bar, scroll.viewport), id, invalidate)
     }
 
-    private fun drawEntry(scene: Scene, at: Rect, entry: MenuEntry, focused: Boolean) = with(scene) {
+    /** One column for all rows. Long shortcuts widen it up to two fifths of the row. */
+    private fun detailWidth(scene: Scene, width: Double): Double {
+        val widest = entries.maxOfOrNull {
+            if (it.detail.isEmpty()) 0.0 else scene.canvas.labelWidth(it.detail, 12.0, false) ?: 0.0
+        } ?: 0.0
+        return maxOf(minOf(58.0, width / 3), minOf(widest + 2, width * .4))
+    }
+
+    private fun drawEntry(scene: Scene, at: Rect, entry: MenuEntry, focused: Boolean, column: Double) = with(scene) {
         val highlighted = entry.enabled && (active(entry.id) || focused)
         if (highlighted) rounded(at, colors.hover)
         val ink = when {
@@ -194,7 +203,7 @@ internal class MenuSession(
             else -> colors.text
         }
         if (entry.checked) label("✓", Rect(6.0, at.y, 20.0, at.h), color = ink, center = true, strong = true)
-        val detail = if (entry.detail.isEmpty()) 0.0 else minOf(58.0, at.w / 3)
+        val detail = if (entry.detail.isEmpty()) 0.0 else column
         val swatch = entry.swatch
         val start = if (swatch != null && at.w - detail >= 56.0) {
             val center = Pt(35.0, at.centerY)
