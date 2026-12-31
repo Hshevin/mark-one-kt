@@ -41,13 +41,15 @@ typedef struct {
 // EGL displays are shared. Keep one initialization while any renderer is alive.
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static EGLDisplay display;
-static int users;
+static int users, nativeDisplay;
 static EGLDisplay acquire(void) {
   pthread_mutex_lock(&lock);
   if (!users) {
     // EGL_PLATFORM_SURFACELESS_MESA, with native display fallback.
+    nativeDisplay = 0;
     display = eglGetPlatformDisplay(0x31DD, EGL_DEFAULT_DISPLAY, NULL);
     if (!display || !eglInitialize(display, NULL, NULL)) {
+      nativeDisplay = 1;
       display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
       if (!display || !eglInitialize(display, NULL, NULL))
         display = EGL_NO_DISPLAY;
@@ -93,7 +95,9 @@ void mk3_close(void *handle) {
   if (r->display) {
     pthread_mutex_lock(&lock);
     if (!--users) {
-      eglTerminate(display);
+      // The default display can also belong to GTK or another host.
+      if (!nativeDisplay)
+        eglTerminate(display);
       display = EGL_NO_DISPLAY;
     }
     pthread_mutex_unlock(&lock);
@@ -129,6 +133,27 @@ static int attach(GLuint program, GLenum type, const char *source) {
   }
   glDeleteShader(shader);
   return ok;
+}
+static void attachment(GLuint name, int w, int h, int samples, GLenum format,
+                       GLenum slot) {
+  glBindRenderbuffer(GL_RENDERBUFFER, name);
+  glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples == 1 ? 0 : samples,
+                                   format, w, h);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, slot, GL_RENDERBUFFER, name);
+}
+// GL_MAX_SAMPLES alone does not promise this color/depth combination.
+static int supportsFour(Renderer *r) {
+  GLint max = 0, color = 0, depth = 0;
+  glGetIntegerv(GL_MAX_SAMPLES, &max);
+  if (max < 4)
+    return 0;
+  glBindFramebuffer(GL_FRAMEBUFFER, r->fbo);
+  attachment(r->attachments[0], 1, 1, 4, GL_RGBA8, GL_COLOR_ATTACHMENT0);
+  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &color);
+  attachment(r->attachments[1], 1, 1, 4, GL_DEPTH_COMPONENT24, GL_DEPTH_ATTACHMENT);
+  glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &depth);
+  return color == 4 && depth == 4 &&
+         glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
 static const char *setup(Renderer *r) {
   r->display = acquire();
@@ -178,12 +203,20 @@ static const char *setup(Renderer *r) {
   glEnable(GL_DEPTH_TEST);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   glDisable(GL_DITHER);
-  GLint max = 0;
-  glGetIntegerv(GL_MAX_SAMPLES, &max);
-  r->samples = max >= 4 ? 4 : 1;
   glGenFramebuffers(1, &r->fbo);
   glGenFramebuffers(1, &r->output);
   glGenRenderbuffers(3, r->attachments);
+  const char *failure = status();
+  if (failure)
+    return failure;
+  r->samples = supportsFour(r) ? 4 : 1;
+  GLenum error = glGetError();
+  if (error == GL_INVALID_OPERATION || error == GL_INVALID_VALUE)
+    r->samples = 1;
+  else if (error == GL_OUT_OF_MEMORY)
+    return "OpenGL out of memory";
+  else if (error != GL_NO_ERROR)
+    return "OpenGL sampling probe failed";
   return status();
 }
 const char *mk3_open(void **out, int count, int *samples) {
@@ -248,13 +281,6 @@ const char *mk3_map(void *handle, int part, int slot, int w, int h,
   const char *error = status();
   leave(r);
   return error;
-}
-static void attachment(GLuint name, int w, int h, int samples, GLenum format,
-                       GLenum slot) {
-  glBindRenderbuffer(GL_RENDERBUFFER, name);
-  glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples == 1 ? 0 : samples,
-                                   format, w, h);
-  glFramebufferRenderbuffer(GL_FRAMEBUFFER, slot, GL_RENDERBUFFER, name);
 }
 const char *mk3_begin(void *handle, int w, int h, const float *clear) {
   Renderer *r = handle;
