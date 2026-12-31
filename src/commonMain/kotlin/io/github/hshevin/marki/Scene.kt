@@ -135,10 +135,7 @@ open class Scene(
 
     /** Effective subject for the current scope, shared by painting and control registration. */
     @FrameworkApi
-    fun scoped(subject: String?): String? {
-        val prefix = scope ?: return subject
-        return if (subject == null) prefix else "${prefix.length}:$prefix$subject"
-    }
+    fun scoped(subject: String?): String? = scopedSubject(scope, subject)
 
     /** Collect descriptions during this draw only. Normal frames allocate no description list. */
     fun describeControls(draw: () -> Unit): List<ControlInfo> {

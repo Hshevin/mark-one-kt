@@ -208,5 +208,8 @@ internal fun Ui.measuredControl(
             val painter = ControlDraw(this, key, at, style, background, status, open, clipped = skin == null)
             if (skin == null) scene.inside(at) { painter.run(draw) } else painter.run(draw)
             register(key, at)
-        }))
+        }).also {
+            // Collection neighbours remain REVEAL-only. Their visible rows use the reader order.
+            if (enabled && listId == null) it.tabs = TabBranch(key, role, subject)
+        })
 }

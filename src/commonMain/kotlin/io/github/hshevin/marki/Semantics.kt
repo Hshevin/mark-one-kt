@@ -126,7 +126,7 @@ internal class SemanticTree {
             parents[info.id] = serial
             active[serial] = entry
             if (move != null && move.id == info.id && entry.owner === move.owner && move.owner.live &&
-                entry.hit != null && info.enabled && !info.offscreen && Act.FOCUS in info.acts) {
+                (entry.hit != null || info.slider) && info.enabled && !info.offscreen && Act.FOCUS in info.acts) {
                 focus = serial
             }
             nodes.add(SemanticNode(serial, info, parent))

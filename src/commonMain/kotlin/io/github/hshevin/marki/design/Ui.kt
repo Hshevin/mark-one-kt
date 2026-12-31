@@ -13,7 +13,7 @@ class Ui internal constructor(
 ) {
     internal fun add(node: Node) {
         reserve(node.id, node.component)
-        container.children += node
+        container.append(node)
     }
 
     internal fun reserve(id: String, type: String) = registry.register(id, type, container)

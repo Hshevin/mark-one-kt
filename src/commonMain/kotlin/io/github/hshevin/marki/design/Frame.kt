@@ -18,7 +18,9 @@ internal class Frame(
 
     fun absolute(box: Rect) = box.translate(area.x, area.y)
 
-    fun paint(node: Node, parent: String?, background: Rgba) = clipped(viewport) {
+    fun paint(node: Node, parent: String?, background: Rgba, nestedScrolls: Boolean = false) = clipped(viewport) {
+        if (scene.acceptsInput && state.host != null && (port.scrollable || nestedScrolls))
+            node.tabs?.let { state.input.tabs(TabLayout(it, port, scene.scoped(null))) }
         visit(node, parent, background)
     }
 
@@ -185,6 +187,9 @@ internal class Frame(
     // identity being painted now, including the list owning a row. Labels and indices may move.
     private fun matchesFocus(id: String, role: Role, subject: String?, listId: String?): Boolean {
         if (listId != null && state.input.acceptsFocus(scene, listId, id)) return true
+        val pending = state.binding.destination as? TabStop
+        if (pending != null && listId == null && pending.id == id && pending.role == role &&
+            pending.subject == scene.scoped(subject) && state.binding.acceptFocus(scene, pending, id)) return true
         val node = focus ?: return false
         val old = node.info
         if (old.id != id || old.role != role || old.parent != listId || old.subject != scene.scoped(subject)) return false

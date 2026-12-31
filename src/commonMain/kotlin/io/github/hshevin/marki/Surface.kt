@@ -454,7 +454,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Only the current native editor may report confirmed text. */
     fun changed(token: Int, text: String) = editor.changed(token, text)
 
-    fun finishText() { focused = null }
+    internal fun acceptFieldMove(move: FocusMove) = editor.acceptMove(move)
+
+    fun finishText() {
+        if (access.move?.field != null) access.cancelMove()
+        focused = null
+    }
 
     // A native menu can run a nested event loop. Never enter it twice or reinterpret a blocked
     // Control-click as a primary press against the old layout.
@@ -634,6 +639,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
         val fieldCommand = event.name == "enter" || event.name == "escape"
         val tab = event.name == "tab" && !event.command && !event.alt
+        if (access.move?.field != null && !tab) {
+            if (event.name == "escape") access.cancelMove()
+            if (fieldCommand || event.name == "space") return true
+        }
         val modal = access.modal
         if (modal || fieldCommand && focused != null || tab && keyboardNavigation) {
             val prior = editor.request

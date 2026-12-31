@@ -104,9 +104,15 @@ internal class Node(
     val draw: Frame.(Node, Rect, Rgba) -> Unit = { _, _, _ -> },
 ) {
     val children = mutableListOf<Node>()
+    fun append(node: Node) {
+        children += node
+        node.tabs?.let { tabs?.append(it) }
+    }
+
     var layoutMotion: LayoutMotion? = null
     var layer: GroupLayer? = null
-    var field: TextField? = null
+    var tabs: TabBranch? = if (group != null) TabBranch(id) else null
+    val field get() = tabs?.field
     var register: (Frame.(Node, Rect) -> Unit)? = null
     var regionLayout: RegionLayout? = null
 
@@ -212,6 +218,7 @@ internal class Node(
         memo?.changed = true
         memo?.arranged = null
         bounds = at
+        tabs?.place(at, layer, layoutMotion != null)
         val result = arrangement
         if (result != null) {
             val scope = LayoutPlacement(children, at)

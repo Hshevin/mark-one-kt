@@ -61,6 +61,10 @@ fun Ui.scrollArea(
     val plan = ScrollPlan(node, name, scroll)
     reserve(plan.content.id, "ScrollContent")
     group.scroll = plan
+    checkNotNull(node.tabs).apply {
+        this.scroll = plan.scroll
+        append(checkNotNull(plan.content.tabs))
+    }
     node.register = { _, at -> bind(key, at, ScrollInput(state, key, scroll)) }
     registry.deferScroll(scroll) { scene, state ->
         require(scroll !== state.scroll) { "The page already owns this ScrollState" }
@@ -89,8 +93,8 @@ internal class ScrollPlan(val node: Node, val name: String, val scroll: ScrollSt
  * each actual movement before deciding what its parent still needs to reveal. */
 internal class ScrollPort(
     val scroll: ScrollState, val box: Rect, val outer: ScrollPort? = null, val contentId: String? = null,
+    private val offset: Double = scroll.offset,
 ) {
-    private val offset = scroll.offset
     val scrollable: Boolean get() = scroll.maximum > 0 || outer?.scrollable == true
 
     fun reveal(top: Double, bottom: Double): Boolean {

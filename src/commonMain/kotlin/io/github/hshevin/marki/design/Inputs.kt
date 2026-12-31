@@ -50,7 +50,7 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
             label(id, display, edit.outset(-1.0), face,
                 if (placeholder) colors.muted else colors.text, colors.surface, Overflow.ELLIPSIS)
         }
-    }).also { it.field = field })
+    }).also { it.tabs = TabBranch(id, Role.FIELD, field = field) })
 }
 
 private class ListBinding(

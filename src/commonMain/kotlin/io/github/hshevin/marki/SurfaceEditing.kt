@@ -118,6 +118,39 @@ internal class SurfaceEditing(
         focus(field, initial)
     }
 
+    private fun order() = surface.regions.tabOrder(fields.map { (field, placement) ->
+        TabEntry(placement.owner, placement.id, field)
+    }, fields = true)
+
+    /** A scroll is not an editing session. Wait for a fresh, clipped native
+     * placement before granting the field commands or a native token. */
+    fun acceptMove(move: FocusMove) {
+        val stop = move.destination as TabStop
+        val field = stop.field ?: return
+        val placement = fields[field] ?: return
+        if (request != null || !move.owner.live || placement.owner !== move.owner ||
+            placement.id != stop.id || placement.subject != stop.subject || access.coveredByHost ||
+            surface.regions.pendingLayer || peer.composing || !surface.open) return
+        serial++
+        request = EditRequest(field, false)
+        selectOnAttach = move.selectAll
+        updates.focusChanged()
+    }
+
+    private fun reveal(entry: TabEntry, selectAll: Boolean): Boolean {
+        val owner = entry.owner ?: return false
+        val stop = entry.stop ?: return false
+        if (peer.composing || !surface.canAct || !surface.regions.canMoveFocus(owner)) return true
+        if (entry.reveal?.invoke() != true && access.move?.field == null && !surface.staleBindings) return stop.field !in fields
+        surface.nativeViews?.releaseFocus()
+        finishText()
+        if (focused != null || !surface.canAct || !surface.regions.canMoveFocus(owner)) return true
+        access.requestField(owner, stop, selectAll)
+        surface.refreshActions()
+        if (focused === stop.field && placed == null) arrange()
+        return true
+    }
+
     private fun canFocus(field: TextField, selectAll: Boolean): Boolean {
         if (selectAll && peer.composing) return false
         updates.measureIfNeeded()
@@ -131,8 +164,16 @@ internal class SurfaceEditing(
 
     private fun focus(
         field: TextField, initial: Placement?, selectAll: Boolean = false, active: (() -> Boolean)? = null,
+        declared: TabEntry? = null,
     ) {
         if (!surface.open) return
+        if (initial == null && active == null && surface.regions.hasTabProvider) {
+            val entry = declared ?: order().firstOrNull { it.field === field }
+            if (entry != null && reveal(entry, selectAll)) return
+            // Preserve pre-layout requests for embedded editors. A settled
+            // declaration cannot grant an absent field any commands.
+            if (entry == null && !surface.staleBindings && field !in fields) return
+        }
         // Keep an already published target distinct from a new, pre-layout focus request.
         // Ending another edit can synchronously unmount the page selected by Tab or a reader.
         // An explicit, host-positioned editor may have been present only because its
@@ -249,23 +290,25 @@ internal class SurfaceEditing(
 
     /** Null means that the page or the application owns the remaining shortcut. */
     fun key(event: Key, tab: Boolean, fieldCommand: Boolean, content: SurfaceContent): Boolean? {
-        val field = focused
+        val waiting = access.move?.field
+        val field = waiting ?: focused
         if (tab && (field != null || surface.keyboardNavigation || access.modal)) {
             // An embedded editor may already have focus before its first frame replaces the old Tab order.
-            if (field != null && field !== coveredField && surface.relayout == null && (surface.staleBindings || field !in fields))
+            if (waiting == null && field != null && field !== coveredField && surface.relayout == null &&
+                (surface.staleModel || field !in fields))
                 return placed == null || !field.multiline
-            if (surface.staleBindings && !surface.refreshActions()) return field != null || access.modal
-            if (fields.size == 1 && field != null && field in fields) return !field.multiline
-            if (fields.isEmpty() && field != null && surface.relayout != null) {
+            val ready = !surface.staleBindings || waiting == null && surface.refreshActions()
+            if (!ready && surface.staleModel) return field != null || access.modal
+            val list = order()
+            if (list.size == 1 && field != null && field in fields) return !field.multiline
+            if (list.isEmpty() && field != null && surface.relayout != null) {
                 finishText()
                 return true
             }
-            if (fields.isNotEmpty()) {
-                val list = fields.keys.toList()
-                val current = list.indexOf(field)
-                val next = if (current == -1 && event.shift) list.lastIndex
-                    else (current + if (event.shift) -1 else 1).mod(list.size)
-                focus(list[next])
+            val next = list.nextTab(event.shift) { it.field === field }
+            if (next != null) {
+                if (!ready && next.stop == null) return field != null || access.modal
+                focus(checkNotNull(next.field), null, declared = next)
                 return true
             }
         }

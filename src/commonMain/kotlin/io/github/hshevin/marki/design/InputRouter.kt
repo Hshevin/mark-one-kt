@@ -68,6 +68,7 @@ internal class InputRoute(
 }
 
 private class Routes {
+    var tabs: TabLayout? = null
     val entries = mutableMapOf<String, InputRoute>()
     val fields = mutableMapOf<TextField, InputRoute>()
     val descendants = mutableMapOf<String, InputRoute>()
@@ -80,12 +81,13 @@ private class Routes {
         descendants.clear()
         wheel.clear()
         layer = null
+        tabs = null
     }
 }
 
 /** Double-buffer registration, not the handlers' mutable models. A synchronous callback
  * can replace or clear this page. In that case never bubble into the old parent. */
-internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionInput, FocusTraversal {
+internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionInput, FocusTraversal, TabTraversal {
     override val hasSelection get() = active != null
     override val hasPriority get() = priority() != null || current.layer != null
     override val keyCandidate get() = hasPriority || state.scroll.maximum > 0 || current.entries.values.any { it.target.keyboard }
@@ -111,7 +113,11 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     private var revision = 0L
     var collecting = false
         private set
-    val retained get() = current.entries.isNotEmpty() || current.layer != null
+    fun tabs(layout: TabLayout) { next.tabs = layout }
+    override fun tabStops(fields: Boolean, visit: (TabStop, () -> Boolean) -> Unit) {
+        if (!collecting && visible != null && current.layer?.exiting != true) current.tabs?.visit(fields, visit)
+    }
+    val retained get() = current.tabs != null || current.entries.isNotEmpty() || current.layer != null
 
     fun begin() { collecting = true }
     fun bind(route: InputRoute) {

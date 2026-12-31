@@ -10,7 +10,9 @@ class TabRevealTest {
         var body: Ui.() -> Unit = {}
         var selected = false
         lateinit var ui: UiState
-        override val layoutCanvas = MeasuredCanvas()
+        override val layoutCanvas: Canvas = object : Canvas by MeasuredCanvas(), TextMeasurementCanvas {
+            override val textMeasurementKey = Any()
+        }
         val window = if (!standalone) null else Window(DesignSystem().options("tabs", "Tabs"), this) {
             ui = UiState(it, animate = false)
             object : WindowContent {
@@ -210,5 +212,80 @@ class TabRevealTest {
             assertFalse(p.surface.keyboardNavigationActive, change)
             assertNull(p.surface.access.move)
         }
+    }
+
+    @Test fun delayedFieldsUseOnlyTheLastConfirmedPlacement() {
+        for (change in listOf("keep", "remove", "blur", "subject", "dialog")) Page().use { p ->
+            p.surface.keyboardNavigation = true
+            var changed = false
+            p.body = {
+                form("f", "Form", subject = if (changed && change == "subject") "new" else "old", onSubmit = { fail() }) {
+                    fields.forEachIndexed { i, f -> if (!changed || change != "remove" || i != 4) field(f) }
+                }
+                dialog("d", changed && change == "dialog", "Other", onDismiss = {}) {}
+            }
+            p.paint()
+            p.surface.focus(fields.first())
+            p.paint()
+            p.surface.refreshForInput = null
+            repeat(4) { p.key("tab") }
+            p.key("enter")
+            changed = true
+            if (change == "blur") p.surface.blur()
+            p.paint()
+            assertSame(if (change == "keep") fields[4] else null, p.surface.editing, change)
+        }
+    }
+
+    @Test fun idleFramesKeepCachedMeasurementAndPaintOnlyTheViewport() = Page().use { p ->
+        var measured = 0
+        var draws = 0
+        p.surface.keyboardNavigation = true
+        p.body = {
+            region("cached", Unit) {
+                repeat(1024) { i ->
+                    control("c$i", "Item $i", size = size, measure = {
+                        measured++
+                        ControlSize(60.0, 40.0)
+                    }, onPress = {}) { draws++ }
+                }
+            }
+        }
+        p.paint()
+        val work = measured
+        val tree = p.surface.semantics
+        assertEquals(3, draws)
+        repeat(3) {
+            draws = 0
+            p.paint()
+            assertEquals(3, draws)
+            assertEquals(work, measured)
+            assertEquals(tree, p.surface.semantics)
+        }
+        p.key("f6")
+        p.key("tab", true)
+        p.paint()
+        assertEquals("cached/c1023", p.focus()?.id)
+    }
+
+    @Test fun virtualListUsesOnlyPublishedRows() = Page().use { p ->
+        var reads = 0
+        p.surface.keyboardNavigation = true
+        p.body = {
+            list("rows", "Rows", 1_000_000, size = Size(height = 120.0)) { i ->
+                reads++
+                ListRow("r$i", "Row $i") {}
+            }
+        }
+        p.paint()
+        val ids = p.surface.semantics.nodes.filter { Act.FOCUS in it.info.acts && !it.info.offscreen }.map { it.info.id }
+        assertTrue(ids.size in 2..6)
+        p.key("f6")
+        for (id in ids + ids.first()) {
+            p.paint()
+            assertEquals(id, p.focus()?.id)
+            p.key("tab")
+        }
+        assertTrue(reads < 100)
     }
 }

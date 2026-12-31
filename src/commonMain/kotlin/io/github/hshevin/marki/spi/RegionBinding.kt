@@ -113,3 +113,21 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
         previous?.retire()
     }
 }
+
+/** Optional layout order. No scene, hits or actions are needed to reveal a declared stop. */
+@FrameworkApi
+interface TabTraversal {
+    fun tabStops(fields: Boolean, visit: (TabStop, () -> Boolean) -> Unit)
+}
+
+@FrameworkApi
+class TabStop(
+    val id: String, val role: Role, val subject: String?, val field: TextField?,
+)
+
+@FrameworkApi
+fun scopedSubject(prefix: String?, subject: String?): String? = when {
+    prefix == null -> subject
+    subject == null -> prefix
+    else -> "${prefix.length}:$prefix$subject"
+}

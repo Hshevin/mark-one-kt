@@ -1,9 +1,13 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.TabStop
+
 /** One destination per surface. No borrowed scene, callback or previous hit. */
 internal class FocusMove(val owner: InputOwner, val destination: Any) {
     var id: String? = null
     var activate = false
+    val field get() = (destination as? TabStop)?.field
+    var selectAll = false
 }
 
 /** Coordinates focus and native notifications without retaining a drawing context. */
@@ -96,7 +100,9 @@ internal class SurfaceAccess(
         if (moved != null) {
             move = null
             val serial = controls.focusedSerial
-            if (serial == null || moved.id == null || !moved.owner.live) {
+            if (moved.field != null) {
+                surface.acceptFieldMove(moved)
+            } else if (serial == null || moved.id == null || !moved.owner.live) {
                 navigating = false
             } else if (moved.activate && !surface.needsFrame) {
                 // An embedding host without synchronous display can deliver Enter
@@ -210,6 +216,12 @@ internal class SurfaceAccess(
         old.id = null
         move = null
         navigating = false
+    }
+
+    fun requestField(owner: InputOwner, stop: TabStop, selectAll: Boolean) {
+        leave()
+        move = FocusMove(owner, stop).also { it.selectAll = selectAll }
+        surface.invalidateContent()
     }
 
     fun requestMove(owner: InputOwner, destination: Any, reveal: () -> Unit): Boolean {
@@ -344,7 +356,13 @@ internal class SurfaceAccess(
         }
         val moving = move
         val activating = event.name == "enter" || event.name == "space"
-        if (!surface.refreshActions() || !navigable) {
+        val stepping = event.name == "tab" || event.name == "f6"
+        val ready = surface.refreshActions()
+        val pending = move?.destination as? TabStop
+        // A focus-only invalidation leaves declaration order usable. Never
+        // dispatch a press from that order while a new layout is outstanding.
+        val advance = stepping && !surface.staleModel && (pending != null || !surface.staleBindings)
+        if ((!ready && !advance) || !navigable) {
             if (moving != null && activating && move === moving && !surface.staleModel) {
                 moving.activate = true
                 return true
@@ -359,22 +377,40 @@ internal class SurfaceAccess(
         // A removed, replaced or disabled destination must not fall through to
         // whichever action now happens to be first, selected or under a modal.
         if (moving != null && !navigating) return true
-        val order = snapshot.nodes.filter { Act.FOCUS in it.info.acts && !it.info.offscreen && it.info.role != Role.FIELD }
-        if (order.isEmpty() || event.name == "escape") {
-            finishNavigation(explicit = event.name == "escape")
-            return !modal || event.name != "escape"
+        val visible = snapshot.nodes.filter { Act.FOCUS in it.info.acts && !it.info.offscreen && it.info.role != Role.FIELD }
+        if (event.name == "escape") {
+            finishNavigation(explicit = true)
+            return !modal
         }
-        val current = order.indexOfFirst { it.serial == (controls.focusedSerial ?: snapshot.focus) }
-        val index = when (event.name) {
-            "tab", "f6" -> if (current < 0) { if (event.shift) order.lastIndex else 0 }
-                else (current + if (event.shift) -1 else 1).mod(order.size)
-            "enter", "space" -> {
-                order.getOrNull(current)?.let { perform(it.serial, Act.PRESS, null) }
+        val focus = controls.focusedSerial ?: snapshot.focus
+        if (!stepping) {
+            if (!activating) return false
+            visible.firstOrNull { it.serial == focus }?.let { perform(it.serial, Act.PRESS, null) }
+            return true
+        }
+        val order = surface.regions.tabOrder(visible.map {
+            TabEntry(surface.inputOwner(it.serial), it.info.id, serial = it.serial)
+        }, fields = false)
+        // F6 enters at the current viewport, including after manual scrolling.
+        val entry = if (event.name == "f6" && visible.none { it.serial == focus }) {
+            if (event.shift) order.lastOrNull { it.serial != null } else order.firstOrNull { it.serial != null }
+        } else null
+        val next = entry ?: order.nextTab(event.shift) {
+            if (pending != null) it.owner === move?.owner && it.id == pending.id else it.serial != null && it.serial == focus
+        }
+        if (next == null) {
+            finishNavigation(explicit = false)
+            return true
+        }
+        val stop = next.stop
+        if (stop != null && next.owner != null) {
+            val changed = next.reveal?.invoke() == true
+            if (changed || pending != null || next.serial == null || !ready) {
+                requestMove(next.owner, stop) {}
                 return true
             }
-            else -> return false
         }
-        perform(order[index].serial, Act.FOCUS, null)
+        if (next.serial != null) perform(next.serial, Act.FOCUS, null)
         return true
     }
 

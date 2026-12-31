@@ -2,6 +2,7 @@ package io.github.hshevin.marki
 
 import io.github.hshevin.marki.spi.RegionBinding
 import io.github.hshevin.marki.spi.FocusTraversal
+import io.github.hshevin.marki.spi.TabTraversal
 
 /** A single table per surface, shared by measured windows and host-painted views.
  * Only a completed layout can withdraw an absent region. An explicit clear is immediate.
@@ -93,6 +94,38 @@ internal class SurfaceRegions(private val surface: Surface) {
         if (collecting || surface.inputCovered || find(owner) == null) return false
         if (surface.hasModal) return surface.access.navigable && surface.modalInput === owner
         return priority() == null
+    }
+
+    val hasTabProvider get() = current.any { it.owner.live && it.receiver is TabTraversal }
+
+    /** Merge layout-only stops around their visible neighbours. Keep native
+     * fields and dynamically published items in their original relative order. */
+    fun tabOrder(visible: List<TabEntry>, fields: Boolean): List<TabEntry> {
+        val result = visible.toMutableList()
+        var cursor = 0
+        for (slot in current) {
+            val provider = slot.receiver as? TabTraversal ?: continue
+            if (!canMoveFocus(slot.owner)) continue
+            val mounted = visible.filter { it.owner === slot.owner }.associateBy { it.id }
+            val missing = mutableListOf<TabEntry>()
+            provider.tabStops(fields) { stop, reveal ->
+                val entry = mounted[stop.id]
+                if (entry == null) missing += TabEntry(slot.owner, stop.id, stop.field, stop = stop, reveal = reveal)
+                else {
+                    entry.stop = stop
+                    entry.reveal = reveal
+                    if (missing.isNotEmpty()) {
+                        result.addAll(result.indexOf(entry), missing)
+                        missing.clear()
+                    }
+                }
+            }
+            val end = result.indexOfLast { it.owner === slot.owner }
+            if (end >= 0) cursor = end + 1
+            result.addAll(cursor, missing)
+            cursor += missing.size
+        }
+        return result
     }
 
     fun moveFocus(owner: InputOwner, event: Key, from: SemanticNode?, destination: Any?): Boolean {
