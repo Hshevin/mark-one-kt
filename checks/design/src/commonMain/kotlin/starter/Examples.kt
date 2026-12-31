@@ -397,8 +397,9 @@ fun Ui.exampleSplitView(ratio: Double, preview: (Double) -> Unit, save: (Double)
 
 // 原生标题栏与声明共用同一个快照。宿主在处理拖放前重新核对源文档与目标。
 fun Ui.exampleDocumentTabs(tabs: DocumentTabs, select: (String) -> Unit, close: (String) -> Unit,
-    move: (String, Int) -> Unit, drop: (DocumentDrop) -> Unit) {
-    documentTabs("documents", "全部文档", tabs, onSelect = select, onClose = close, onMove = move, onDrop = drop)
+    move: (String, Int) -> Unit, drop: (DocumentDrop) -> Unit, drag: (DocumentDrop?) -> Unit) {
+    documentTabs("documents", "全部文档", tabs, onSelect = select, onClose = close, onMove = move,
+        onDrop = drop, onDrag = drag)
 }
 
 // anchor 使用当前页面视口坐标。批注与聚焦的字段都由应用持有。

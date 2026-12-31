@@ -65,6 +65,8 @@ fun windowsChanged(change: DocumentChange<Shell, Page>) {
 
 [WinDocumentWindow.create](../src/mingwX64Main/kotlin/io/github/hshevin/marki/documents/WinDocumentWindow.kt) 使用应用已注册的窗口类、样式和像素尺寸。`handle` 供原有 WNDPROC、D2D 绘制会话和 `WinView` 使用。`show()` 显示或还原窗口，前台焦点由操作系统决定。后台窗口可以 `show(false)`。应用继续处理消息泵和 `WM_CLOSE`。同窗重排不必更换绘制会话。跨窗时取消手势、结束编辑并调用 `WinView.attach(newHandle)`。销毁前先解绑视图和绘制资源，再在所有者线程调用 `destroy()`。框架不会发出 `WM_QUIT`。
 
+自绘标题栏在 `onDrag` 中将表面坐标转换为屏幕坐标查找目标窗口，再转为目标窗口的局部坐标，用 `insertionAt` 求下标并传给 `insertion`。拖动结束时 `onDrag(null)` 清除提示，释放时在 `onDrop` 中重新核对窗口和下标后调用 `DocumentWindows.move`。
+
 ## 验证
 
 ```sh

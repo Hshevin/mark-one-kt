@@ -99,6 +99,45 @@ class DocumentGeometryTest {
         assertEquals(listOf(doc.id), calls)
     }
 
+    @Test fun insertionUsesFullPitchesAndExcludesTheCaptionAndOuterEdges() {
+        val box = Rect(8.25, 5.5, 390.75, 33.5)
+        val strip = DocumentTabs(tabs.take(3), null, reserved = 16.5).bounds(box)
+        fun at(x: Double) = strip.insertionAt(Pt(x, box.y))
+        assertNull(at(8.24))
+        assertEquals(0, at(8.25))
+        assertEquals(0, at(70.62))
+        assertEquals(1, at(70.625))
+        assertEquals(1, at(131.0))
+        assertEquals(2, at(195.375))
+        assertEquals(3, at(382.49))
+        assertNull(at(382.5))
+        assertNull(strip.insertionAt(Pt(box.x, box.y - .01)))
+        assertNull(strip.insertionAt(Pt(box.x, box.bottom)))
+        assertEquals(2, DocumentTabs(tabs.take(2), null).bounds(area).insertionAt(area.topLeft + Pt(600.0, 1.0)))
+        val empty = DocumentTabs(emptyList(), null, insertion = 0)
+        assertEquals(0, empty.bounds(area).insertionAt(area.center))
+        assertNull(empty.bounds(area.copy(w = 0.0)).insertionAt(area.topLeft))
+        for (invalid in listOf(-1, tabs.size + 1))
+            assertFailsWith<IllegalArgumentException> { DocumentTabs(tabs, null, insertion = invalid) }
+    }
+
+    @Test fun compactInsertionDistinguishesTheCurrentDocumentFromTheEndOfTheList() {
+        val compact = DocumentTabs(tabs, tabs[4].id, reserved = 50.0).bounds(area)
+        fun at(x: Double) = compact.insertionAt(Pt(x, area.y))
+        assertEquals(4, at(8.0))
+        assertEquals(4, at(167.99))
+        assertEquals(5, at(168.0))
+        assertEquals(5, at(327.99))
+        assertEquals(10, at(328.0))
+        assertEquals(10, at(567.99))
+        assertNull(at(568.0))
+        assertEquals(10, DocumentTabs(tabs, null).bounds(area).insertionAt(area.topLeft))
+        assertEquals(10, DocumentTabs(tabs, tabs[0].id).bounds(area.copy(w = 30.0)).insertionAt(area.topLeft))
+        assertEquals(8.0, compact.insertionLine(4)?.left)
+        assertEquals(326.0, compact.insertionLine(5)?.centerX)
+        assertEquals(364.0, compact.insertionLine(10)?.centerX)
+    }
+
     @Test fun invalidIdentitiesAndMetricsAreRejected() {
         assertFailsWith<IllegalArgumentException> { DocumentTab(" ", "Empty id") }
         assertFailsWith<IllegalArgumentException> { DocumentTabs(listOf(tabs[0], tabs[0].copy(title = "Other")), null) }

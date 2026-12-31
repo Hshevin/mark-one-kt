@@ -19,6 +19,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     internal val capturedLayer get() = held?.inLayer == true
     private var updatingPreview: Hit? = null
     internal val previewTrack get() = held?.previewTrack == true && !interrupted
+    internal val lostPreview get() = held?.let { it.previewTrack && (interrupted || missingTrackedTarget(it)) } == true
     internal val previewChange get() = updatingPreview != null && held === updatingPreview
     internal val retiredPress get() = held?.owner?.live == false
     val hovering get() = over != null

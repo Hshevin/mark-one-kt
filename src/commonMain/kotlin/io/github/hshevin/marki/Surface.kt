@@ -98,6 +98,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             val batch = results
             results = parent
             batch?.finish(error == null && open, original = error)
+            // A removed preview must clear its feedback even if the pointer stays still.
+            if (error == null && open && controls.lostPreview) cancelPointer()
             cursor.refresh()
         }
     }

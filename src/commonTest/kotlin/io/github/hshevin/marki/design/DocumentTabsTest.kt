@@ -99,6 +99,131 @@ class DocumentTabsTest {
         assertEquals(2, drops.size)
     }
 
+    @Test fun dragSurvivesSelectionAndRedrawAndClearsBeforeDropping() = ReaderHost().use { h ->
+        var selected = "2"
+        val events = mutableListOf<DocumentDrop?>()
+        val drops = mutableListOf<DocumentDrop>()
+        h.body = {
+            documentTabs("docs", "All", DocumentTabs(items, selected), onSelect = { selected = it }, onClose = {},
+                onDrag = { events += it }, onDrop = { assertNull(events.last()); drops += it })
+        }
+        h.paint()
+        val from = h.node("docs/tab.0").info.at.center
+        val to = h.node("docs/tab.1").info.at.center
+        val outside = Pt(22.5, -91.25)
+        h.surface.press(from)
+        assertEquals("0", selected)
+        h.paint()
+        h.surface.move(from + Pt(3.99, 0.0))
+        assertTrue(events.isEmpty())
+        val start = from + Pt(4.0, 0.0)
+        h.surface.move(start)
+        assertEquals(DocumentDrop("0", "0", start, false), events.single())
+        h.paint()
+        h.surface.move(to)
+        assertEquals(DocumentDrop("0", "1", to, false), events.last())
+        h.paint()
+        h.surface.release(outside)
+        val end = DocumentDrop("0", null, outside, true)
+        assertEquals(end, drops.single())
+        assertEquals(listOf(end, null), events.drop(2))
+    }
+
+    @Test fun dragAloneIgnoresClicksAndClearsOnceOnInterruption() = ReaderHost().use { h ->
+        val events = mutableListOf<DocumentDrop?>()
+        var shown = true
+        h.body = {
+            if (shown) documentTabs("docs", "All", DocumentTabs(items, "0"),
+                onSelect = {}, onClose = {}, onDrag = { events += it })
+        }
+        h.paint()
+        val at = h.node("docs/tab.0").info.at.center
+        val to = at + Pt(6.0, 0.0)
+        h.surface.press(at)
+        h.surface.release(at + Pt(2.0, 0.0))
+        assertTrue(events.isEmpty())
+        repeat(4) { mode ->
+            h.paint()
+            h.surface.press(at)
+            h.surface.move(to)
+            h.paint()
+            when (mode) {
+                0 -> assertTrue(h.key("escape"))
+                1 -> h.surface.cancelPointer()
+                2 -> {
+                    h.surface.release(to)
+                    h.paint()
+                }
+                else -> { shown = false; h.paint() }
+            }
+            assertNull(events.last())
+            h.surface.release(to)
+            h.surface.cancelPointer()
+            assertEquals(listOf(DocumentDrop("0", "0", to, false), null), events)
+            events.clear()
+        }
+    }
+
+    @Test fun dragAndReorderShareCaptureAndEscapeRestoresTheOriginalIndex() = ReaderHost().use { h ->
+        var order = items
+        val moves = mutableListOf<Int>()
+        val events = mutableListOf<DocumentDrop?>()
+        h.body = {
+            documentTabs("docs", "All", DocumentTabs(order, "0"), onSelect = {}, onClose = {},
+                onMove = { id, index ->
+                    moves += index
+                    order = order.toMutableList().apply { add(index, removeAt(indexOfFirst { it.id == id })) }
+                }, onDrag = { events += it }, onDrop = { fail("cancelled") })
+        }
+        h.paint()
+        val from = h.node("docs/tab.0").info.at.center
+        val to = h.node("docs/tab.2").info.at.center
+        h.surface.press(from)
+        h.surface.move(to)
+        h.paint()
+        assertEquals("0", order.last().id)
+        assertTrue(h.key("escape"))
+        h.surface.release(to)
+        assertEquals(listOf(2, 0), moves)
+        assertEquals(items, order)
+        assertEquals(listOf(DocumentDrop("0", "2", to, false), null), events)
+    }
+
+    @Test fun insertionPaintsOverCustomTabsWithoutChangingTargetsOrSemantics() = ReaderHost().use { h ->
+        val fills = mutableListOf<Rect>()
+        val recording = TestCanvas()
+        val canvas = object : Canvas by MeasuredCanvas(recording) {
+            override fun fill(box: Rect, color: Rgba) {
+                if (color == Scheme.light.accent) fills += box.translate(recording.origin.x, recording.origin.y)
+            }
+        }
+        fun paint(index: Int?) {
+            fills.clear()
+            h.surface.frame(1.25) { hits, over, pressed ->
+                val scene = Scene(canvas, Scheme.light, 1.25, hits, over, pressed)
+                h.surface.describe(scene, h.area) {
+                    h.ui.paint(scene, h.area, Theme(false)) {
+                        documentTabs("docs", "All", DocumentTabs(items, "0", insertion = index),
+                            onSelect = {}, onClose = {}, drawTab = { _, _ -> fill(bounds, background) })
+                    }
+                }
+            }
+        }
+        paint(null)
+        assertTrue(fills.isEmpty())
+        val targets = h.surface.targets.map { it.id to it.at }
+        val nodes = h.surface.semantics.nodes.map { it.info.id to it.info.at }
+        val strip = h.node("docs").info.at
+        for (index in 0..items.size) {
+            paint(index)
+            val line = fills.single()
+            assertEquals(if (index == 0) strip.x else strip.x + index * strip.w / 3 - 3, line.x)
+            assertEquals(strip.copy(x = line.x, w = 2.0), line)
+            assertEquals(targets, h.surface.targets.map { it.id to it.at })
+            assertEquals(nodes, h.surface.semantics.nodes.map { it.info.id to it.info.at })
+        }
+    }
+
     @Test fun overflowUsesFullCollectionIndicesAndListsAllDocuments() = ReaderHost().use { host ->
         val many = List(100) { DocumentTab("doc-$it", "Very long ".repeat(16) + it) }
         var selected = "doc-98"

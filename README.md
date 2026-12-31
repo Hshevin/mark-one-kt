@@ -192,6 +192,7 @@ fun openFilesWindow(options: WindowOptions) = runWindow(options) { Files() }
 用 [documentTabs](docs/design/components/DocumentTabs.md) 声明标签栏。每次增删、改名、换序或切换选择后，用当前文档列表和选中 ID 构造 `DocumentTabs`。ID 须稳定且唯一，标题可以相同。标签栏不依赖工作区。
 
 - 方向键移动焦点，空格选择。关闭操作按文档 ID 执行。拖动换位用 `onMove`，跨窗释放用 `onDrop`。
+- 跨窗拖动时，应用把 `onDrag` 的位置转成屏幕坐标找到目标窗口，再用目标窗口的局部坐标调用 `bounds(area).insertionAt(point)`，将结果传给 `insertion` 显示提示线。收到 `null` 时清除提示，在 `onDrop` 中按释放位置重新定位并调用 `DocumentWindows.move`。
 - `DocumentTabStyle` 控制宽度、间隙和关闭图标。窄窗显示选中项和列表按钮。给原生标题栏控件预留的宽度传 `reserved`。
 - 自管标题栏用同一快照的 `bounds(area)` 查询标签、关闭位置、列表按钮和可拖动空白。宿主接管手势时调用 `surface.cancelPointer()` 或 `controls.cancel()`。详见[旧控件迁移表](docs/design/migration.md)。
 

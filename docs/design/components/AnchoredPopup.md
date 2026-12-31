@@ -48,4 +48,4 @@ anchor 使用当前页面视口坐标。批注与聚焦的字段都由应用持�
 ./marki inspect AnchoredPopup --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/AnchoredPopup.kt#L6) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L405) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/AnchoredPopup.kt#L6) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L406) · [组件索引](README.md) · [接入指南](../README.md)

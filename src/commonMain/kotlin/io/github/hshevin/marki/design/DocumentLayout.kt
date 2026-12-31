@@ -27,11 +27,12 @@ data class DocumentTabStyle(
 /** Snapshot shared by the declaration and the native caption hit test. */
 class DocumentTabs(
     tabs: List<DocumentTab>, val selected: String?, val style: DocumentTabStyle = DocumentTabStyle(),
-    val reserved: Double = 0.0, val forceCompact: Boolean = false,
+    val reserved: Double = 0.0, val forceCompact: Boolean = false, val insertion: Int? = null,
 ) {
     val items = tabs.toList()
     private val current = items.indexOfFirst { it.id == selected }
     init {
+        require(insertion == null || insertion in 0..items.size)
         require(reserved.isFinite() && reserved >= 0)
         require(items.map { it.id }.toSet().size == items.size) { "Duplicate document ID" }
     }
@@ -40,7 +41,7 @@ class DocumentTabs(
         val width = (area.w - reserved).coerceAtLeast(0.0)
         val strip = area.copy(w = width)
         if (items.isEmpty() || width <= 0 || area.h <= 0 || !area.right.isFinite() || !area.bottom.isFinite())
-            return DocumentTabBounds(strip, emptyList(), null, false)
+            return DocumentTabBounds(strip, emptyList(), null, false, items.size, 0.0)
         val compact = forceCompact || items.size > 1 && width / items.size < style.minPitch
         val menu = compact && items.size > 1
         val more = if (menu) minOf(width, style.overflowWidth) else 0.0
@@ -59,7 +60,8 @@ class DocumentTabs(
             val close = if (tab.closable) minOf(style.closeWidth, box.w) else 0.0
             DocumentTabSlot(tab.id, index, box, if (close > 0) box.copy(x = box.right - close, w = close) else null)
         }
-        return DocumentTabBounds(strip, visible, if (menu) area.copy(x = area.x + pitch, w = more) else null, compact)
+        return DocumentTabBounds(strip, visible, if (menu) area.copy(x = area.x + pitch, w = more) else null,
+            compact, items.size, pitch)
     }
 }
 
@@ -67,11 +69,36 @@ class DocumentTabSlot internal constructor(val id: String, val index: Int, val b
 
 class DocumentTabBounds internal constructor(
     private val strip: Rect, val visible: List<DocumentTabSlot>, val overflow: Rect?, val compact: Boolean,
+    private val count: Int, private val pitch: Double,
 ) {
     fun tabAt(point: Pt) = visible.lastOrNull { strip.covers(point) && it.bounds.covers(point) }
     fun draggable(point: Pt) = strip.covers(point) && overflow?.covers(point) != true && tabAt(point) == null
+
+    /** Index in the full list before inserting a document from another window. */
+    fun insertionAt(point: Pt): Int? {
+        if (!strip.covers(point)) return null
+        for (slot in visible) {
+            if (point.x < slot.bounds.left + pitch / 2) return slot.index
+        }
+        val current = visible.singleOrNull()
+        return if (current != null && overflow != null && point.x < overflow.left) current.index + 1 else count
+    }
+
+    internal fun insertionLine(index: Int): Rect? {
+        if (strip.w <= 0 || strip.h <= 0) return null
+        val previous = visible.lastOrNull { it.index < index }
+        val center = when {
+            overflow != null && index == count && previous?.index != count - 1 -> overflow.right
+            previous == null -> strip.left
+            else -> (previous.bounds.right + previous.bounds.left + pitch) / 2
+        }
+        val width = minOf(2.0, strip.w)
+        val x = (center - width / 2).coerceIn(strip.left, maxOf(strip.left, strip.right - width))
+        return strip.copy(x = x, w = width)
+    }
+
     private fun Rect.covers(p: Pt) = p.x >= left && p.x < right && p.y >= top && p.y < bottom
 }
 
-/** Surface coordinates at release. A null target outside the row lets the host offer a new window. */
+/** Surface coordinates during a drag or at release. A null target outside the row lets the host offer a new window. */
 data class DocumentDrop(val id: String, val target: String?, val point: Pt, val outside: Boolean)

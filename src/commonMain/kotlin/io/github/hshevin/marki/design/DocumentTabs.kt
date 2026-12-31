@@ -3,11 +3,12 @@ package io.github.hshevin.marki.design
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.spi.*
 
-/** 显示文档和关闭操作。窄窗列出当前文档和全部文档菜单。方向键移动焦点，空格选择，拖动时 onMove 报告目标索引，取消时回报原索引。drawTab 只绘制，关闭按钮隐藏时仍可用键盘和读屏操作。 */
+/** 显示文档和关闭操作。窄窗列出当前文档和全部文档菜单。方向键移动焦点，空格选择，拖动时 onMove 报告目标索引，取消时回报原索引。onDrag 报告拖动位置，结束时在 onDrop 前传回 null。drawTab 只绘制，关闭按钮隐藏时仍可用键盘和读屏操作。 */
 fun Ui.documentTabs(
     id: String, name: String, tabs: DocumentTabs, size: Size = Size.Natural,
     onSelect: (String) -> Unit, onClose: (String) -> Unit, onDrop: ((DocumentDrop) -> Unit)? = null,
     onMove: ((id: String, index: Int) -> Unit)? = null,
+    onDrag: ((DocumentDrop?) -> Unit)? = null,
     drawTab: (ControlDraw.(DocumentTab, DocumentTabClose?) -> Unit)? = null,
 ) {
     require(name.isNotBlank())
@@ -16,7 +17,7 @@ fun Ui.documentTabs(
     val group = Group(documentPolicy(tabs, height))
     group.collection = list
     val path = ids.scope(id)
-    val draggable = onDrop != null || onMove != null
+    val draggable = onDrop != null || onMove != null || onDrag != null
     val row = Node(list.id, "DocumentTabs", theme, size, group)
     row.layer = GroupLayer(MotionPose.Identity)
     val order = ControlEntry(list.id, revision = tabs.items.map { it.id })
@@ -66,7 +67,7 @@ fun Ui.documentTabs(
             body.register = { _, box ->
                 action(member, box, doc.title, selected, doc.title, member, { onSelect(doc.id) }, null, null)
                 if (draggable && box.w > 0 && box.h > 0)
-                    registerDrop(drag, box, tabs, order.box, index, onSelect, onMove, onDrop)
+                    registerDrop(drag, box, tabs, order.box, index, onSelect, onMove, onDrag, onDrop)
             }
             children.add(body)
             if (doc.closable) {
@@ -91,6 +92,9 @@ fun Ui.documentTabs(
                 icon(Icon.DOWN, bounds, paint.ink)
             }
         }
+        if (tabs.insertion != null) add(Node(ids["insertion"], "DocumentInsertion", theme, Size.Natural) { node, at, _ ->
+            if (at.w > 0 && at.h > 0) ink { fill(at, node.theme.palette.accent) }
+        })
     }
 }
 
@@ -100,6 +104,7 @@ private fun documentPolicy(tabs: DocumentTabs, height: Double) = LayoutPolicy { 
     val boxes = buildList<Rect?> {
         for (index in tabs.items.indices) add(byIndex[index]?.bounds)
         if (tabs.items.size > 1) add(slots.overflow)
+        if (tabs.insertion != null) add(slots.insertionLine(tabs.insertion))
     }
     boxes.forEachIndexed { i, box -> scope.measure(i, box?.w ?: 0.0) }
     LayoutResult(height) {
@@ -135,38 +140,60 @@ private fun ControlDraw.paintDocument(doc: DocumentTab, close: DocumentTabClose?
 
 private fun ControlRegistration.registerDrop(
     key: String, box: Rect, tabs: DocumentTabs, row: Rect, index: Int, select: (String) -> Unit,
-    move: ((String, Int) -> Unit)?, drop: ((DocumentDrop) -> Unit)?,
+    move: ((String, Int) -> Unit)?, drag: ((DocumentDrop?) -> Unit)?, drop: ((DocumentDrop) -> Unit)?,
 ) {
     val owner = state
     val offset = origin
     val doc = tabs.items[index]
     val pitch = minOf(tabs.style.maxPitch, (row.w - tabs.reserved) / tabs.items.size)
     val reorder = move != null && tabs.items.size > 1 && !tabs.forceCompact && pitch >= tabs.style.minPitch
+    // Controls retains the original preview callbacks for the entire press, across redraws.
     var pressedAt: Pt? = null
-    var last = Pt.ZERO
+    var last: DocumentDrop? = null
+    var geometry: DocumentTabBounds? = null
     var position = index
-    var dragging = false
+    fun endDrag() {
+        pressedAt = null
+        last = null
+        if (geometry == null) return
+        geometry = null
+        drag?.invoke(null)
+    }
     fun relocate(to: Int) {
         if (position == to) return
         position = to
         move?.invoke(doc.id, to)
         owner.invalidate()
     }
-    preview(key, doc.title, box, doc.id, cancel = { relocate(index) }, finish = {
-        if (dragging && drop != null) {
-            drop(DocumentDrop(doc.id, tabs.bounds(row).tabAt(last)?.id, last + offset, !row.contains(last)))
+    preview(key, doc.title, box, doc.id, cancel = {
+        endDrag()
+        relocate(index)
+    }, finish = {
+        val destination = last
+        endDrag()
+        if (destination != null && drop != null) {
+            drop(destination)
             owner.invalidate()
         }
     }) { point ->
         val start = pressedAt
-        last = point
         if (start == null) {
             pressedAt = point
             select(doc.id)
             owner.invalidate()
         } else {
-            if (start.distanceTo(point) >= 4.0) dragging = true
-            if (dragging && reorder && kotlin.math.abs(point.y - row.centerY) <= row.h) {
+            if (geometry == null && start.distanceTo(point) < 4.0) return@preview
+            val bounds = geometry ?: tabs.bounds(row).also { geometry = it }
+            if (drag != null || drop != null) {
+                val at = point + offset
+                // Release also samples the pointer, often at the exact last move.
+                if (last?.point != at) {
+                    val next = DocumentDrop(doc.id, bounds.tabAt(point)?.id, at, !row.contains(point))
+                    last = next
+                    drag?.invoke(next)
+                }
+            }
+            if (geometry != null && reorder && kotlin.math.abs(point.y - row.centerY) <= row.h) {
                 // Original press coordinates remain stable across host reorders.
                 val to = kotlin.math.floor(index + (point.x - start.x) / pitch + .5).toInt()
                 relocate(to.coerceIn(tabs.items.indices))
