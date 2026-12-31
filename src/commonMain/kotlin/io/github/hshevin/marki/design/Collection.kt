@@ -47,6 +47,16 @@ fun Ui.collectionItem(
     }
 }
 
+/** 自行测量并绘制整行。保留测量、事件和绘图参数的位置，局部命中与宿主自绘使用上方的完整签名。 */
+public fun Ui.collectionItem(
+    id: String, name: String, index: Int, enabled: Boolean = true, selected: Boolean = false,
+    hint: String? = null, subject: String? = null, size: Size = Size.Natural,
+    measure: ControlMeasure.() -> ControlSize, onPress: ControlAction.() -> Unit,
+    onKey: (ControlAction.(Key) -> Boolean)? = null, onWheel: ((dx: Double, dy: Double) -> Boolean)? = null,
+    draw: ControlDraw.() -> Unit,
+) = collectionItem(id, name, index, enabled, selected, hint, subject, size, measure, onPress, onKey, onWheel,
+    hit = null, custom = null, draw = draw)
+
 /** 只读集合行。可分列绘制，读屏只描述一条完整名称。行不参与点击和焦点遍历，屏外相邻行只提供滚入操作。 */
 fun Ui.collectionText(
     id: String, name: String, index: Int, hint: String? = null, subject: String? = null, size: Size = Size.Natural,
