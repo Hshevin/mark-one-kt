@@ -152,33 +152,13 @@ window.chooseDirectory("打开目录") { path ->
 
 `scene.curve` 绘制三次贝塞尔曲线，`segment` 绘制直线。`labelWidth` 与 `fixedWidth` 分别测量普通文字和等宽文字的首行宽度。传入与 `label` 或 `fixed` 一致的字号和粗体选项，返回值使用逻辑单位。原生窗口在实际绘制和重绘前的输入布局中都可以测量。自定义 `Canvas` 若未实现测量会返回 `null`。混合中文和英文时请测量实际字符串，系统可能为部分字符换用其他字体。
 
-[SplitPane](src/commonMain/kotlin/io/github/hshevin/marki/SplitPane.kt) 每帧计算两块区域。应用保存期望尺寸，调用 `handle` 登记分隔条并接收新尺寸。`Axis.HORIZONTAL` 表示沿水平方向调整左右两栏。上下两栏用 `Axis.VERTICAL`。先画内容，再登记分隔条，使拖动区域优先接收指针事件。
+用 [splitView](docs/design/components/SplitView.md) 声明两栏，`Axis.HORIZONTAL` 左右排列，`Axis.VERTICAL` 上下排列。分隔条占用独立宽度，`ratio` 表示第一栏在剩余空间中的比例。拖动时用 `onPreview` 更新画面，松开时用 `onCommit` 保存偏好。取消会传回按下前的比例，窗口过小时按两侧最小尺寸压缩。自绘内容放进两侧的 `custom`，参见[独立消费端](checks/consumer/src/commonMain/kotlin/consumer/Main.kt)。
 
 `runWindow`、`MacView` 和 `GtkView` 自动为可调整的分隔条显示系统光标。左右两栏显示左右双箭头，上下两栏显示上下双箭头。拖动中保留原方向。松开或取消后按当前位置重新命中。没有调整空间、受到裁剪或被弹层遮住的分隔条不请求光标。
 
 自管指针的宿主在分发事件和重新布局后查询 `controls.resizeCursor(at)` 或 `surface.resizeCursor(at)`，传入本地逻辑坐标。`winView.resizeCursor(at)` 接收宿主客户区的逻辑坐标，宿主负责 [`WM_SETCURSOR`](https://learn.microsoft.com/en-us/windows/win32/menurc/wm-setcursor) 和捕获中的指针移动。返回的 `Axis` 表示移动方向，`null` 时恢复宿主自己的光标。不要替换原生文本框或非客户区的光标。
 
-```kotlin
-// sidebar 与 pan 放在 WindowContent 中，跨帧复用。
-private var sidebar = 216.0
-private val pan = ScrollState()
-
-override fun paint(scene: Scene, bounds: Rect) {
-    val panes = SplitPane(bounds, Axis.HORIZONTAL, sidebar, minFirst = 150.0, minSecond = 240.0)
-    scene.label("导航", panes.first, center = true)
-    val row = "0123456789  ".repeat(20)
-    scene.inside(panes.second) {
-        val width = scene.fixedWidth(row) ?: 0.0
-        pan.layout(width, panes.second.w)
-        scene.fixed(row, Rect(-pan.offset, 0.0, width + 1, 24.0))
-        pan.bar(scene, "row-scroll", "横向滚动", Rect(0.0, 28.0, panes.second.w, 12.0),
-            Axis.HORIZONTAL, window::invalidate)
-    }
-    panes.handle(scene, "split", "调整侧栏宽度") { sidebar = it; window.invalidate() }
-}
-```
-
-`preferred` 是第一栏的期望宽度或高度。窗口太小时，两栏按各自最小尺寸的比例分配，恢复空间后再采用期望尺寸。需要保存比例时，在传入及回调处分别乘除可用长度。按 Esc 或丢失捕获会恢复拖动开始前的期望值。每个方向各用一个 `ScrollState`，通过 `scroll(dx)` 或 `scroll(dy)` 传递相应的滚轮位移。
+自管布局可用 `SplitLayout.bounds(area, ratio)` 查询两栏与分隔条的矩形。滚动位置用独立的 `ScrollState` 保存。
 
 ## 系统打开和拖入本地文件
 
@@ -209,34 +189,11 @@ fun openFilesWindow(options: WindowOptions) = runWindow(options) { Files() }
 
 需要管理多窗口、跨窗迁移或保存否决时，使用 [DocumentWindows 与三端原生入口](docs/document-windows.md)。应用可以沿用自己的事件循环和绘制会话。
 
-用 [TabStrip](src/commonMain/kotlin/io/github/hshevin/marki/TabStrip.kt) 计算一帧的只读几何。传入标签条可用的 `Rect`、按宿主顺序排列的 `List<TabItem>` 和当前文档 ID。每次增删、改名、换序、切换或调整尺寸后重新计算。ID 须非空白且唯一，标题可以相同。无需创建 `Workspace` 或启用停靠。
+用 [documentTabs](docs/design/components/DocumentTabs.md) 声明标签栏。每次增删、改名、换序或切换选择后，用当前文档列表和选中 ID 构造 `DocumentTabs`。ID 须稳定且唯一，标题可以相同。标签栏不依赖工作区。
 
-```kotlin
-val style = TabStripStyle(minPitch = 80.0, maxPitch = 180.0, compactMaxPitch = 260.0, gap = 3.0)
-val strip = TabStrip(bar, tabs, selectedId, style, forceCompact = narrow)
-if (scene.describing) scene.describe(ControlInfo("tabs", bar, "文档", Role.LIST))
-for ((index, slot) in strip.visible.withIndex()) {
-    val tab = slot.item
-    scene.label(tab.title, slot.label, strong = slot.selected)
-    scene.item("tab/${tab.id}", slot.bounds, tab.title, selected = slot.selected, parent = "tabs",
-        index = if (strip.compact) tabs.indexOf(tab) else index,
-        count = tabs.size, subject = tab.id) { select(tab.id) }
-    slot.close?.let { box ->
-        scene.label("×", box, center = true)
-        scene.item("close/${tab.id}", box, "关闭${tab.title}", role = Role.BUTTON, subject = tab.id) { close(tab.id) }
-    }
-}
-strip.overflow?.let { box ->
-    scene.label("▾", box, center = true)
-    scene.item("tabs/list", box, "切换文档", role = Role.BUTTON) { showList(box) }
-}
-```
-
-- 示例中的 `select`、`close` 和 `showList` 由宿主提供。列表从全部标签生成，可用 `UiState.showMenu` 或系统菜单。用 `TabItem.closable` 控制该帧是否为关闭按钮留位。操作前按稳定 ID 复核文档。
-- 独立窗口中按 F6 进入控件导航，Tab 或 Shift+Tab 切换，空格或 Enter 执行，Esc 退出。换序后焦点跟随原标签，隐藏或关闭后不会移给占用原位置的按钮。若关闭按钮在按住时消失，即使松开前又恢复显示，`Controls` 也会取消这次点击。嵌入时由宿主分发快捷键，标签条本身不拦截键盘。
-- 标签等宽。`pitch` 是相邻起点的距离，包含末尾的 `gap`，`slot.bounds` 排除间隔。普通模式按可用宽度平分，步长上限为 `maxPitch`。多项平分后不足 `minPitch` 或传入 `forceCompact = true` 时进入紧凑模式。
-- 多项紧凑模式会从传入区域内预留 `overflowWidth` 给列表按钮。当前项最多占 `compactMaxPitch`，剩余空间不足 `minPitch` 或当前 ID 已失效时只留列表。单项不生成列表，仍按 `closable` 提供关闭按钮。空列表没有热区。
-- 宿主自管输入时，用同一逻辑坐标系调用 `strip.hit(at)`。只有 `TabHit.Body(id)` 可作为原生拖动起点。`TabHit.Close(id)` 优先于主体，`TabHit.Overflow` 打开列表，间隔和空白返回 `null`。宿主接管已按下的手势时调用 `surface.cancelPointer()` 或 `controls.cancel()`。标签条不持有指针、文档或窗口，也不会重排、拆分或关闭任何内容。
+- 方向键移动焦点，空格选择。关闭操作按文档 ID 执行。拖动换位用 `onMove`，跨窗释放用 `onDrop`。
+- `DocumentTabStyle` 控制宽度、间隙和关闭图标。窄窗显示选中项和列表按钮。给原生标题栏控件预留的宽度传 `reserved`。
+- 自管标题栏用同一快照的 `bounds(area)` 查询标签、关闭位置、列表按钮和可拖动空白。宿主接管手势时调用 `surface.cancelPointer()` 或 `controls.cancel()`。详见[旧控件迁移表](docs/design/migration.md)。
 
 ## 菜单、列表与滚动
 

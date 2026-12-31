@@ -70,7 +70,7 @@ fun openEditor(options: WindowOptions, allowDocking: Boolean = false) = runWindo
 
 - `panel` 的 ID 是持久化身份，标题可以翻译或改名。ID 在同一工作区内唯一、非空白，最多 256 个 UTF-16 代码单元。最多声明 256 个面板。每个窗口中的内容控件 ID 也应唯一，建议加上面板前缀。框架保留 `<工作区 ID>/dock/` 前缀。
 - `Dock.left/right/top/bottom` 从相应边缘量取首选宽度或高度。省略第二个参数会包住原有布局，提供较早声明的面板 ID 只分割它所在的区域。`Dock.Tab("layers")` 加到它的标签组，默认选择组内最先声明的标签。`Dock.Floating(Rect(...))` 相对工作区左上角定位。`visible = false` 初始关闭。
-- `minWidth`、`minHeight` 是整块面板的最小尺寸，包含标签栏。组内取各面板最小值的上限。空间不足时沿用 `SplitPane` 的比例压缩，窗口放大后恢复首选值。浮窗显示位置限制在当前可用区域。
+- `minWidth`、`minHeight` 是整块面板的最小尺寸，包含标签栏。组内取各面板最小值的上限。空间不足时按两侧最小尺寸的比例压缩，窗口放大后恢复首选值。浮窗显示位置限制在当前可用区域。
 - `WorkspaceStyle(header = 32.0, accent = ...)` 控制外观。默认使用 `Scene.colors`，不需要额外主题依赖。`DockOptions(dragThreshold = 4.0, edge = 24.0, grip = 8.0)` 控制拖动启动距离、边缘热区和分隔条命中宽度。均使用逻辑单位。
 - 面板绘制收到原有 `Scene` 和从零开始的局部 `Rect`，内容会被裁剪。接收者 `PanelContext.window` 指向**当前宿主**。同窗重排复用编辑器。跨窗时先确认旧编辑器的文本，再在目标重新登记同一个字段后请求焦点。目标已经换焦、换布局或撤掉字段时放弃请求。跨原生窗口不迁移输入法组字、系统选区和原生撤销栈。
 - `center`、`panel` 接受可选的 `input = mySurfaceContent`。滚轮、未被控件接住的按压、中键手势和拖动使用面板内容坐标。拖动保留按下时的原点。面板隐藏或换窗会取消旧捕获。菜单和没有输入接收方的上层面板都会挡住下层。按键交给当前活动的内容，框架先处理编辑器、控件导航和菜单。

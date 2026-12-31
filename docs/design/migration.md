@@ -2,14 +2,42 @@
 
 在窗口外或窗口工厂里持有文档、选择、比例和字段。每次布局只读快照，回调按稳定 ID 核对当前窗口仍拥有该文档。
 
-| 原写法 | 设计层写法 |
+| 原接口 | 迁移写法 |
 | --- | --- |
-| `ListView` | 等高行用 [list](components/List.md)。自绘目录用 [scrollArea](components/ScrollArea.md) 和 [navigableCollection](components/NavigableCollection.md)。 |
-| `TabStrip`、`TabStripStyle` | [documentTabs](components/DocumentTabs.md) 读取 `DocumentTabs` 快照。配置 `DocumentTabStyle` 和右侧 `reserved`。标题可重复，ID 不可重复。 |
-| `SplitPane` | [splitView](components/SplitView.md) 先扣除固定宽度的分隔条，再按比例分配。水平轴并排，垂直轴上下排列。 |
-| `MenuState` | 工具栏用 [menuButton](components/MenuButton.md)，右键和程序菜单用 `UiState.showMenu`。 |
-| 长批注、F1 | 批注用 [anchoredPopup](components/AnchoredPopup.md)，居中的快捷键表用 [dialog](components/Dialog.md)。 |
-| `Scene.button` 和手填颜色 | [button](components/Button.md)、[iconButton](components/IconButton.md) 和 `theme.palette`。保留自绘部分用 [custom](components/Custom.md)。 |
+| `ListView` | 等高行用 [list](components/List.md)。自绘目录用 [scrollArea](components/ScrollArea.md)、[navigableCollection](components/NavigableCollection.md) 和 [collectionRows](components/CollectionRows.md)。 |
+| `TabStrip` | 用 [documentTabs](components/DocumentTabs.md) 声明标签栏，传入 `DocumentTabs` 快照。宿主通过同一快照的 `bounds(area)` 查询位置。 |
+| `TabStripStyle` | 用 `DocumentTabStyle`。紧凑宽度上限改为 `compactPitch`，关闭区域用 `closeWidth`，自绘标题用 `drawTab`。 |
+| `TabItem` | 用 `DocumentTab(id, title, closable)`，标题可重复，ID 唯一且稳定。 |
+| `TabSlot` | 从 `DocumentTabBounds.visible` 取 `DocumentTabSlot`，用 `index` 查快照中的原文档。 |
+| `TabHit` | 先判断 `overflow`，再用 `tabAt(point)` 查标签，区分标签内的 `close` 和主体。标题栏空白用 `draggable(point)`。 |
+| `SplitPane` | 用 [splitView](components/SplitView.md)。从可用长度扣除 `divider` 再换算比例，比例限制在 0 到 1。原生范围值也改用比例。 |
+| `MenuState` | 固定入口用 [menuButton](components/MenuButton.md)，上下文菜单用 `UiState.showMenu`。需要预先测量遮挡区时用 `ui.menuBounds(viewport)`。 |
+| `Scene.button` | 用 [button](components/Button.md) 或 [iconButton](components/IconButton.md)。自绘时单独绘制文字并用 `scene.item` 登记操作。 |
+| `Scene.submitButton` | 用 `scene.submitItem(id, area, name, field)` 登记当前编辑会话的完成操作，外观另画。 |
+| `Colors` | 设计层直接用 `theme.palette`。只用 Core 时可传 `SceneStyle(surface, text, accent)`，或采用默认配色。 |
+| `Scheme.colors()` | 直接传 `Scheme`，它已实现 `SceneStyle`。 |
+
+## 场景配色与完成编辑
+
+独立窗口用 `DesignSystem().options(...)`。自绘宿主将原来的底色、文字和强调色传给 `SceneStyle`，其余颜色按三色派生。需要精确匹配已有主题时用 `Scheme`。旧字段 `paper`、`secondary`、`hairline`、`strong`、`onStrong` 分别对应 `surface`、`muted`、`divider`、`accent`、`onAccent`。
+
+```kotlin
+import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
+
+fun readerScene(controls: Controls, canvas: Canvas, theme: Theme, scale: Double) =
+    controls.scene(canvas, theme.palette, scale)
+
+fun hostScene(controls: Controls, canvas: Canvas, paper: Rgba, ink: Rgba, accent: Rgba) =
+    controls.scene(canvas, SceneStyle(paper, ink, accent))
+
+fun Scene.done(box: Rect, field: TextField) {
+    label("完成", box, center = true)
+    submitItem("done", box, "完成", field)
+}
+```
+
+在活动字段所在的场景中登记完成操作。先读取原生编辑器的最后文字，再执行字段的 `onSubmit`。字段结束编辑或重新打开后，旧操作失效。
 
 ## 双文档和批注
 

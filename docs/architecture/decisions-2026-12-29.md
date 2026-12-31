@@ -124,3 +124,5 @@ Rhenium 使用原生桌面首页验证整页迁移。页面结构、交互、布
 同一交互维护两套外观和输入路径容易出现焦点、菜单和主题差异。移除公开的 `ListView`、`MenuState`、`Scene.button`、`Scene.submitButton` 和 `Colors`。等高列表用 `list`，自定义集合用 `navigableCollection`，菜单用 `menuButton` 或 `UiState.showMenu`。工作区自己计算分隔条几何，与设计层共用 Core 内部的菜单会话。
 
 自绘宿主用 `Scene.item` 登记操作，原生编辑完成用 `Scene.submitItem` 绑定当前会话。配色传 `theme.palette`。Core 的 `SceneStyle` 提供默认值，允许宿主只指定底色、文字和强调色。
+
+文档标签和分栏也只维护一份布局。移除 `TabStrip`、`TabStripStyle`、`TabItem`、`TabSlot`、`TabHit` 和 `SplitPane`。用 `documentTabs` 和 `splitView` 声明交互，自管窗口通过同一份 `DocumentTabs` 或 `SplitLayout` 查询几何。分隔条按比例调节，读屏方向取可见分隔条的方向。工作区保留自己的停靠约束。
