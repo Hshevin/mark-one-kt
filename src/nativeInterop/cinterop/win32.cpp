@@ -54,6 +54,15 @@ void marki_dispose(char *value) { free(value); }
 
 #include "winTarget.h"
 
+// UI Automation and text services call back into the window thread only when it is an STA.
+// In an MTA they use RPC threads and race with the UI. Enter once and stay until the thread
+// ends: rebuilding the apartment for each window or tab loses the published UIA providers.
+// A host that already chose an MTA keeps it.
+static void enterApartment() {
+    static thread_local bool entered;
+    if (!entered) entered = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+}
+
 struct Kit {
     KitEvents events;
     KitContext context;
@@ -61,7 +70,7 @@ struct Kit {
     void (*childClosed)(void *);
     HWND window, editor;
     HIMC canvasInput;
-    bool initializedApartment, editorHidden, firstPlacement;
+    bool editorHidden, firstPlacement;
     void *accessOwner, *access;
     KitAccessAction accessAction;
     ATOM kind;
@@ -416,7 +425,7 @@ struct Edit {
     void *owner;
     KitWinChange change;
     int token;
-    bool composing, readOnly, initialized;
+    bool composing, readOnly;
     wchar_t *label;
     IAccPropServices *properties;
     HFONT font;
@@ -490,7 +499,7 @@ static const MSAAPROPID editorNames[] = {
 static void labelEditor(HWND window, Edit *edit) {
     wchar_t *label = edit->label;
     edit->label = nullptr;
-    bool initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    enterApartment();
     IAccPropServices *props = nullptr;
     if (SUCCEEDED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER,
                                    IID_IAccPropServices, (void **)&props))) {
@@ -498,13 +507,8 @@ static void labelEditor(HWND window, Edit *edit) {
             if (editor(window) == edit) props->SetHwndPropStr(window, OBJID_CLIENT, CHILDID_SELF, name, label);
     }
     free(label);
-    if (editor(window) == edit) {
-        edit->initialized = initialized;
-        edit->properties = props;
-    } else {
-        release(props);
-        if (initialized) CoUninitialize();
-    }
+    if (editor(window) == edit) edit->properties = props;
+    else release(props);
 }
 static LRESULT CALLBACK editMessage(HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
     Edit *edit = (Edit *)ref;
@@ -525,7 +529,6 @@ static LRESULT CALLBACK editMessage(HWND window, UINT message, WPARAM wp, LPARAM
         if (edit->font) DeleteObject(edit->font);
         free(edit->label);
         release(edit->properties);
-        if (edit->initialized) CoUninitialize();
         free(edit);
     } else if (message == WM_IME_ENDCOMPOSITION && editor(window) == edit) {
         edit->composing = false;
@@ -1082,9 +1085,8 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
 
 void marki_run(void *window) {
     Kit *k = (Kit *)window;
-    // The standalone loop owns the UI apartment through the last native release.
-    if (!k->initializedApartment)
-        k->initializedApartment = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+    // Text services need the apartment before the first activation.
+    enterApartment();
     ShowWindow(k->window, SW_SHOW);
     UpdateWindow(k->window);
     MSG m;
@@ -1110,7 +1112,6 @@ void marki_destroy(void *window) {
     k->target.discard(k->drawing);
     release(k->drawing.d2d);
     release(k->drawing.write);
-    if (k->initializedApartment) CoUninitialize();
     free(k);
 }
 void marki_invalidate(void *window) {

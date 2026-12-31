@@ -168,7 +168,6 @@ class Tree : public Heap {
     void *owner;
     KitAccessAction callback;
     bool enabled = false;
-    bool initialized = false;
     void dispatch();
     friend struct Read;
 public:
@@ -401,7 +400,7 @@ LRESULT CALLBACK Tree::message(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR
 }
 
 bool Tree::bind() {
-    initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    enterApartment();
     return SetWindowSubclass(hwnd, message, (UINT_PTR)this, (DWORD_PTR)this);
 }
 
@@ -459,7 +458,6 @@ void Tree::disconnect() {
         for (int i = retired->count - 1; i >= 0; --i) forget(retired->nodes[i].provider);
     }
     retired->drop();
-    if (initialized) CoUninitialize();
 }
 
 UiaRect Read::bounds(HWND hwnd, const Node &item) const {
