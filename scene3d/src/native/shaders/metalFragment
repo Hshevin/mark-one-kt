@@ -1,0 +1,16 @@
+    return Out{clip,wp.xyz,normal,tangent,v[id].uv,v[id].color};
+}
+#define DX dfdx
+#define DY dfdy
+#define KILL discard_fragment()
+#define BASE maps[0].sample(s[0],uv)
+#define MR maps[1].sample(s[1],uv)
+#define NORMAL_TEX maps[2].sample(s[2],uv)
+#define EMIT maps[3].sample(s[3],uv)
+#define OCC maps[4].sample(s[4],uv)
+float srgb(float v) { return v<=0.0031308 ? v*12.92 : 1.055*pow(v,1.0/2.4)-0.055; }
+fragment float4 fs(Out i [[stage_in]], bool front [[front_facing]], constant float4 *q [[buffer(1)]],
+    array<texture2d<float>,5> maps [[texture(0)]], array<sampler,5> s [[sampler(0)]]) {
+    float3 pos=i.pos,n=i.n;
+    float4 color=i.color,t=i.t;
+    float2 uv=i.uv;

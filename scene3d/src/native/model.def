@@ -1,0 +1,6 @@
+package = io.github.hshevin.marki.scene3d.native
+headers = model.h
+headerFilter = model.h
+linkerOpts.osx = -framework Metal -framework Foundation
+linkerOpts.linux = -lEGL -lGL
+linkerOpts.mingw = -ld3d11 -ld3dcompiler_47

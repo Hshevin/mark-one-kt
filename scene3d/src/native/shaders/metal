@@ -1,0 +1,10 @@
+#include <metal_stdlib>
+using namespace metal;
+#define F2 float2
+#define F3 float3
+#define F4 float4
+struct Vertex { packed_float3 p,n; packed_float4 t; packed_float2 uv; packed_float4 color; };
+struct Out { float4 clip [[position]]; float3 pos,n; float4 t; float2 uv; float4 color; };
+vertex Out vs(uint id [[vertex_id]], device const Vertex *v [[buffer(0)]], constant float4 *q [[buffer(1)]]) {
+    float3 p=v[id].p, n=v[id].n;
+    float4 t=v[id].t;
