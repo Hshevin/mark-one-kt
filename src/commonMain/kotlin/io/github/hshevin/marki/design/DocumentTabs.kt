@@ -17,26 +17,7 @@ fun Ui.documentTabs(
     group.collection = list
     val path = ids.scope(id)
     val draggable = onDrop != null || onMove != null
-    val row = Node(list.id, "DocumentTabs", theme, size, group, draw = { node, at, background ->
-        for (slot in tabs.bounds(at).visible) {
-            val doc = tabs.items[slot.index]
-            val key = path["tab.${doc.id}"]
-            val drag = path["drag.${doc.id}"]
-            val status = control(key, true, doc.id == tabs.selected, Role.ITEM, doc.id, list.id)
-            val close = slot.close?.let { control(path["close.${doc.id}"], true, false, Role.BUTTON, doc.id) }
-            ink {
-                val hovered = status.hovered || close?.hovered == true || draggable && active(drag)
-                val face = status.copy(hovered = hovered, pressed = status.pressed || draggable && pressedId == drag)
-                val visible = tabs.style.closeVisibility == CloseVisibility.ALWAYS || hovered ||
-                    face.selected || close?.focused == true || close?.pressed == true
-                val button = if (visible && close != null) DocumentTabClose(
-                    checkNotNull(slot.close).translate(-slot.bounds.x, -slot.bounds.y), close) else null
-                control(key, slot.bounds, node.theme, background, face, false, true) {
-                    if (drawTab == null) paintDocument(doc, button) else drawTab(doc, button)
-                }
-            }
-        }
-    })
+    val row = Node(list.id, "DocumentTabs", theme, size, group)
     row.layer = GroupLayer(MotionPose.Identity)
     val order = ControlEntry(list.id, revision = tabs.items.map { it.id })
     row.controls = order
@@ -60,18 +41,38 @@ fun Ui.documentTabs(
             list.items[key] = member
             val drag = ids["drag.${doc.id}"]
             if (draggable) reserve(drag, "DocumentDrag")
-            val body = Node(key, "DocumentTab", theme, Size.Natural)
+            val closeKey = path["close.${doc.id}"]
+            val card = Node(ids["face.${doc.id}"], "DocumentTab", theme, Size.Natural,
+                Group(tabPolicy(tabs.style.closeWidth)), draw = paint@{ node, at, background ->
+                    if (at.w <= 0 || at.h <= 0) return@paint
+                    val status = control(key, true, selected, Role.ITEM, doc.id, list.id)
+                    val close = if (doc.closable) control(closeKey, true, false, Role.BUTTON, doc.id) else null
+                    ink {
+                        val hovered = status.hovered || close?.hovered == true || draggable && active(drag)
+                        val face = status.copy(hovered = hovered, pressed = status.pressed || draggable && pressedId == drag)
+                        val visible = tabs.style.closeVisibility == CloseVisibility.ALWAYS || hovered ||
+                            face.selected || close?.focused == true || close?.pressed == true
+                        val button = if (visible && close != null) DocumentTabClose(
+                            node.children[1].bounds.translate(-at.x, -at.y), close) else null
+                        control(node.id, at, node.theme, background, face, false, true) {
+                            if (drawTab == null) paintDocument(doc, button) else drawTab(doc, button)
+                        }
+                    }
+                })
+            add(card)
+            val children = child(card)
+            val body = Node(key, "DocumentSelect", theme, Size.Natural)
             body.controls = member
             body.register = { _, box ->
                 action(member, box, doc.title, selected, doc.title, member, { onSelect(doc.id) }, null, null)
                 if (draggable && box.w > 0 && box.h > 0)
                     registerDrop(drag, box, tabs, order.box, index, onSelect, onMove, onDrop)
             }
-            add(body)
+            children.add(body)
             if (doc.closable) {
-                val close = ControlEntry(ids["close.${doc.id}"], Role.BUTTON, doc.id)
+                val close = ControlEntry(closeKey, Role.BUTTON, doc.id)
                 val label = MarkIStrings.closeNamed(doc.title)
-                add(Node(close.id, "DocumentClose", theme, Size.Natural).also {
+                children.add(Node(close.id, "DocumentClose", theme, Size.Natural).also {
                     it.controls = close
                     it.register = { _, box ->
                         action(close, box, label, false, label, null, { onClose(doc.id) }, null, null)
@@ -97,16 +98,23 @@ private fun documentPolicy(tabs: DocumentTabs, height: Double) = LayoutPolicy { 
     val slots = tabs.bounds(Rect(0.0, 0.0, scope.width, height))
     val byIndex = slots.visible.associateBy { it.index }
     val boxes = buildList<Rect?> {
-        tabs.items.forEachIndexed { index, doc ->
-            val slot = byIndex[index]
-            add(slot?.bounds?.let { it.copy(w = it.w - (slot.close?.w ?: 0.0)) })
-            if (doc.closable) add(slot?.close)
-        }
+        for (index in tabs.items.indices) add(byIndex[index]?.bounds)
         if (tabs.items.size > 1) add(slots.overflow)
     }
     boxes.forEachIndexed { i, box -> scope.measure(i, box?.w ?: 0.0) }
     LayoutResult(height) {
         boxes.forEachIndexed { i, box -> place(i, box?.x ?: 0.0, 0.0, if (box == null) 0.0 else this.height) }
+    }
+}
+
+private fun tabPolicy(closeWidth: Double) = LayoutPolicy { scope ->
+    val close = if (scope.count == 2) minOf(closeWidth, scope.width) else 0.0
+    val body = scope.width - close
+    scope.measure(0, body)
+    if (scope.count == 2) scope.measure(1, close)
+    LayoutResult(0.0) {
+        place(0, 0.0, 0.0, height)
+        if (count == 2) place(1, body, 0.0, height)
     }
 }
 
