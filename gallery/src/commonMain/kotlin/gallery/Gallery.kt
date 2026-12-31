@@ -51,6 +51,7 @@ internal val examples = listOf(
     Example("CollectionText", "只读集合行", "左右两列组成一条读屏名称。滚动浏览，Tab 会跳过这些说明行。", Ui::exampleCollectionText),
     Example("Control", "自定义控件", "按实际字宽测量的提醒开关。点按或按空格切换，读屏可查询当前状态。", Ui::exampleControl),
     Example("RangeControl", "拖动数值", "拖动调整显示亮度，Esc 还原。按 F6 后用方向键微调，Home 和 End 跳到两端。", Ui::exampleRangeControl),
+    Example("SplitView", "可调分栏", "拖动分隔条，按 Esc 取消，双击等分。按 F6 后用方向键微调。", Ui::exampleSplitView),
     Example("InputGroup", "输入分组", "在搜索框按回车提交，按 Esc 结束编辑。未处理的操作继续交给外层。", Ui::exampleInputGroup),
     Example("Custom", "自绘区域", "用局部 Scene 继续绘制路径，并注册自己的命中区域。", Ui::exampleCustom),
 )

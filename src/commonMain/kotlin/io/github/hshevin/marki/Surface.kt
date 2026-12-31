@@ -535,7 +535,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (gesture || hit?.track != null && !hit.keepsEditor) finishText()
         if (!open || hit?.owner?.live == false) return
         down = if (middle) Button.MIDDLE else Button.PRIMARY
-        if (gesture) content.press(at, clicks, shift, middle, hit) else controls.press(at, clicks)
+        if (gesture) content.press(at, clicks, shift, middle, hit)
+        else if (controls.press(at, clicks) && !controls.pressed && down != null) {
+            // A double-click action completes on down. Consume its matching up too.
+            waitingForLayout = true
+        }
     }
 
     fun move(at: Pt) {

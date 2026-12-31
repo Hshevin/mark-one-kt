@@ -387,3 +387,10 @@ fun Ui.exampleNavigableCollection(files: List<String>, revision: Long, scroll: S
         }
     }
 }
+
+// 在声明外保留比例，预览只更新画面，提交时再保存。
+fun Ui.exampleSplitView(ratio: Double, preview: (Double) -> Unit, save: (Double) -> Unit) {
+    splitView("compare", "调整文档分栏", ratio, SplitLayout(minFirst = 96.0, minSecond = 96.0),
+        onPreview = preview, onCommit = save,
+        first = { title("title", "原文") }, second = { title("title", "译文") })
+}
