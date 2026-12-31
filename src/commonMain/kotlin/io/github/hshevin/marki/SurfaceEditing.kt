@@ -10,7 +10,7 @@ internal class EditRequest(val field: TextField, val transient: Boolean) : EditI
  * attached. The native token is never reused when a callback reopens the same TextField. */
 internal class SurfaceEditing(
     private val surface: Surface, private val peer: SurfacePeer, private val updates: SurfaceUpdates,
-    private val controls: Controls, private val access: SurfaceAccess,
+    private val controls: Controls, private val traversal: SurfaceTraversal,
 ) {
     private val fields get() = surface.controlTable.fields
     var density = 1.0
@@ -75,11 +75,11 @@ internal class SurfaceEditing(
         if (command != null) return hit.takeIf { request === command && !peer.composing && surface.canAct && hit.owner?.live != false }
         if (request == null) return hit.takeIf { surface.canAct && hit.owner?.live != false }
         val token = serial
-        val modal = access.modal
-        val modalOwner = access.modalOwner
+        val modal = traversal.modal
+        val modalOwner = traversal.modalOwner
         finishText()
         fun valid() = surface.canAct && token == serial && request == null && hit.owner?.live != false &&
-            modal == access.modal && modalOwner === access.modalOwner && !access.coveredByHost
+            modal == traversal.modal && modalOwner === traversal.modalOwner && !surface.inputCovered
         if (!valid()) return null
         if (!surface.staleModel && hit in surface.targets) return hit
         if (!surface.refreshActions() || !valid()) return null
@@ -121,7 +121,7 @@ internal class SurfaceEditing(
         val field = stop.field ?: return
         val placement = fields[field] ?: return
         if (request != null || !move.owner.live || placement.owner !== move.owner ||
-            placement.id != stop.id || placement.subject != stop.subject || access.coveredByHost ||
+            placement.id != stop.id || placement.subject != stop.subject || surface.inputCovered ||
             surface.regions.pendingLayer || peer.composing || !surface.open) return
         serial++
         request = EditRequest(field, false)
@@ -133,7 +133,7 @@ internal class SurfaceEditing(
         val owner = entry.owner ?: return false
         val stop = entry.stop ?: return false
         if (peer.composing || !surface.canAct || !surface.regions.canMoveFocus(owner)) return true
-        if (entry.reveal?.invoke(false) != true && access.move?.field == null) {
+        if (entry.reveal?.invoke(false) != true && traversal.move?.field == null) {
             // A freshly remounted visible editor already has its own placement,
             // even if detaching the old one requested another frame.
             if (stop.field in fields) return false
@@ -142,7 +142,7 @@ internal class SurfaceEditing(
         surface.nativeViews?.releaseFocus()
         finishText()
         if (focused != null || !surface.canAct || !surface.regions.canMoveFocus(owner)) return true
-        access.requestField(owner, stop, selectAll)
+        traversal.requestField(owner, stop, selectAll)
         surface.refreshActions()
         if (focused === stop.field && placed == null) arrange()
         return true
@@ -153,8 +153,8 @@ internal class SurfaceEditing(
         updates.measureIfNeeded()
         // Scene.modal() clears earlier registrations. Only its own fields remain.
         // A separate host overlay owns input outside this scene.
-        if (!surface.open || (surface.relayout != null || access.modal) && field !in fields) return false
-        return !selectAll || !access.coveredByHost
+        if (!surface.open || (surface.relayout != null || traversal.modal) && field !in fields) return false
+        return !selectAll || !surface.inputCovered
     }
 
     fun focusFromReader(field: TextField, active: (() -> Boolean)?) = focus(field, null, active = active)
@@ -177,7 +177,7 @@ internal class SurfaceEditing(
         // previous session was focused. A new programmatic request owns its own rectangle.
         val previous = fields[field]?.takeUnless {
             initial != null && focused == null && it.owner == null && surface.relayout == null &&
-                !access.modal && !access.coveredByHost
+                !traversal.modal && !surface.inputCovered
         }
         val requested = previous?.owner
         if (previous != null && surface.staleBindings && surface.staleModel && !surface.refreshActions()) return
@@ -197,7 +197,7 @@ internal class SurfaceEditing(
         if (previous != null && surface.staleModel && !surface.refreshActions()) return
         if (previous != null && fields[field] == null) return
         if (!surface.open || focused != null || !canFocus(field, selectAll) || active?.invoke() == false) return
-        access.leave()
+        traversal.leave()
         if (active?.invoke() == false || requested?.live == false) return
         // An embedded field already owns commands while waiting for its first placement.
         // A callback can finish and request the very same field again before either is painted.
@@ -287,15 +287,15 @@ internal class SurfaceEditing(
 
     /** Null means that the page or the application owns the remaining shortcut. */
     fun key(event: Key, tab: Boolean, fieldCommand: Boolean, content: SurfaceContent): Boolean? {
-        val waiting = access.move?.field
+        val waiting = traversal.move?.field
         val field = waiting ?: focused
-        if (tab && (field != null || surface.keyboardNavigation || access.modal)) {
+        if (tab && (field != null || surface.keyboardNavigation || traversal.modal)) {
             // An embedded editor may already have focus before its first frame replaces the old Tab order.
             if (waiting == null && field != null && field !== coveredField && surface.relayout == null &&
                 (surface.staleModel || field !in fields))
                 return placed == null || !field.multiline
             val ready = !surface.staleBindings || waiting == null && surface.refreshActions()
-            if (!ready && surface.staleModel) return field != null || access.modal
+            if (!ready && surface.staleModel) return field != null || traversal.modal
             val list = surface.controlTable.order(fieldsOnly = true)
             if (list.size == 1 && field != null && field in fields) return !field.multiline
             if (list.isEmpty() && field != null && surface.relayout != null) {
@@ -304,7 +304,7 @@ internal class SurfaceEditing(
             }
             val next = list.nextTab(event.shift) { it.field === field }
             if (next != null) {
-                if (!ready && next.stop == null) return field != null || access.modal
+                if (!ready && next.stop == null) return field != null || traversal.modal
                 focus(checkNotNull(next.field), null, declared = next)
                 return true
             }
@@ -342,16 +342,16 @@ internal class SurfaceEditing(
     /** A submit belongs to the editing session that accepted it. The final text and
      * onEnd may invalidate the layout, synchronously retire this owner or open another edit. */
     fun submit(action: EditRequest) {
-        if (!surface.canAct || request !== action || peer.composing || access.coveredByHost) return
+        if (!surface.canAct || request !== action || peer.composing || surface.inputCovered) return
         val field = action.field
         val original = fields[field]
         if (original != null && surface.staleModel) return
         val owner = original?.owner ?: placed?.owner
         val token = serial
-        val modal = access.modal
-        val modalOwner = access.modalOwner
+        val modal = traversal.modal
+        val modalOwner = traversal.modalOwner
         fun valid() = surface.canAct && serial == token && request == null && owner?.live != false &&
-            !access.coveredByHost && access.modal == modal && access.modalOwner === modalOwner
+            !surface.inputCovered && traversal.modal == modal && traversal.modalOwner === modalOwner
         finishText()
         if (!valid()) return
         if (original != null) {

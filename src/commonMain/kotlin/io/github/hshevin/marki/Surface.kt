@@ -65,12 +65,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal val versions get() = updates.versions
     private val controls = Controls(updates::controlRedraw, updates::feedback)
     internal val access = SurfaceAccess(this, controls, peer)
+    internal val traversal = SurfaceTraversal(this, controls, peer)
     private val hint = Hint(this)
     internal val cursor = ResizeCursor(this, controls)
     internal val regions = SurfaceRegions(this)
     internal val controlTable = ControlTable(regions, controls)
-    internal val hasModal get() = access.modal
-    internal val modalInput get() = access.modalOwner
+    internal val hasModal get() = traversal.modal
+    internal val modalInput get() = traversal.modalOwner
     internal fun inputOwner(serial: Long) = controls.target(serial, Act.FOCUS)?.owner
     private var drawing = false
     private var results: LayoutResults? = null
@@ -105,7 +106,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val timers = mutableSetOf<ViewTimer>()
     internal val frames get() = updates.frames
     private var closeHandlers: MutableSet<() -> Unit>? = null
-    private val editor = SurfaceEditing(this, peer, updates, controls, access)
+    private val editor = SurfaceEditing(this, peer, updates, controls, traversal)
     private enum class Button { PRIMARY, MIDDLE }
     private var down: Button? = null
     private var waitingForLayout = false
@@ -151,13 +152,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         set(value) {
             if (closed) return
             navigate = value
-            if (value) access.enable() else access.stopNavigation()
+            if (value) access.enable() else traversal.stopNavigation()
         }
 
     /** Live control traversal for embedded key routing. Includes collection
      * moves awaiting layout. Reader focus alone does not enter traversal.
      * Reading this value never requests a frame or rebuilds accessibility. */
-    val keyboardNavigationActive: Boolean get() = open && keyboardNavigation && access.navigationActive
+    val keyboardNavigationActive: Boolean get() = open && keyboardNavigation && traversal.navigationActive
 
     /** Called synchronously after F6 or Escape explicitly ends live, non-modal
      * control navigation. The host decides whether to return native focus.
@@ -228,7 +229,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         val restoreFields = editor.checkpoint()
         val receivers = regions.checkpoint
         val mark = results?.checkpoint ?: 0
-        val restoreModal = access.modalCheckpoint()
+        val restoreModal = traversal.modalCheckpoint()
         val restoreChildren = nativeViews?.checkpoint()
         return {
             if (!closed) {
@@ -266,6 +267,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         cursor.refresh()
         failure = failure.releasing {
             editor.retireInputs {
+                traversal.retireInputs()
                 access.retireInputs()
                 if (controls.retiredPress) cancelPointer()
             }
@@ -378,6 +380,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         nativeViews?.begin()
         clearFields()
         drawing = true
+        traversal.beginFrame()
         access.beginFrame()
         regions.begin()
         try {
@@ -391,7 +394,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             updates.abandon()
             controls.invalidateSemantics()
             controls.targets.clear()
-            access.cancelMove()
+            traversal.cancelMove()
             access.cancelPending()
             clearFields()
             nativeViews?.begin()
@@ -401,6 +404,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             // An explicit unmount survives a later sibling's failed declaration.
             if (retireAfterDraw) retireInputs()
         }
+        traversal.endFrame()
         access.endFrame()
     }
 
@@ -411,6 +415,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         clearFields()
         failure.cleanUp { cancelPointer() }
         failure.cleanUp { controls.clear() }
+        traversal.rejectFrame()
         failure.cleanUp { access.rejectFrame() }
         failure.cleanUp { nativeViews?.rejectFrame() }
         failure.cleanUp { editor.updateVisibility() }
@@ -458,7 +463,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal fun acceptFieldMove(move: FocusMove) = editor.acceptMove(move)
 
     fun finishText() {
-        if (access.move?.field != null) access.cancelMove()
+        if (traversal.move?.field != null) traversal.cancelMove()
         focused = null
     }
 
@@ -468,8 +473,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val contextBusy get() = pointerBusy || inContext
     // A context callback may present a menu, but never during composition or a captured press.
     internal fun canPresentPopup(replacing: InputOwner?) = !pointerBusy && !inputCovered &&
-        (!access.modal || replacing != null && access.modalOwner === replacing)
-    internal val contextBlocked get() = contextBusy || needsFrame || access.blocksContent
+        (!traversal.modal || replacing != null && traversal.modalOwner === replacing)
+    internal val contextBlocked get() = contextBusy || needsFrame || traversal.blocksContent
 
     /** Request a menu without capturing the pointer, activating a control or ending an edit.
      * A dirty embedded view must paint its next frame before a hit can be trusted. */
@@ -488,8 +493,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private fun currentPress(at: Pt): Boolean {
         if (!needsFrame) return true
         val before = targets.hitAt(at)
-        val modal = access.modal
-        if (!updates.allowPress(targets.isNotEmpty() || access.blocksContent) || modal != access.modal) return false
+        val modal = traversal.modal
+        if (!updates.allowPress(targets.isNotEmpty() || traversal.blocksContent) || modal != traversal.modal) return false
         val now = targets.hitAt(at)
         // A disappearing hit must not fall through into a document gesture. Equally, a
         // new control cannot take an earlier press on bare content. No old callback runs.
@@ -510,7 +515,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     private fun beginPress(at: Pt, clicks: Int, shift: Boolean, middle: Boolean) {
         hint.hide()
-        access.leave()
+        traversal.leave()
         if (!open) return
         if (!currentPress(at)) {
             if (!open) return
@@ -520,7 +525,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             return
         }
         val hit = if (middle) null else targets.hitAt(at)
-        if (hit == null && access.modal && access.modalOwner != null) {
+        if (hit == null && traversal.modal && traversal.modalOwner != null) {
             down = if (middle) Button.MIDDLE else Button.PRIMARY
             waitingForLayout = true
             return
@@ -596,21 +601,21 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (!open) return
         cursor.refresh(null)
         cancelPointer()
-        access.leave()
+        traversal.leave()
         regions.blur()
         content.blur()
     }
 
     /** Smooth deltas are logical units. Discrete wheel events use the same step on every platform. */
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean = false, steps: Boolean = false) {
-        access.cancelMove()
+        traversal.cancelMove()
         access.cancelPending()
         hint.hide()
         val unit = if (steps) 36.0 else 1.0
         if (!canAct) return
-        val modal = access.modal
-        if (!zoom && staleBindings && !refreshActions() && (targets.isNotEmpty() || access.blocksContent)) return
-        if (modal && !access.modal) return
+        val modal = traversal.modal
+        if (!zoom && staleBindings && !refreshActions() && (targets.isNotEmpty() || traversal.blocksContent)) return
+        if (modal && !traversal.modal) return
         if (canAct) regions.wheel(at, dx * unit, dy * unit, zoom, content)
     }
 
@@ -640,16 +645,16 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
         val fieldCommand = event.name == "enter" || event.name == "escape"
         val tab = event.name == "tab" && !event.command && !event.alt
-        if (access.move?.field != null && !tab) {
-            if (event.name == "escape") access.cancelMove()
+        if (traversal.move?.field != null && !tab) {
+            if (event.name == "escape") traversal.cancelMove()
             if (fieldCommand || event.name == "space") return true
         }
-        val modal = access.modal
+        val modal = traversal.modal
         if (modal || fieldCommand && focused != null || tab && keyboardNavigation) {
             val prior = editor.request
             val ready = refreshActions()
             if (fieldCommand && prior != null && prior !== editor.request) return true
-            if (modal && !access.modal && !event.command && !event.control && !event.alt) {
+            if (modal && !traversal.modal && !event.command && !event.control && !event.alt) {
                 // The menu may already have closed in its action and started cancellable
                 // work. Only a plain Escape can reach the now-current content. Do not
                 // replay activation or navigation against what was behind the menu.
@@ -661,11 +666,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
             if (!open || access.coveredByHost) return false
             // Menus keep their own keys. A field declared by the top layer uses the same
             // editor, field commands and Tab order as any other field.
-            if (access.modal && !editor.registeredFocus && !(tab && editor.hasFields) &&
-                (!access.navigable || fieldCommand && focused != null)) return regions.key(event, content)
+            if (traversal.modal && !editor.registeredFocus && !(tab && editor.hasFields) &&
+                (!traversal.navigable || fieldCommand && focused != null)) return regions.key(event, content)
             if (editor.obscured && !tab) return false
         }
-        if (access.navigable && access.key(event)) return true
+        if (traversal.navigable && traversal.key(event)) return true
         return editor.key(event, tab, fieldCommand, content) ?: regions.key(event, content)
     }
 

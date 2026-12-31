@@ -214,7 +214,7 @@ class TabRevealTest {
             if (change == "blur") p.surface.blur()
             if (change == "close") p.surface.close() else p.paint()
             assertFalse(p.surface.keyboardNavigationActive, change)
-            assertNull(p.surface.access.move)
+            assertNull(p.surface.traversal.move)
         }
     }
 

@@ -93,7 +93,7 @@ internal class SurfaceRegions(private val surface: Surface) {
      * forward a move to the covered page, a menu, or a sibling region. */
     fun canMoveFocus(owner: InputOwner): Boolean {
         if (collecting || surface.inputCovered || find(owner) == null) return false
-        if (surface.hasModal) return surface.access.navigable && surface.modalInput === owner
+        if (surface.hasModal) return surface.traversal.navigable && surface.modalInput === owner
         return priority() == null
     }
 

@@ -86,14 +86,14 @@ class RegionBinding(private val host: Surface?, internal val receiver: RegionInp
     fun requestFocus(destination: Any, reveal: () -> Unit): Boolean {
         val mounted = owner ?: return false
         if (!active) return false
-        return host?.access?.requestMove(mounted, destination, reveal) == true
+        return host?.traversal?.requestMove(mounted, destination, reveal) == true
     }
 
-    val destination: Any? get() = host?.access?.move?.takeIf { it.owner === owner }?.destination
+    val destination: Any? get() = host?.traversal?.move?.takeIf { it.owner === owner }?.destination
 
     /** Match a freshly declared, visible target before drawing its focus ring. */
     fun acceptFocus(scene: Scene, destination: Any, id: String): Boolean {
-        val move = host?.access?.declaringMove ?: return false
+        val move = host?.traversal?.declaringMove ?: return false
         if (scene.nativeSurface !== host || scene.controls.inputOwner !== move.owner || move.owner !== owner ||
             move.destination !== destination || !move.owner.live || !scene.acceptsInput) return false
         move.id = id

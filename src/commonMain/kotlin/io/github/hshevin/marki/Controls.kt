@@ -59,7 +59,7 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
             if (held != null) interrupted = true
         }
         if (live == null || entries == null || tree !== live) return
-        live.publish(entries, move)
+        live.publish(entries, move?.let { it::resolve })
         if (move != null && live.focus != null) focusVersion++
         current = true
         live.focus?.let { id ->
