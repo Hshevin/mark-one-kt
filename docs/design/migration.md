@@ -19,9 +19,18 @@
 ./marki check --recipe checks/design/src/commonMain/kotlin/preview/Reader.kt --json
 ```
 
-- 用 `LayoutObserver.placed` 取标签栏的实际矩形，传给同一快照的 `bounds`。用 `tabAt` 查标签，`close` 和 `overflow` 给出操作位置。仅 `draggable` 返回真的点可作系统拖动区。宿主先判断原生标题栏按钮。拖放按按下时的布局报告目标 ID 和释放点，宿主决定排序、开窗或忽略。
-- 分栏的 `onPreview` 只更新画面，Esc 会传回按下前的偏好。用 `onCommit` 更新并保存。自绘宿主可用 `SplitLayout.bounds(area, ratio)` 取两侧矩形，也可在两栏里用 `custom` 和 `Size.Grow`。纯布局夹限不会改写偏好。
-- 锚定浮层的坐标相对当前页面视口。跨工具栏展示批注时，让浮层所在的 `paintOverlay` 使用整个文档区作为页面。浮层独立滚动，点外面或 Esc 关闭，焦点在事件循环下一轮归还。一个区域同时只开一个浮层或对话框。
+- 用 `LayoutObserver.placed` 取标签栏的实际矩形，传给同一快照的 `bounds`。用 `tabAt` 查标签，`close` 和 `overflow` 给出操作位置。仅 `draggable` 返回真的点可作系统拖动区。宿主先判断原生标题栏按钮。拖动距离达到相邻标签起点间距的一半时，`onMove(id, index)` 报告新的零基位置。宿主按 ID 移动文档，重新布局时保持 ID，Esc 或取消捕获会回报起始位置。紧凑模式不换位。`onDrop` 给出释放点和按下时布局中的目标，已实时换位时只处理拆窗，避免重复排序。
+- `DocumentTabStyle(closeVisibility = CloseVisibility.SELECTED_OR_HOVERED)` 仅在选中、悬停或关闭操作有焦点时显示关闭图标。读屏操作始终保留。`drawTab` 收到整张标签的 `ControlDraw`、文档和可见的 `DocumentTabClose`，可用自己的字号、图像和底色。关闭框坐标相对标签，隐藏时传入 null。
+- 分栏的 `onPreview` 只更新画面，Esc 会传回按下前的偏好。用 `onCommit` 更新并保存。自绘宿主可用 `SplitLayout.bounds(area, ratio)` 取两侧矩形，也可在两栏里用 `custom` 和 `Size.Grow`。纯布局夹限不会改写偏好。示例给每栏左侧留出与右侧滚动槽相同的宽度，避免分隔条两边留白不等。
+- 锚定浮层的坐标相对当前页面视口。跨工具栏展示批注时，让浮层所在的 `paintOverlay` 使用整个文档区作为页面。浮层独立滚动，点外面或 Esc 关闭，焦点在事件循环下一轮归还。一个区域同时只开一个浮层或对话框。长内容和滚动条位于同一圆角面板内。Page Down 和 End 交给当前区域，宿主无需再滚一次。
+
+## 自绘批注行和摘录
+
+[独立消费端](../../checks/design/src/commonMain/kotlin/starter/BookRows.kt) 直接组合 [collectionRows](components/CollectionRows.md) 和 [collectionItem](components/CollectionItem.md)，无需叠放空控件。每个索引声明一个根节点。行高由布局分配。单独使用时用 `size` 或 `measure` 给出高度。
+
+- `hit` 是行内局部矩形，裁到行框后用于点击、焦点和读屏。只绘图用 `draw`。需要原宿主的 Scene 或行内独立操作时用 `custom`，它与 `Ui.custom` 一样也会在输入布局执行。不要保存 Scene。
+- `viewport.rows`、`collectionRows` 和 `CollectionNavigation` 可共用按内容坐标计算的 `rowBounds`。不等宽网格保持 `columns = 1`，按从上到下、从左到右提供每项矩形。顶部相同的项属于同一行，上下键按水平中心选最近可用项。只查询相邻行，不预先读取整个集合。固定列数的网格仍按列移动。为读屏多声明完整的相邻行，标题也计入可见范围。
+- 独立 `Controls` 可用 `UiState(onRedraw = { controls.invalidateSemantics(); redraw() })` 接收重画请求。宿主转交 `ui.key` 和 `ui.wheel`。完整的 F6 导航和原生编辑仍使用 Surface。
 
 ## 嵌入式菜单
 
