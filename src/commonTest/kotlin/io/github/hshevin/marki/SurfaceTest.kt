@@ -97,7 +97,7 @@ class SurfaceTest {
         surface.focus(field)
         frame {
             surface.field(this, field, area, style)
-            button("remove", "Remove", button) { fail("cancelled action was invoked") }
+            item("remove", button, "Remove", role = Role.BUTTON) { fail("cancelled action was invoked") }
         }
         text = "unfinished"
         surface.press(button.center)
@@ -131,7 +131,7 @@ class SurfaceTest {
         view.frame(1.0) { hits, hover, pressed ->
             val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, pressed)
             view.field(scene, query, area, style.copy(selectAll = false))
-            scene.button("action", "Action", button) { fail("activated") }
+            scene.item("action", button, "Action", role = Role.BUTTON) { fail("activated") }
         }
         val original = token
         view.press(button.center)
@@ -417,7 +417,7 @@ class SurfaceTest {
         view.frame(1.0) { hits, hover, pressed ->
             val scene = Scene(TestCanvas(), palette, 1.0, hits, hover, pressed)
             view.field(scene, field, area, style)
-            scene.button("action", "Action", button) { fail("activated") }
+            scene.item("action", button, "Action", role = Role.BUTTON) { fail("activated") }
         }
         peer.composing = true
         assertFalse(view.context(button.center))
@@ -445,7 +445,7 @@ class SurfaceTest {
     }
 
     @Test fun invalidationAndHoverNeverRunTheDocumentPainter() {
-        frame { button("button", "Open", area) { events += "open" } }
+        frame { item("button", area, "Open", role = Role.BUTTON) { events += "open" } }
         repeat(8) { surface.invalidate(); surface.move(area.center) }
         surface.press(area.center)
         assertTrue(surface.key(Key("escape")))

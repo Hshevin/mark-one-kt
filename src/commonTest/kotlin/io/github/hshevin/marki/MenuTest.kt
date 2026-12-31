@@ -26,7 +26,7 @@ class MenuTest {
         controls.enableSemantics()
         val scene = controls.scene(canvas, colors, 1.5)
         controls.describe(scene, area) {
-            scene.button("lower", "底层", area) { fail("menu let a click through") }
+            scene.item("lower", area, "底层", role = Role.BUTTON) { fail("menu let a click through") }
             state.paint(scene, "menu", "外观", at, area, dismiss, invalidate)
         }
         return controls.semantics.nodes

@@ -135,7 +135,7 @@ class WinWindowTest {
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
                     scale = scene.density
-                    scene.button("action", "Action", Rect(0.0, 0.0, 160.0, 110.0)) { fail("activated") }
+                    scene.item("action", Rect(0.0, 0.0, 160.0, 110.0), "Action", role = Role.BUTTON) { fail("activated") }
                 }
                 override fun context(at: Pt, hit: Hit?): Boolean { menus += at to hit?.id; return true }
             }
@@ -317,7 +317,7 @@ class WinWindowTest {
         withSystemWindow(options, {
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
-                    scene.button("add", "Add note", Rect(20.0, 20.0, 120.0, 36.0)) {
+                    scene.item("add", Rect(20.0, 20.0, 120.0, 36.0), "Add note", role = Role.BUTTON) {
                         check(MainLoop.isMainThread)
                         presses++
                     }

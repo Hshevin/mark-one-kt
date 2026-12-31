@@ -51,7 +51,7 @@ class GtkFirstMapTest {
                 val scene = Scene(systemCanvas(cr), palette, density, hits, hover, down)
                 surface.describe(scene, Rect(0.0, 0.0, w, h)) {
                     if (surface.focused === draft) surface.field(scene, draft, box, style)
-                    scene.button("action", "Action", Rect(12.0, 78.0, 156.0, 38.0)) { actions++ }
+                    scene.item("action", Rect(12.0, 78.0, 156.0, 38.0), "Action", role = Role.BUTTON) { actions++ }
                 }
             }
         })

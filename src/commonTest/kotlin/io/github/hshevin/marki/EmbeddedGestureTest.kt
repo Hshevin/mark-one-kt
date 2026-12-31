@@ -28,7 +28,7 @@ class EmbeddedGestureTest {
                 val scene = Scene(TestCanvas(), palette, 1.25, hits, hover, down)
                 view.describe(scene, Rect(0.0, 0.0, 400.0, 320.0)) {
                     if (modal) scene.modal()
-                    scene.button("tool", "Tool", tool) { fail("stale tool") }
+                    scene.item("tool", tool, "Tool", role = Role.BUTTON) { fail("stale tool") }
                     scene.extra()
                 }
             }
@@ -76,7 +76,7 @@ class EmbeddedGestureTest {
         doc.paint()
         doc.zoom()
         doc.view.press(doc.tool.center)
-        doc.paint { button("new", "New", doc.tool) { fail("replacement") } }
+        doc.paint { item("new", doc.tool, "New", role = Role.BUTTON) { fail("replacement") } }
         doc.view.move(doc.page)
         doc.view.release(doc.tool.center)
         doc.zoom()
@@ -122,7 +122,7 @@ class EmbeddedGestureTest {
         var clicks = 0
         val pick = Rect(115.0, 8.0, 50.0, 24.0)
         fun render() = doc.paint {
-            button("pick", "Pick", pick) { clicks++; doc.view.invalidate() }
+            item("pick", pick, "Pick", role = Role.BUTTON) { clicks++; doc.view.invalidate() }
         }
         render()
         doc.view.refreshForInput = ::render
@@ -149,12 +149,12 @@ class EmbeddedGestureTest {
             val at = doc.page
             val box = Rect(at.x - 10, at.y - 10, 20.0, 20.0)
             doc.paint {
-                if (change < 2) button("same", "Old", box, subject = "old") { fail("old action") }
+                if (change < 2) item("same", box, "Old", role = Role.BUTTON, subject = "old") { fail("old action") }
             }
             doc.view.refreshForInput = {
                 doc.paint(modal = change == 3) {
                     if (change == 1 || change == 2)
-                        button("same", "New", box, subject = "new") { fail("new action") }
+                        item("same", box, "New", role = Role.BUTTON, subject = "new") { fail("new action") }
                 }
             }
             doc.zoom()

@@ -48,11 +48,11 @@ class MacAccessTest {
         lateinit var last: NSAccessibilityElement
         window({ _, scene ->
             scene.inside(Rect(12.0, 18.0, 100.0, 50.0)) {
-                scene.button("go", "Go", Rect(-20.0, 5.0, 90.0, 30.0), subject = subject, hint = "Return") {
+                scene.item("go", Rect(-20.0, 5.0, 90.0, 30.0), "Go", role = Role.BUTTON, subject = subject, hint = "Return") {
                     presses += subject
                 }
             }
-            scene.button("stop", "Stop", Rect(0.0, 100.0, 50.0, 24.0), enabled = false) { fail("Disabled") }
+            scene.item("stop", Rect(0.0, 100.0, 50.0, 24.0), "Stop", role = Role.BUTTON, enabled = false) { fail("Disabled") }
         }) {
             assertTrue(native.accessibilityChildren().orEmpty().contains(surface))
             val child = surface.child("go") as NSAccessibilityElement
@@ -193,7 +193,7 @@ class MacAccessTest {
         window({ win, scene ->
             win.field(scene, read, Rect(4.0, 4.0, 200.0, 28.0))
             win.field(scene, field, Rect(4.0, 40.0, 200.0, 28.0))
-            scene.button("press", "Press", Rect(4.0, 78.0, 100.0, 24.0)) { pressed = true }
+            scene.item("press", Rect(4.0, 78.0, 100.0, 24.0), "Press", role = Role.BUTTON) { pressed = true }
         }) {
             val locked = surface.child("read") as NSAccessibilityElement
             assertFalse(locked.accessibilityIsAttributeSettable(NSAccessibilityValueAttribute))
@@ -237,7 +237,7 @@ class MacAccessTest {
         val title = TextField("title", "Title", "x".repeat(120))
         val adjacent = Rect(6.0, 16.0, 66.0, 30.0)
         window({ win, scene ->
-            scene.button("save", "Save", adjacent) {}
+            scene.item("save", adjacent, "Save", role = Role.BUTTON) {}
             win.field(scene, title, Rect(86.0, 16.0, 140.0, 30.0))
         }) {
             owner.focus(title)

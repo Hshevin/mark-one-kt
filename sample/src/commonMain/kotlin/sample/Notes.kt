@@ -68,13 +68,13 @@ private class InputExample(private val window: Window, private val back: () -> U
         val width = bounds.w - x - 28
         fill(bounds, colors.paper)
         label("一万行", Rect(21.0, 12.0, 90.0, 36.0), 20.0, strong = true)
-        button("back", "返回便笺", Rect(side - 98, 14.0, 84.0, 32.0), hint = "返回便笺并清空安全输入 (Esc)", action = back)
+        tool(this, "back", "返回便笺", Rect(side - 98, 14.0, 84.0, 32.0), hint = "返回便笺并清空安全输入 (Esc)", action = back)
         rail = Rect(9.0, 60.0, side - 18, bounds.h - 70)
         rows.paint(scene, rail, Theme(window.dark, sizes = Sizes(row = HEIGHT))) {
             list("lines", "一万行", COUNT, selected, Size.Grow, ::row)
         }
         label("输入示例", Rect(x, 12.0, width - 116, 36.0), 20.0, strong = true)
-        button("directory", "选择文件夹…", Rect(x + width - 110, 14.0, 110.0, 32.0)) {
+        tool(this, "directory", "选择文件夹…", Rect(x + width - 110, 14.0, 110.0, 32.0)) {
             window.chooseDirectory("选择示例文件夹") { path ->
                 if (path != null) { directory = path; window.invalidate() }
             }
@@ -272,27 +272,27 @@ private class Notes(private val window: Window) : WindowContent {
         val c = colors
         fill(bounds, c.paper)
         label("便笺", Rect(21.0, 12.0, side - 108, 36.0), 20.0, strong = true)
-        button("new", "＋ 新建", Rect(side - 86, 14.0, 72.0, 32.0), on = true,
+        tool(this, "new", "＋ 新建", Rect(side - 86, 14.0, 72.0, 32.0), emphasized = true,
             name = "新建便笺", hint = "新建便笺后按 Tab 输入标题") { add() }
         rail = Rect(9.0, 60.0, side - 18, h - 70)
         line(side, 0.0, 1.0, h)
         val x = side + 24
         val right = w - 24
         val width = right - x
-        button("copy", "复制正文", Rect(x - 6, 14.0, 78.0, 32.0), enabled = current.body.text.isNotEmpty(),
+        tool(this, "copy", "复制正文", Rect(x - 6, 14.0, 78.0, 32.0), enabled = current.body.text.isNotEmpty(),
             subject = current.key, hint = "复制整篇便笺的正文") { copy() }
-        button("paste", "追加粘贴", Rect(x + 75, 14.0, 78.0, 32.0), subject = current.key, hint = "粘贴到正文末尾") {
+        tool(this, "paste", "追加粘贴", Rect(x + 75, 14.0, 78.0, 32.0), subject = current.key, hint = "粘贴到正文末尾") {
             val value = window.paste()
             if (value.isNullOrEmpty()) { status = "剪贴板中没有文字"; window.invalidate() } else current.append(value)
         }
-        button("open", "选择文件…", Rect(x + 156, 14.0, 89.0, 32.0), subject = current.key, hint = "只记录文件路径") { choose() }
+        tool(this, "open", "选择文件…", Rect(x + 156, 14.0, 89.0, 32.0), subject = current.key, hint = "只记录文件路径") { choose() }
         val theme = when (window.appearance) {
             Appearance.SYSTEM -> "跟随系统"
             Appearance.LIGHT -> "浅色"
             Appearance.DARK -> "深色"
         }
         anchor = Rect(right - 111, 14.0, 111.0, 32.0)
-        button("theme", "外观 · $theme", anchor, name = "外观与示例 · $theme", hint = "外观与示例 (F1)", action = ::showMenu)
+        tool(this, "theme", "外观 · $theme", anchor, name = "外观与示例 · $theme", hint = "外观与示例 (F1)", action = ::showMenu)
         line(x, 59.0, width)
         window.field(this, current.title, Rect(x, 74.0, width, 30.0))
         line(x, 113.0, width)
@@ -320,12 +320,12 @@ private class Notes(private val window: Window) : WindowContent {
         }
         caption("status", status.ifEmpty { "示例仅在内存中保留内容" },
             Rect(x, h - 50, width - 202, 36.0), 12.0, Role.STATUS)
-        button("dirty", if (dirty) "退出前确认 · 开" else "退出前确认 · 关", Rect(right - 193, h - 48, 118.0, 32.0),
+        tool(this, "dirty", if (dirty) "退出前确认 · 开" else "退出前确认 · 关", Rect(right - 193, h - 48, 118.0, 32.0),
             selected = dirty, role = Role.CHECK_BOX, name = "退出前确认") {
             dirty = !dirty
             window.invalidate()
         }
-        button("quit", "退出", Rect(right - 65, h - 48, 65.0, 32.0)) { window.requestClose() }
+        tool(this, "quit", "退出", Rect(right - 65, h - 48, 65.0, 32.0)) { window.requestClose() }
         rows.paintOverlay(scene, rail, bounds, Theme(window.dark, sizes = Sizes(row = ROW))) {
             list("notes", "便笺", items.size, selected, Size.Grow, ::row)
         }
@@ -360,4 +360,17 @@ fun main(args: Array<String>) {
             override fun paint(scene: Scene, bounds: Rect) = scene.fill(bounds, scene.colors.paper)
         }
     }
+}
+
+/** This sample draws its own toolbar, including the dirty-state checkbox. */
+internal fun tool(
+    scene: Scene, id: String, caption: String, box: Rect, name: String = caption, enabled: Boolean = true,
+    selected: Boolean = false, emphasized: Boolean = false, subject: String? = null, hint: String? = null,
+    role: Role = Role.BUTTON, action: () -> Unit,
+) = with(scene) {
+    val highlight = enabled && (emphasized || selected)
+    if (highlight || enabled && active(id)) rounded(box, if (highlight) colors.strong else colors.hover)
+    val ink = if (!enabled) colors.disabled else if (highlight) colors.onStrong else colors.text
+    label(caption, box, color = ink, center = true)
+    item(id, box, name, selected, enabled, subject = subject, hint = hint, role = role, action = action)
 }

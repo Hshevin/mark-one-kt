@@ -153,6 +153,6 @@ private fun fixture(
         }
     }
     val area = Rect(8.0, bounds.bottom - 44, 100.0, 36.0)
-    scene.button("first", "First", area) {}
-    scene.button("second", "Second", area.translate(58.0, 0.0)) {}
+    scene.item("first", area, "First", role = Role.BUTTON) {}
+    scene.item("second", area.translate(58.0, 0.0), "Second", role = Role.BUTTON) {}
 }

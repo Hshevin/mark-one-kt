@@ -43,7 +43,7 @@ internal fun checkAccessRegions(colors: Colors) {
             strip.overflow?.let { scene.item("more", it, "All documents", role = Role.BUTTON) { listed = true } }
         }
         val side = sidebar.scene(Layout, colors, 1.0)
-        sidebar.describe(side, bar) { side.button("more", "More tools", bar) {} }
+        sidebar.describe(side, bar) { side.item("more", bar, "More tools", role = Role.BUTTON) {} }
         merged.update(listOf(title, tools))
     }
     fun node(id: String) = merged.semantics.nodes.single { it.info.id == id }

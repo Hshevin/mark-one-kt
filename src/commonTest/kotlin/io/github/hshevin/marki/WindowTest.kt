@@ -273,7 +273,7 @@ class WindowTest {
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
                     if (modal) scene.modal()
-                    scene.button(id, id, at) { fail("activated") }
+                    scene.item(id, at, id, role = Role.BUTTON) { fail("activated") }
                 }
                 override fun context(at: Pt, hit: Hit?): Boolean { seen += hit?.id; return true }
             }
@@ -471,7 +471,7 @@ class WindowTest {
                 override fun paint(scene: Scene, bounds: Rect) {
                     val item = current
                     window.field(scene, item, at)
-                    scene.button("open", "Open", button) { picked = item.id }
+                    scene.item("open", button, "Open", role = Role.BUTTON) { picked = item.id }
                 }
             }
         }

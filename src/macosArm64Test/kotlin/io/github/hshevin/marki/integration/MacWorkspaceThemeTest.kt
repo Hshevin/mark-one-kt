@@ -35,7 +35,7 @@ class MacWorkspaceThemeTest {
                         menuButton("more", "More") { listOf(MenuEntry("info", "Info") {}) }
                     }
                 }
-                center { scene, box -> scene.button("run", "Run", box.copy(h = 48.0)) { calls++ } }
+                center { scene, box -> scene.item("run", box.copy(h = 48.0), "Run", role = Role.BUTTON) { calls++ } }
             }
         }
         fun children() = host.surface.accessibilityChildren().orEmpty().filterIsInstance<NSAccessibilityProtocol>()

@@ -422,7 +422,7 @@ class EmbeddedRefreshTest {
                     custom("end", Size(height = 24.0)) { box ->
                         if (modal) {
                             modal()
-                            button("overlay", "Overlay", box) { fail("revoked modal") }
+                            item("overlay", box, "Overlay", role = Role.BUTTON) { fail("revoked modal") }
                         }
                         if (clear) owner.clear()
                     }

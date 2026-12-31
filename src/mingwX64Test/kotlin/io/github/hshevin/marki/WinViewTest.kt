@@ -75,7 +75,7 @@ class WinViewTest {
                 view.paint(LayoutCanvas, box, 2.0, cover) {
                     view.surface.frame(2.0) { hits, hover, pressed ->
                         val scene = Scene(LayoutCanvas, palette, 2.0, hits, hover, pressed)
-                        scene.button("item", "Item", item) { fail("activated") }
+                        scene.item("item", item, "Item", role = Role.BUTTON) { fail("activated") }
                         view.surface.field(scene, field, item.translate(0.0, 45.0),
                             FieldStyle(false, palette.paper, palette.text))
                     }
@@ -441,7 +441,7 @@ class WinViewTest {
                 surface.frame(1.0) { hits, over, down ->
                     val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
                     surface.describe(scene, area) {
-                        scene.button("save", MarkIStrings.save.text, Rect(30.0, 50.0, 128.0, 40.0)) {}
+                        scene.item("save", Rect(30.0, 50.0, 128.0, 40.0), MarkIStrings.save.text, role = Role.BUTTON) {}
                     }
                 }
             }
@@ -483,7 +483,7 @@ class WinViewTest {
                     val scene = Scene(LayoutCanvas, palette, scale, hits, over, down)
                     surface.describe(scene, Rect(0.0, 0.0, area.w, area.h)) {
                         scene.inside(Rect(8.0, 10.0, 42.0, 26.0)) {
-                            scene.button("choose", "选择", Rect(-4.0, -2.0, 100.0, 40.0), subject = subject) {
+                            scene.item("choose", Rect(-4.0, -2.0, 100.0, 40.0), "选择", role = Role.BUTTON, subject = subject) {
                                 check(MainLoop.isMainThread)
                                 pressed++
                             }
@@ -609,7 +609,7 @@ class WinViewTest {
             }
             fun Controls.draw(name: String, run: () -> Unit) {
                 val scene = scene(LayoutCanvas, palette, 2.0)
-                describe(scene, area) { scene.button("open", name, box, action = run) }
+                describe(scene, area) { scene.item("open", box, name, role = Role.BUTTON, action = run) }
             }
             val current = body.copy(subject = "second")
             try {
@@ -625,7 +625,7 @@ class WinViewTest {
                 }
                 view.surface.frame(2.0) { hits, over, down ->
                     val scene = Scene(LayoutCanvas, palette, 2.0, hits, over, down)
-                    view.surface.describe(scene, area) { scene.button("open", "Body", box) { calls += "body" } }
+                    view.surface.describe(scene, area) { scene.item("open", box, "Body", role = Role.BUTTON) { calls += "body" } }
                 }
                 merged.update(listOf(title, body, panel))
                 access.place(area, 2.0)
@@ -671,7 +671,7 @@ class WinViewTest {
             fun draw() = view.paint(LayoutCanvas, area, 1.0, null) {
                 surface.frame(1.0) { hits, over, down ->
                     val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
-                    surface.describe(scene, area) { scene.button("remove", "Remove document", area) { calls++ } }
+                    surface.describe(scene, area) { scene.item("remove", area, "Remove document", role = Role.BUTTON) { calls++ } }
                 }
             }
             surface.enableSemantics()
@@ -717,7 +717,7 @@ class WinViewTest {
                 view.surface.frame(1.0) { hits, over, down ->
                     val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
                     view.surface.describe(scene, area) {
-                        scene.button("close", "Close tab", area) {
+                        scene.item("close", area, "Close tab", role = Role.BUTTON) {
                             calls++
                             view.surface.close()
                             DestroyWindow(window)

@@ -20,7 +20,7 @@ class FixedWorkspaceTest {
                 listOf(SnapTarget("target", Rect(80.0, 120.0, 40.0, 50.0))), preview = {}) { committed = it }
         }
         panel("one", "First", Dock.left(220.0)) { scene, box ->
-            scene.button("app-action", "Run", box.copy(h = 32.0)) { clicked++ }
+            scene.item("app-action", box.copy(h = 32.0), "Run", role = Role.BUTTON) { clicked++ }
         }
         panel("two", "Second", Dock.Tab("one")) { _, _ -> }
         panel("three", "Third", Dock.right()) { _, _ -> }

@@ -71,7 +71,7 @@ class HostInputTest {
             textField(field)
             custom("canvas", Size(height = 40.0)) { at ->
                 custom++
-                button("inside", "Inside", at) {}
+                item("inside", at, "Inside", role = Role.BUTTON) {}
             }
         }
         h.draw()

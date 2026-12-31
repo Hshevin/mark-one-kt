@@ -54,7 +54,7 @@ class SemanticsTest {
         var observing = false
         fun draw(value: String) = frame {
             observing = describing
-            button("next", "Next", box, hint = "Go forward") { events += value }
+            item("next", box, "Next", role = Role.BUTTON, hint = "Go forward") { events += value }
         }
         draw("unobserved")
         assertFalse(observing)
@@ -113,7 +113,7 @@ class SemanticsTest {
     internal fun deferredActions(pump: (() -> Boolean) -> Unit) {
         view.enableSemantics()
         fun draw(owner: String, value: String) = frame {
-            button("remove", "Remove", box, subject = owner) { events += value }
+            item("remove", box, "Remove", role = Role.BUTTON, subject = owner) { events += value }
         }
         fun drain() {
             var done = false
@@ -158,7 +158,7 @@ class SemanticsTest {
         drain()
         frame {
             modal()
-            button("remove", "Remove", box, subject = "b") { fail("dismissed modal") }
+            item("remove", box, "Remove", role = Role.BUTTON, subject = "b") { fail("dismissed modal") }
         }
         queue()
         draw("b", "under the modal")
@@ -243,7 +243,7 @@ class SemanticsTest {
             view.frame(1.0) { hits, over, down ->
                 val scene = Scene(canvas, palette, 1.0, hits, over, down)
                 view.describe(scene, bounds) {
-                    scene.button("save", "Save", box, subject = subject, hint = "Save $subject") {}
+                    scene.item("save", box, "Save", role = Role.BUTTON, subject = subject, hint = "Save $subject") {}
                 }
             }
             return canvas.labels
@@ -267,8 +267,8 @@ class SemanticsTest {
         view.enableSemantics()
         frame {
             inside(box) {
-                button("same", "first", box) { fail() }
-                button("same", "second", box) { fail() }
+                item("same", box, "first", role = Role.BUTTON) { fail() }
+                item("same", box, "second", role = Role.BUTTON) { fail() }
                 describe(ControlInfo("label", Rect(100.0, 2.0, 64.0, 28.0), "Label", Role.TEXT))
                 describe(ControlInfo("orphan", box, "Missing parent", Role.TEXT, parent = "same"))
                 shield("screen", box) { fail() }
@@ -285,7 +285,7 @@ class SemanticsTest {
         view.enableSemantics()
         fun draw(depth: Int) = frame {
             repeat(depth) { modal() }
-            button("confirm", "Confirm", box) { events += "layer $depth" }
+            item("confirm", box, "Confirm", role = Role.BUTTON) { events += "layer $depth" }
         }
         draw(0)
         for (depth in listOf(1, 2, 1, 0)) {
@@ -356,7 +356,7 @@ class SemanticsTest {
         assertTrue(view.perform(active.serial, Act.FOCUS))
         frame {
             view.field(this, next, box, style)
-            button("done", "Done", box.translate(0.0, 40.0)) { events += "submit" }
+            item("done", box.translate(0.0, 40.0), "Done", role = Role.BUTTON) { events += "submit" }
         }
         val done = node("done").serial
         assertTrue(node("title").info.nativeEditor)
@@ -376,7 +376,7 @@ class SemanticsTest {
         view.enableSemantics()
         fun draw() = frame {
             view.field(this, title, box, style)
-            if (view.focused === title) button("done", "Done", box.translate(0.0, 40.0)) { title.onSubmit() }
+            if (view.focused === title) item("done", box.translate(0.0, 40.0), "Done", role = Role.BUTTON) { title.onSubmit() }
         }
         view.focus(title)
         draw()
@@ -450,9 +450,9 @@ class SemanticsTest {
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
                     win.field(scene, field, box)
-                    scene.button("one", "One", box.translate(0.0, 40.0)) { events += "one" }
-                    scene.button("no", "No", box.translate(0.0, 80.0), enabled = false) { fail() }
-                    scene.button("two", "Two", box.translate(0.0, 120.0)) { events += "two" }
+                    scene.item("one", box.translate(0.0, 40.0), "One", role = Role.BUTTON) { events += "one" }
+                    scene.item("no", box.translate(0.0, 80.0), "No", role = Role.BUTTON, enabled = false) { fail() }
+                    scene.item("two", box.translate(0.0, 120.0), "Two", role = Role.BUTTON) { events += "two" }
                 }
             }
         }
@@ -486,14 +486,14 @@ class SemanticsTest {
                             events += "select ${item.id}"
                         }
                         slot.close?.let {
-                            scene.button("close/${item.id}", "×", it, name = "Close ${item.title}", subject = item.id) {
+                            scene.item("close/${item.id}", it, "Close ${item.title}", role = Role.BUTTON, subject = item.id) {
                                 tabs = tabs.filterNot { tab -> tab.id == item.id }
                                 events += "close ${item.id}"
                                 win.invalidate()
                             }
                         }
                     }
-                    strip.overflow?.let { scene.button("list", "All", it) { events += "list" } }
+                    strip.overflow?.let { scene.item("list", it, "All", role = Role.BUTTON) { events += "list" } }
                 }
             }
         }
@@ -552,7 +552,7 @@ class SemanticsTest {
                     win.invalidate()
                 }
                 override fun paint(scene: Scene, bounds: Rect) {
-                    scene.button("new", "New", box) { fail() }
+                    scene.item("new", box, "New", role = Role.BUTTON) { fail() }
                     list.layout(scene, "notes", "Notes", box.translate(0.0, 40.0).copy(h = 140.0),
                         3, 32.0, selected, ::row, win::invalidate) { _, _ -> }
                 }
@@ -576,14 +576,14 @@ class SemanticsTest {
     @Test fun aTranslatedPanelReplacesTheHostAndItsOldProvidersExpireOnDismissal() {
         view.enableSemantics()
         val panel = Controls {}
-        fun document() = frame { button("close", "Document", box) { fail() } }
+        fun document() = frame { item("close", box, "Document", role = Role.BUTTON) { fail() } }
         document()
         val doc = node("close").serial
         view.cover(bounds)
         assertTrue(view.semantics.nodes.isEmpty())
         view.overlay(panel, box.topLeft)
         val scene = panel.scene(TestCanvas(), palette, 1.0)
-        panel.describe(scene, bounds) { scene.button("close", "Help", box) { events += "dismiss" } }
+        panel.describe(scene, bounds) { scene.item("close", box, "Help", role = Role.BUTTON) { events += "dismiss" } }
         view.overlay(panel, box.topLeft)
         val help = node("close")
         assertEquals(box.translate(box.x, box.y), help.info.at)

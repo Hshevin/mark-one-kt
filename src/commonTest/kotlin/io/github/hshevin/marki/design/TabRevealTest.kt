@@ -385,7 +385,7 @@ class TabRevealTest {
                 }
                 "nav" -> navigableCollection("l", "L", 8, CollectionNavigation(40.0) { CollectionTarget("r$it") }, content = rows)
                 "plain" -> collection("l", "L", 8, content = rows)
-                "custom" -> custom("c", size) { box -> button("inner", "Inner", box) { actions += "inner" } }
+                "custom" -> custom("c", size) { box -> item("inner", box, "Inner", role = Role.BUTTON) { actions += "inner" } }
                 "table" -> table("l", "L", model, Size(height = 100.0))
                 "tree" -> tree("l", "L", model, Size(height = 100.0), showHeader = true)
                 "empty" -> custom("empty", size) {}
@@ -443,7 +443,7 @@ class TabRevealTest {
         p.body = {
             repeat(3) { i -> button("a$i", "A$i", size = size) { fail() } }
             custom("two", Size(height = 80.0)) {
-                repeat(2) { i -> button("r$i", "R$i", Rect(0.0, 40.0 * i, 100.0, 40.0)) { fail() } }
+                repeat(2) { i -> item("r$i", Rect(0.0, 40.0 * i, 100.0, 40.0), "R$i", role = Role.BUTTON) { fail() } }
             }
             custom("empty", size) {}
             repeat(2) { i -> button("z$i", "Z$i", size = size) { fail() } }

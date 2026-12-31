@@ -133,7 +133,7 @@ class LayoutTest {
 
     @Test fun localThemeDoesNotReplaceALegacyScenesPaletteOrChangeItsOrigin() {
         class Legacy : Scene(canvas, colors, 2.0, hits, null, null) {
-            fun legacy() { button("legacy", "Existing", Rect(0.0, 0.0, 70.0, 25.0)) {} }
+            fun legacy() { item("legacy", Rect(0.0, 0.0, 70.0, 25.0), "Existing", role = Role.BUTTON) {} }
         }
         val old = Legacy()
         val trace = Trace()

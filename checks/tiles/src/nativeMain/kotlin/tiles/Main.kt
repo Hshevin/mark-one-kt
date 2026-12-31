@@ -73,14 +73,16 @@ private class MapView(
             label(note, status, color = colors.secondary)
             if (describing) describe(ControlInfo("map-status", status, note, Role.STATUS))
         }
-        button("minus", "−", Rect(x, 10.0, 34.0, 34.0), enabled = level > 0, name = "缩小") { scale(-1) }
+        label("−", Rect(x, 10.0, 34.0, 34.0), center = true)
+        item("minus", Rect(x, 10.0, 34.0, 34.0), "缩小", role = Role.BUTTON, enabled = level > 0) { scale(-1) }
         val percent = "${(zoom * 100).toInt()}%"
         val readout = Rect(x + 34.0, 10.0, 70.0, 34.0)
         label(percent, readout, center = true)
         if (describing) describe(ControlInfo("scale", readout, "缩放 $percent", Role.TEXT))
-        button("plus", "+", Rect(x + 104.0, 10.0, 34.0, 34.0), enabled = level < levels.lastIndex,
-            name = "放大") { scale(1) }
-        button("regenerate", "新地形", Rect(right - refresh, 10.0, refresh, 34.0), on = true) { regenerate() }
+        label("+", Rect(x + 104.0, 10.0, 34.0, 34.0), center = true)
+        item("plus", Rect(x + 104.0, 10.0, 34.0, 34.0), "放大", role = Role.BUTTON, enabled = level < levels.lastIndex) { scale(1) }
+        label("新地形", Rect(right - refresh, 10.0, refresh, 34.0), center = true)
+        item("regenerate", Rect(right - refresh, 10.0, refresh, 34.0), "新地形", role = Role.BUTTON) { regenerate() }
     }
 
     private fun scale(by: Int, anchor: Pt = viewport.center) {

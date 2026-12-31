@@ -18,7 +18,7 @@ internal class EmbeddedPressProbe : SurfaceContent {
             val scene = Scene(canvas, palette, scale, hits, hover, pressed)
             host.describe(scene, bounds) {
                 scene.fill(bounds, palette.paper)
-                scene.button("tool", "Tool", tool) {
+                scene.item("tool", tool, "Tool", role = Role.BUTTON) {
                     assertEquals(frame, paints)
                     clicks++
                     host.invalidate()

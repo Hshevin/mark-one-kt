@@ -102,11 +102,11 @@ class InteractionTest {
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
                     duringPaint = window.surface.focusedControlId
-                    if (visible) scene.button("first", "First", Rect(0.0, 0.0, 90.0, 36.0), enabled = enabled) {}
-                    scene.button("second", "Second", Rect(100.0, 0.0, 90.0, 36.0)) {}
+                    if (visible) scene.item("first", Rect(0.0, 0.0, 90.0, 36.0), "First", role = Role.BUTTON, enabled = enabled) {}
+                    scene.item("second", Rect(100.0, 0.0, 90.0, 36.0), "Second", role = Role.BUTTON) {}
                     if (modal) {
                         scene.modal()
-                        scene.button("close", "Close", Rect(8.0, 8.0, 90.0, 36.0)) {}
+                        scene.item("close", Rect(8.0, 8.0, 90.0, 36.0), "Close", role = Role.BUTTON) {}
                     }
                 }
             }

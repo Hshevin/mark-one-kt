@@ -130,7 +130,7 @@ class WorkspaceThemeTest {
                         menuButton("actions", "Actions") { listOf(MenuEntry("ok", "OK") { choices++ }) }
                     }
                 }
-                center(input = background) { scene, box -> scene.button("outside", "Run", box.copy(h = 46.0)) { calls++ } }
+                center(input = background) { scene, box -> scene.item("outside", box.copy(h = 46.0), "Run", role = Role.BUTTON) { calls++ } }
             }
         }
         try {

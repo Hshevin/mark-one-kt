@@ -86,10 +86,10 @@ internal class Viewer(private val source: RasterImage, private val changed: () -
         val radius = minOf(110.0, view.w / 5, view.h / 4)
 
         label("MarkI  /  Lens", Rect(margin, 13.0, view.w - 166, 42.0), 21.0, on, strong = true)
-        button("lens", "Lens", Rect(right - 152, 17.0, 68.0, 34.0), magnify, selected = magnify,
-            hint = "Toggle magnification (L)", action = ::toggleLens)
-        button("mirror", "Mirror", Rect(right - 78, 17.0, 78.0, 34.0), mirror, selected = mirror,
-            hint = "Reflect horizontally (M)", action = ::flip)
+        label("Lens", Rect(right - 152, 17.0, 68.0, 34.0), center = true)
+        item("lens", Rect(right - 152, 17.0, 68.0, 34.0), "Lens", role = Role.BUTTON, selected = magnify, hint = "Toggle magnification (L)", action = ::toggleLens)
+        label("Mirror", Rect(right - 78, 17.0, 78.0, 34.0), center = true)
+        item("mirror", Rect(right - 78, 17.0, 78.0, 34.0), "Mirror", role = Role.BUTTON, selected = mirror, hint = "Reflect horizontally (M)", action = ::flip)
 
         // Only drawing is transformed. The hit area and arrow-key controls use window coordinates.
         if (supportsDrawing) clipped(frame(view, 18.0)) {

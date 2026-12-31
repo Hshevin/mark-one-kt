@@ -79,13 +79,13 @@ class CommitEditingTest {
         h.draw = {
             if (h.surface.focused === field) {
                 h.surface.field(this, field, h.slot, h.style)
-                button("other", "Different", h.button) { fail("transferred old position") }
-            } else button("start", "Start", h.slot) {
+                item("other", h.button, "Different", role = Role.BUTTON) { fail("transferred old position") }
+            } else item("start", h.slot, "Start", role = Role.BUTTON) {
                 h.surface.focus(field, h.slot, h.style)
                 h.surface.invalidate()
             }
             val at = if (h.surface.focused == null) h.button else h.button.translate(0.0, 48.0)
-            button("add", "Add", at) { log += "added" }
+            item("add", at, "Add", role = Role.BUTTON) { log += "added" }
         }
         h.frame()
         h.click("start", false)
@@ -106,9 +106,9 @@ class CommitEditingTest {
             h.draw = {
                 val editing = h.surface.focused === input
                 if (editing) h.surface.field(this, input, h.slot, h.style)
-                else button("other", "Other", h.button) { fail("The original release moved to a sibling") }
+                else item("other", h.button, "Other", role = Role.BUTTON) { fail("The original release moved to a sibling") }
                 val frame = h.paints
-                button("answer", "Answer", if (editing) h.button else h.slot, subject = "doc") {
+                item("answer", if (editing) h.button else h.slot, "Answer", role = Role.BUTTON, subject = "doc") {
                     assertEquals(h.paints, frame)
                     log += "answer"
                 }
@@ -132,7 +132,7 @@ class CommitEditingTest {
             h.draw = {
                 if (h.surface.focused === input) {
                     h.surface.field(this, input, h.slot, h.style)
-                    submitButton("done", "Done", h.button, input)
+                    submitItem("done", h.button, "Done", input)
                 }
             }
             h.surface.focus(input, h.slot, h.style)

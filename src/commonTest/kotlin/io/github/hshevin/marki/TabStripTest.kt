@@ -19,7 +19,7 @@ class TabStripTest {
             for (slot in strip.visible) {
                 val tab = slot.item
                 scene.item("tab/${tab.id}", slot.bounds, tab.title, subject = tab.id) { fail("tab selected") }
-                scene.button("close/${tab.id}", "×", checkNotNull(slot.close), subject = tab.id) { closes++ }
+                scene.item("close/${tab.id}", checkNotNull(slot.close), "×", role = Role.BUTTON, subject = tab.id) { closes++ }
             }
             return strip.visible.firstOrNull { it.item == tabs.first() }?.close
         }
@@ -168,7 +168,7 @@ class TabStripTest {
                 calls += TabHit.Body(item.id)
             }
             slot.close?.let { at ->
-                scene.button("close/${item.id}", "×", at, name = "Close ${item.title}") {
+                scene.item("close/${item.id}", at, "Close ${item.title}", role = Role.BUTTON) {
                     calls += TabHit.Close(item.id)
                 }
             }

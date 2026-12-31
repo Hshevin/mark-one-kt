@@ -139,7 +139,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         }
         if (tabs.collapsed && box.w <= style.header + .1) {
             scene.fill(box, c.hover)
-            scene.button("${prefix}expand/$active", "»", box.copy(h = minOf(box.h, style.header)),
+            scene.dockCommand("${prefix}expand/$active", "»", box.copy(h = minOf(box.h, style.header)),
                 name = DockStrings.expand(title), hint = DockStrings.expand(title)) { workspace.show(active) }
             handle(scene, "${prefix}rail/$active", Rect(box.x, box.y + style.header, box.w, box.h - style.header),
                 DockStrings.moveGroup(title), tabs, box)
@@ -170,17 +170,17 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
             scene.item("${prefix}tab/$id", tab, name, selected = selected, hint = DockStrings.selectDrag(name)) { workspace.show(id) }
             handle(scene, dragId, tab, DockStrings.move(name), DockTabs(listOf(id)), box)
         }
-        scene.button("${prefix}actions/$active", "…", strip.menu, name = DockStrings.options(title),
+        scene.dockCommand("${prefix}actions/$active", "…", strip.menu, name = DockStrings.options(title),
             hint = DockStrings.tabHint.text) { actions(tabs, strip.menu) }
         val fold = (if (tabs.collapsed) DockStrings.expand else DockStrings.collapse)(title)
-        scene.button("${prefix}fold/$active", "", strip.fold,
+        scene.dockCommand("${prefix}fold/$active", "", strip.fold,
             name = fold, hint = fold) { workspace.collapse(active, !tabs.collapsed) }
         if (strip.fold.w >= 10) {
             val p = strip.fold.center
             scene.fill(Rect(p.x - 4, p.y - .75, 8.0, 1.5), c.text)
             if (tabs.collapsed) scene.fill(Rect(p.x - .75, p.y - 4, 1.5, 8.0), c.text)
         }
-        scene.button("${prefix}close/$active", "×", strip.close, danger = true,
+        scene.dockCommand("${prefix}close/$active", "×", strip.close, danger = true,
             name = MarkIStrings.closeNamed(title), hint = DockStrings.closeHint(title)) { workspace.close(active) }
         scene.line(box.x, bar.bottom - 1, box.w)
         if (!tabs.collapsed) content(scene, active, Rect(box.x, bar.bottom, box.w, box.h - bar.h))
@@ -216,7 +216,7 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
             if (overflow) for (step in listOf(-1, 1)) {
                 val target = tabs.ids[(selected + step).mod(count)]
                 val at = bar.copy(x = bar.right - arrow * (if (step < 0) 2 else 1), w = arrow)
-                scene.button("${prefix}select/$step/${tabs.active}", if (step < 0) "‹" else "›", at,
+                scene.dockCommand("${prefix}select/$step/${tabs.active}", if (step < 0) "‹" else "›", at,
                     name = DockStrings.select(workspace.panels.getValue(target).title)) { workspace.show(target) }
             }
         }
@@ -419,4 +419,14 @@ internal class DockView(val workspace: Workspace, val key: Int, val window: Wind
         dismiss()
         if (!retired && (workspace.drag == null || workspace.drag?.window == key)) workspace.cancel()
     }
+}
+
+private fun Scene.dockCommand(
+    id: String, glyph: String, at: Rect, name: String, hint: String? = null,
+    danger: Boolean = false, action: () -> Unit,
+) {
+    if (at.w < 8 || at.h <= 0) return
+    if (active(id)) rounded(at, if (isPressed(id)) colors.pressed else colors.hover)
+    label(glyph, at, color = if (danger) colors.danger else colors.text, center = true)
+    item(id, at, name, role = Role.BUTTON, hint = hint, action = action)
 }

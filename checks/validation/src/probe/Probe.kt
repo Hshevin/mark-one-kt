@@ -125,8 +125,10 @@ private class Probe(private val window: Window, private val narrow: Boolean, pri
     }
 
     private fun draw(scene: Scene, box: Rect) {
-        scene.button("pointer", "Apply", action) { clicks++ }
-        scene.button("keyboard", "Next", second) { keys++ }
+        scene.label("Apply", action, center = true)
+        scene.item("pointer", action, "Apply", role = Role.BUTTON) { clicks++ }
+        scene.label("Next", second, center = true)
+        scene.item("keyboard", second, "Next", role = Role.BUTTON) { keys++ }
         window.field(scene, query, field)
         scene.label("Drag", handle, center = true)
         scene.drag("drag", handle, "Drag", cancel = { cancels++ }, finish = { commits++ }) { moves++ }

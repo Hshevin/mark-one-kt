@@ -20,7 +20,7 @@ class GtkRegionsTest {
         fun draw(tag: String) {
             MarkILocale.use(tag)
             val scene = controls.scene(Layout, colors, 1.0)
-            controls.describe(scene, box) { scene.button("save", MarkIStrings.save.text, box) {} }
+            controls.describe(scene, box) { scene.item("save", box, MarkIStrings.save.text, role = Role.BUTTON) {} }
             root.show(controls)
         }
         try {
@@ -63,7 +63,7 @@ class GtkRegionsTest {
         var called = 0
         fun paint() = body.frame(1.0) { hits, over, down ->
             val scene = Scene(Layout, colors, 1.0, hits, over, down)
-            body.describe(scene, box) { scene.button("remove", "Remove", box) { called++ } }
+            body.describe(scene, box) { scene.item("remove", box, "Remove", role = Role.BUTTON) { called++ } }
         }
         fun hold() = assertNotNull(child(root.widget, 0)).also { ref -> defer { release_child(ref) } }
         root.showRegions(regions)
@@ -118,7 +118,7 @@ class GtkRegionsTest {
         fun Controls.draw(name: String, action: () -> Unit) {
             val scene = scene(Layout, colors, 1.0)
             val box = Rect(8.0, 5.0, 95.0, 30.0)
-            describe(scene, box) { scene.button("shared", name, box, action = action) }
+            describe(scene, box) { scene.item("shared", box, name, role = Role.BUTTON, action = action) }
         }
         fun hold(index: Int) = assertNotNull(child(area, index)).also { ref -> defer { release_child(ref) } }
         merged.update(listOf(main, sidebar))

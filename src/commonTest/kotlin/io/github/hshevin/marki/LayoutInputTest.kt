@@ -89,11 +89,12 @@ class LayoutInputTest {
             scene.inputGroup("group") {
                 assertTrue(scene.modalLayer {
                     scene.modal()
-                    scene.button("selected", "Selected", box) {}
+                    scene.item("selected", box, "Selected", role = Role.BUTTON) {}
                 })
                 assertFalse(scene.modalLayer {
                     scene.clearControls()
-                    scene.button("paint", "Still painted", box) {}
+                    scene.label("Still painted", box)
+                    scene.item("paint", box, "Still painted", role = Role.BUTTON) {}
                     scene.shield("shade", box)
                     scene.passiveArea("raw", box)
                     scene.drag("drag", box) {}
@@ -104,7 +105,7 @@ class LayoutInputTest {
                     assertFalse(surface.declares(field))
                 })
             }
-            scene.button("host", "Host", box) {}
+            scene.item("host", box, "Host", role = Role.BUTTON) {}
         }
         assertTrue("Still painted" in canvas.labels)
         assertEquals(listOf("selected", "host"), hits.map { it.id })
@@ -134,7 +135,7 @@ class LayoutInputTest {
                         error("abort")
                     }
                 }
-                scene.button("host", "Host", box) {}
+                scene.item("host", box, "Host", role = Role.BUTTON) {}
             }
         }
         assertFalse(surface.declares(field))
@@ -178,7 +179,7 @@ class LayoutInputTest {
             scene.inside(box) {
                 scene.scope("layer") {
                     scene.passiveArea("raw", Rect(-10.0, -5.0, 190.0, 55.0))
-                    scene.button("press", "Press", Rect(5.0, 5.0, 40.0, 25.0)) { calls += "press" }
+                    scene.item("press", Rect(5.0, 5.0, 40.0, 25.0), "Press", role = Role.BUTTON) { calls += "press" }
                 }
             }
         }

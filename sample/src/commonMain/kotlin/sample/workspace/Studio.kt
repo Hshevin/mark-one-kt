@@ -106,7 +106,7 @@ private class Studio(private val main: Window, fixed: Boolean) : WindowContent {
         }
         if (workspace.docking != null) layoutControls(this, left)
         else label("固定布局", Rect(left + 350, 11.0, 84.0, 32.0), color = colors.secondary, center = true)
-        button("theme", if (main.dark) "浅色" else "深色", Rect(left + 446, 11.0, 64.0, 32.0),
+        sample.tool(this, "theme", if (main.dark) "浅色" else "深色", Rect(left + 446, 11.0, 64.0, 32.0),
             name = "切换外观", hint = "切换深浅外观 (F3)", action = ::toggleTheme)
         line(0.0, 53.0, bounds.w)
         val bottom = bounds.bottom - 32
@@ -130,21 +130,21 @@ private class Studio(private val main: Window, fixed: Boolean) : WindowContent {
         rounded(bar, colors.hover)
         for ((i, name) in listOf("A", "B").withIndex()) {
             val title = if (i == 0) "A  双栏" else "B  专注"
-            button("preset-$name", title, Rect(left + 2 + i * 79, 13.0, 77.0, 28.0),
+            sample.tool(this, "preset-$name", title, Rect(left + 2 + i * 79, 13.0, 77.0, 28.0),
                 selected = preset == name, name = "载入工作区 $name") { use(name) }
         }
-        button("save", "保存布局", Rect(left + 166, 11.0, 84.0, 32.0), hint = "保存到工作区 $preset，本次运行有效") {
+        sample.tool(this, "save", "保存布局", Rect(left + 166, 11.0, 84.0, 32.0), hint = "保存到工作区 $preset，本次运行有效") {
             workspace.savePreset(preset)
             status = "已在内存中保存工作区 $preset"
             redraw()
         }
-        button("reset", "恢复默认", Rect(left + 250, 11.0, 86.0, 32.0)) {
+        sample.tool(this, "reset", "恢复默认", Rect(left + 250, 11.0, 86.0, 32.0)) {
             workspace.reset()
             preset = "A"
             status = "已恢复默认布局"
         }
         line(left + 345, 16.0, 1.0, 22.0)
-        button("panels", "面板  F2", Rect(left + 356, 11.0, 85.0, 32.0)) { workspace.showPanels() }
+        sample.tool(this, "panels", "面板  F2", Rect(left + 356, 11.0, 85.0, 32.0)) { workspace.showPanels() }
     }
 
     private fun tools(scene: Scene, box: Rect) = with(scene) {
@@ -188,7 +188,7 @@ private class Studio(private val main: Window, fixed: Boolean) : WindowContent {
         }
         val reset = Rect(12.0, maxOf(326.0, box.h - 48), w - 24, 34.0)
         rounded(reset, colors.hover)
-        button("art-reset", "重置图形位置", reset) { art.reset() }
+        sample.tool(this, "art-reset", "重置图形位置", reset) { art.reset() }
     }
 
     private fun layers(scene: Scene, box: Rect) = with(scene) {

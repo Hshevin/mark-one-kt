@@ -44,7 +44,7 @@ class MacViewTest {
         var called = 0
         fun paint() = surface.frame(1.0) { hits, over, down ->
             val scene = Scene(TestCanvas(), palette, 1.0, hits, over, down)
-            surface.describe(scene, area) { scene.button("remove", "Remove", area) { called++ } }
+            surface.describe(scene, area) { scene.item("remove", area, "Remove", role = Role.BUTTON) { called++ } }
         }
         fun nextTurn() {
             var done = false
@@ -376,7 +376,7 @@ class MacViewTest {
                         body -> box.translate(0.0, 86.0)
                         else -> box
                     }
-                    scene.button("add", "Add", moved, subject = "record") { events += "add" }
+                    scene.item("add", moved, "Add", role = Role.BUTTON, subject = "record") { events += "add" }
                 }
             }
         }

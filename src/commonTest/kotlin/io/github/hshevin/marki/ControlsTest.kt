@@ -33,7 +33,7 @@ class ControlsTest {
         val live = scene()
         val described = live.describeControls {
             live.inside(box) {
-                live.button("close", "×", Rect(-10.0, 0.0, 28.0, 26.0), enabled = false, name = "Close") { fail() }
+                live.item("close", Rect(-10.0, 0.0, 28.0, 26.0), "Close", role = Role.BUTTON, enabled = false) { fail() }
                 live.item("row", Rect(22.0, 0.0, 42.0, 26.0), "Paper", selected = true) {}
                 live.hit("clipped", Rect(44.0, 0.0, 30.0, 18.0)) { fail() }
             }
@@ -47,7 +47,7 @@ class ControlsTest {
         val modal = live.describeControls {
             live.drag("resize", box) {}
             live.clearControls()
-            live.button("choice", "Keep", box, selected = true) {}
+            live.item("choice", box, "Keep", role = Role.BUTTON, selected = true) {}
         }
         assertEquals(listOf(ControlInfo("choice", box, "Keep", Role.BUTTON, selected = true)), modal)
         assertEquals("choice", controls.hits.single().id)
@@ -60,8 +60,10 @@ class ControlsTest {
         with(scene) {
             inside(box) {
                 inside(Rect(-8.0, 6.0, 30.0, 50.0)) {
-                    button("first", "Test", Rect(0.0, 0.0, 50.0, 48.0)) {}
-                    button("last", "×", Rect(10.0, 0.0, 18.0, 18.0), name = "Close") {}
+                    label("Test", Rect(0.0, 0.0, 50.0, 48.0))
+                    item("first", Rect(0.0, 0.0, 50.0, 48.0), "Test", role = Role.BUTTON) {}
+                    label("×", Rect(10.0, 0.0, 18.0, 18.0))
+                    item("last", Rect(10.0, 0.0, 18.0, 18.0), "Close", role = Role.BUTTON) {}
                 }
                 inside(Rect(42.0, 0.0, 10.0, 10.0)) { fail("outside") }
             }
@@ -81,7 +83,7 @@ class ControlsTest {
         var selected = false
         with(scene()) {
             assertFailsWith<IllegalStateException> { inside(box) { error("drawing failed") } }
-            button("ok", "Choose", box) { selected = true }
+            item("ok", box, "Choose", role = Role.BUTTON) { selected = true }
         }
         controls.press(box.center)
         controls.release(box.center)
@@ -92,7 +94,7 @@ class ControlsTest {
     @Test fun onlyTheSameEnabledControlInTheCurrentFrameCanFire() {
         val calls = mutableListOf<String>()
         fun frame(id: String, name: String, enabled: Boolean = true) {
-            scene().button(id, name, box, enabled = enabled) { calls += name }
+            scene().item(id, box, name, role = Role.BUTTON, enabled = enabled) { calls += name }
         }
         frame("a", "old")
         controls.press(box.center)
@@ -121,7 +123,7 @@ class ControlsTest {
     @Test fun aTemporaryReplacementOrDisableCancelsTheClickEvenAfterTheOriginalReturns() {
         var activated = 0
         fun frame(subject: String, enabled: Boolean = true) {
-            scene().button("close", "Close", box, subject = subject, enabled = enabled) { activated++ }
+            scene().item("close", box, "Close", role = Role.BUTTON, subject = subject, enabled = enabled) { activated++ }
         }
         frame("one")
         assertTrue(controls.press(box.center))
@@ -150,8 +152,8 @@ class ControlsTest {
         }
         val right = box.translate(60.0, 0.0)
         val live = draw()
-        live.button("left", "Left", box) { fail("wrong control") }
-        live.button("right", "Right", right) { activated = true }
+        live.item("left", box, "Left", role = Role.BUTTON) { fail("wrong control") }
+        live.item("right", right, "Right", role = Role.BUTTON) { activated = true }
         ui.move(box.center)
         assertTrue(ui.hovering)
         ui.move(right.center)
@@ -161,7 +163,7 @@ class ControlsTest {
         val target = ui.hits.last()
         val snapshot = draw(snapshot = true)
         assertTrue(snapshot.active("right"))
-        snapshot.button("right", "Snapshot", right) { fail("non-interactive layer took the click") }
+        snapshot.item("right", right, "Snapshot", role = Role.BUTTON) { fail("non-interactive layer took the click") }
         assertSame(target, ui.hits.last())
         ui.release(right.center)
         assertTrue(activated)

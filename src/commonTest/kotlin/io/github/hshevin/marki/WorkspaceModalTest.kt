@@ -32,13 +32,13 @@ class WorkspaceModalTest {
             workspace = host.workspace("editor", docking = if (customizable) DockOptions() else null) {
                 center(input = Input("center")) { scene, box ->
                     centerPaints++
-                    scene.button("outside", "Run", box.copy(h = 46.0)) { calls++ }
+                    scene.item("outside", box.copy(h = 46.0), "Run", role = Role.BUTTON) { calls++ }
                     host.field(scene, field, Rect(15.0, 60.0, 140.0, 30.0))
                 }
                 panel("tools", "Tools", dock, input = if (toolsInput) Input("tools") else null) { scene, box ->
                     toolsPaints++
                     val anchor = box.copy(h = 32.0)
-                    scene.button("actions", "Actions", anchor, action = ::show)
+                    scene.item("actions", anchor, "Actions", role = Role.BUTTON, action = ::show)
                     modalField?.let {
                         scene.modal()
                         host.field(scene, it, anchor)
@@ -308,11 +308,11 @@ class WorkspaceModalTest {
         val workspace = Workspace("view", {}, docking = DockOptions()) {
             center(input = Receiver("center")) { scene, _ ->
                 if (centerModal) scene.modal()
-                scene.button("canvas", "Canvas", Rect(18.0, 18.0, 100.0, 42.0)) {}
+                scene.item("canvas", Rect(18.0, 18.0, 100.0, 42.0), "Canvas", role = Role.BUTTON) {}
             }
             panel("a", "A", Dock.Floating(Rect(300.0, 40.0, 260.0, 210.0)), input = Receiver("floating")) { scene, box ->
                 if (floatModal) scene.modal()
-                scene.button("floating", "Floating", box.copy(h = 40.0)) {}
+                scene.item("floating", box.copy(h = 40.0), "Floating", role = Role.BUTTON) {}
             }
         }
         val surface = Surface(Peer(), workspace)

@@ -133,15 +133,15 @@ internal class Artwork(private val redraw: () -> Unit) : SurfaceContent {
         label("画布   600 × 480", Rect(16.0, 0.0, bounds.w - 232, 40.0), 12.0, colors.secondary, true)
         val x = bounds.right - 198
         fun zoomTo(next: Double?) { zoom = next; redraw() }
-        button("zoom-out", "", Rect(x, 6.0, 27.0, 28.0), enabled = scale > .25, name = "缩小") {
+        sample.tool(this, "zoom-out", "", Rect(x, 6.0, 27.0, 28.0), enabled = scale > .25, name = "缩小") {
             zoomTo(maxOf(.25, scale / 1.2))
         }
         fill(Rect(x + 8, 19.5, 11.0, 1.5), if (scale > .25) colors.text else colors.disabled)
         fixed("${(scale * 100).roundToInt()}%", Rect(x + 28, 0.0, 57.0, 40.0), 12.0, center = true)
-        button("zoom-in", "＋", Rect(x + 86, 6.0, 27.0, 28.0), enabled = scale < maximum, name = "放大") {
+        sample.tool(this, "zoom-in", "＋", Rect(x + 86, 6.0, 27.0, 28.0), enabled = scale < maximum, name = "放大") {
             zoomTo(minOf(maximum, scale * 1.2))
         }
-        button("fit", "适合", Rect(x + 125, 6.0, 56.0, 28.0), name = "适合窗口") { zoomTo(null) }
+        sample.tool(this, "fit", "适合", Rect(x + 125, 6.0, 56.0, 28.0), name = "适合窗口") { zoomTo(null) }
         val body = Rect(0.0, 40.0, bounds.w, bounds.h - 40)
         inside(body) {
             val origin = Pt((body.w - page.w * scale) / 2, (body.h - page.h * scale) / 2)

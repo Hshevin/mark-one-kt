@@ -182,7 +182,7 @@ class MacWindowTest {
                 val version = clock
                 win.field(scene, title, Rect(5.0, 5.0, 220.0, 30.0))
                 scene.label("Time $version", Rect(360.0, 4.0, 180.0, 32.0))
-                scene.button("done", "Done", button) { actions += version }
+                scene.item("done", button, "Done", role = Role.BUTTON) { actions += version }
             }) { host ->
                 host.owner.focus(title)
                 val window = host.native
@@ -216,7 +216,7 @@ class MacWindowTest {
         var actions = 0
         withEditor({ win, scene ->
             win.field(scene, title, Rect(5.0, 5.0, 220.0, 30.0))
-            scene.button("done", "Done", button) { actions++ }
+            scene.item("done", button, "Done", role = Role.BUTTON) { actions++ }
         }) { host ->
             host.owner.focus(title)
             val window = host.native
@@ -449,7 +449,7 @@ class MacWindowTest {
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
                     win.field(scene, field, Rect(5.0, 5.0, 140.0, 30.0))
-                    scene.button("finish", "Finish", Rect(160.0, 5.0, 60.0, 30.0)) { win.finishText() }
+                    scene.item("finish", Rect(160.0, 5.0, 60.0, 30.0), "Finish", role = Role.BUTTON) { win.finishText() }
                 }
             }.also { view = it }
         }

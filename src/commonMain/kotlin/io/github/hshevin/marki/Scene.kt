@@ -218,6 +218,8 @@ open class Scene(
         }
     }
 
+    @FrameworkApi fun isPressed(id: String) = pressed == id
+
     fun active(id: String) = hover == id && (pressed == null || pressed == id)
 
     fun hit(id: String, area: Rect, name: String = id, action: () -> Unit) =
@@ -346,34 +348,16 @@ open class Scene(
         else canvas.fixed(line, box, size, color, center)
     }
 
-    fun button(id: String, title: String, at: Rect, on: Boolean = false, enabled: Boolean = true,
-               danger: Boolean = false, name: String = title, selected: Boolean = false,
-               hint: String? = null, subject: String? = null, role: Role = Role.BUTTON, action: () -> Unit) {
-        if (at.w < 8 || at.h <= 0) return
-        when {
-            (on || selected) && enabled -> rounded(at, colors.strong)
-            enabled && active(id) -> rounded(at, if (id == pressed) colors.pressed else colors.hover)
-        }
-        val ink = when {
-            !enabled -> colors.disabled
-            on || selected -> colors.onStrong
-            danger -> colors.danger
-            else -> colors.text
-        }
-        label(title, at, if (title == "＋" || title == "−") 17.0 else 13.0, ink, center = true)
-        item(id, at, name, selected, enabled, subject = subject, role = role, hint = hint, action = action)
-    }
-
-    /** A Done action scoped to the current native editing session, including multiline fields.
-     * It can disappear when the editor ends. Commit the final native text before calling onSubmit. */
-    fun submitButton(
-        id: String, title: String, at: Rect, field: TextField, on: Boolean = false, enabled: Boolean = true,
-        name: String = title, hint: String? = null, subject: String? = null,
+    /** Register a completion action for this exact native editing session.
+     * Paint its label separately. Finishing or replacing the editor retires the action. */
+    fun submitItem(
+        id: String, area: Rect, name: String, field: TextField, enabled: Boolean = true,
+        hint: String? = null, subject: String? = null,
     ) {
         val host = nativeSurface
         val request = host?.requestFor(field)
         val start = hitCount
-        button(id, title, at, on, enabled && request != null, name = name, hint = hint, subject = subject) {
+        item(id, area, name, enabled = enabled && request != null, role = Role.BUTTON, hint = hint, subject = subject) {
             if (request != null) host.submit(request)
         }
         controls.markSubmission(start, request)

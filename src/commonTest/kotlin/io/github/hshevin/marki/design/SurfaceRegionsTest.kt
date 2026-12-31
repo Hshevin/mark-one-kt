@@ -195,7 +195,7 @@ class SurfaceRegionsTest {
                     h.right.paint(this, box, h.theme) {
                         text("child", "Inner", size = Size(height = 800.0))
                     }
-                    button("over", "Above", Rect(6.5, 8.5, 150.0, 42.0)) {}
+                    item("over", Rect(6.5, 8.5, 150.0, 42.0), "Above", role = Role.BUTTON) {}
                 }
                 text("long", "Outer", size = Size(height = 720.0))
             }

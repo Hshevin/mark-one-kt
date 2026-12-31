@@ -38,7 +38,7 @@ class DockInputTest {
         val workspace = Workspace("view", {}, docking = if (editable) DockOptions() else null) {
             center(input = Events("center")) { _, _ -> }
             panel("a", "A", Dock.left(200.0), input = Events("a")) { scene, _ ->
-                scene.button("app", "Action", Rect(10.0, 10.0, 90.0, 35.0)) { calls += "action" }
+                scene.item("app", Rect(10.0, 10.0, 90.0, 35.0), "Action", role = Role.BUTTON) { calls += "action" }
             }
             panel("b", "B", Dock.Tab("a"), input = Events("b")) { _, _ -> }
             panel("float", "Float", Dock.Floating(Rect(320.0, 120.0, 180.0, 200.0)), input = Events("float")) { _, _ -> }
