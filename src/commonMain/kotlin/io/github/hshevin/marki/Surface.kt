@@ -535,7 +535,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (gesture || hit?.track != null && !hit.keepsEditor) finishText()
         if (!open || hit?.owner?.live == false) return
         down = if (middle) Button.MIDDLE else Button.PRIMARY
-        if (gesture) content.press(at, clicks, shift, middle, hit) else controls.press(at)
+        if (gesture) content.press(at, clicks, shift, middle, hit) else controls.press(at, clicks)
     }
 
     fun move(at: Pt) {

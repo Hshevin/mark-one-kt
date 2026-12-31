@@ -1,5 +1,7 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.PreviewFinish
+
 internal fun Hit.matchesButton(next: Hit) = id == next.id && role == next.role &&
     subject == next.subject && owner === next.owner && owner?.live != false &&
     editor === next.editor && submission === next.submission && next.track == null && !next.passive
@@ -203,11 +205,19 @@ class Controls(private val invalidate: () -> Unit, private val feedback: ((Rect)
     }
 
     /** Return true when a control took this press. Other gestures belong to the content. */
-    fun press(point: Pt): Boolean {
+    fun press(point: Pt): Boolean = press(point, 1)
+
+    fun press(point: Pt, clicks: Int): Boolean {
         if (held != null) cancel()
         unfocus()
         val target = targets.hitAt(point)
         val capture = target?.takeUnless { it.passive }
+        val preview = capture?.run as? PreviewFinish
+        if (clicks == 2 && preview != null) {
+            preview.doubleClick()
+            invalidate()
+            return true
+        }
         held = capture
         val previous = over
         over = target?.id
