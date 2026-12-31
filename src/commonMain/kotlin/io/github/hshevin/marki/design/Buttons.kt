@@ -75,19 +75,15 @@ private fun Ui.actionButton(
     val glyph = if (icon == null) 0.0 else theme.icons.size
     val pad = if (label.isEmpty()) 0.0 else theme.space.md
     val gap = if (icon != null && label.isNotEmpty()) theme.space.sm else 0.0
-    var advance = 0.0
     val saved = rememberInk()
-    val skin = ControlSkin(component, if (label.isEmpty()) InkBounds.icon else InkBounds.button, label.hasUnboundedInk()) { scene ->
-        advance = scene.measure(label, face)
-        Extent(maxOf(theme.sizes.control, advance + 2 * pad + glyph + gap),
-            maxOf(theme.sizes.control, face.lineHeight, glyph))
-    }
+    val skin = ControlSkin(component, if (label.isEmpty()) InkBounds.icon else InkBounds.button, label, face,
+        2 * pad + glyph + gap, maxOf(theme.sizes.control, face.lineHeight, glyph), minWidth = theme.sizes.control)
     control(skin, local, name, Role.BUTTON, enabled, selected, hint, subject, size, onPress = {
         if (menu == null) action() else menu().takeUnless { it.isEmpty() }?.let(::openMenu)
     }) {
         val at = bounds
         val paint = buttonPaint(style, state.selected || menuOpen)
-        visual(saved, paint, advance) {
+        visual(saved, paint, skin.advance) {
             val fill = paint.fill ?: background
             if (paint.fill != null || paint.border != null || paint.focus != null) {
                 val shape = theme.shape
@@ -99,7 +95,7 @@ private fun Ui.actionButton(
                 }
             }
             val width = (at.w - 2 * pad - glyph - gap).coerceAtLeast(0.0)
-            val textWidth = minOf(advance, width)
+            val textWidth = minOf(skin.advance, width)
             val start = at.centerX - (textWidth + glyph + gap) / 2
             val trailing = menu != null
             if (icon != null) {
@@ -125,10 +121,8 @@ fun Ui.switch(
     val pad = theme.space.sm
     val reserve = 2 * pad + sizes.track + gap
     val saved = rememberInk()
-    val skin = ControlSkin("Switch", InkBounds.toggle, label.hasUnboundedInk()) { scene ->
-        val preferred = scene.measure(label, face) + reserve
-        Extent(preferred, maxOf(sizes.row, face.lineHeight), minOf(preferred, reserve + face.size * 3))
-    }
+    val skin = ControlSkin("Switch", InkBounds.toggle, label, face, reserve, maxOf(sizes.row, face.lineHeight),
+        shrinkTo = reserve + face.size * 3)
     control(skin, id, label, Role.CHECK_BOX, enabled, checked, label, subject, size, onPress = { onChange(!checked) }) {
         val at = bounds
         val colors = theme.palette

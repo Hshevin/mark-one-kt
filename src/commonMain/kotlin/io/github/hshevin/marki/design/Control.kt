@@ -150,8 +150,20 @@ fun Ui.control(
 
 /** Only owned, fixed-height painters can prove ink outside their boxes and use retained drawing. */
 internal class ControlSkin(
-    val component: String, val ink: InkBounds, val unbounded: Boolean, val measure: (Scene) -> Extent,
-)
+    val component: String, val ink: InkBounds, private val label: String, private val face: TextStyle,
+    private val reserve: Double, private val height: Double, private val minWidth: Double = 0.0,
+    private val shrinkTo: Double? = null,
+) : (Scene) -> Extent {
+    var advance = 0.0
+        private set
+    val unbounded get() = label.hasUnboundedInk()
+
+    override fun invoke(scene: Scene): Extent {
+        advance = scene.measure(label, face)
+        val width = maxOf(minWidth, advance + reserve)
+        return Extent(width, height, shrinkTo?.coerceAtMost(width) ?: width)
+    }
+}
 
 internal fun Ui.control(
     skin: ControlSkin?, id: String, name: String, role: Role, enabled: Boolean, selected: Boolean,
@@ -178,17 +190,17 @@ fun Ui.rangeControl(
     }
 }
 
-internal fun Ui.measuredControl(
+internal inline fun Ui.measuredControl(
     id: String, type: String, name: String, skin: ControlSkin?, role: Role, enabled: Boolean, selected: Boolean,
-    subject: String?, size: Size, measure: (ControlMeasure.() -> ControlSize)?, draw: ControlDraw.() -> Unit,
-    member: CollectionMember? = null, register: ControlRegistration.(ControlEntry, Rect) -> Unit,
+    subject: String?, size: Size, noinline measure: (ControlMeasure.() -> ControlSize)?, noinline draw: ControlDraw.() -> Unit,
+    member: CollectionMember? = null, crossinline register: ControlRegistration.(ControlEntry, Rect) -> Unit,
 ) {
     val key = member?.id ?: ids[id]
     val entry = member ?: ControlEntry(key, role, subject, enabled = enabled)
     val style = theme
     val clipped = skin == null
     add(Node(key, skin?.component ?: type, style, size, ink = skin?.ink ?: InkBounds.box,
-        unboundedInk = skin?.unbounded == true, measure = skin?.measure ?: { scene ->
+        unboundedInk = skin?.unbounded == true, measure = skin ?: { scene ->
             val natural = ControlMeasure(scene, style, null).run(checkNotNull(measure))
             Extent(natural.width, natural.height, natural.minimumWidth)
         }, heightAt = if (skin != null) null else { scene, width ->
