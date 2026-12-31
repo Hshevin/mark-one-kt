@@ -39,15 +39,23 @@ class Reader(private val detach: (String, Pt) -> Unit) {
     }
 
     private fun Ui.paper(doc: Chapter, index: Int) {
-        scrollArea("scroll", doc.title, pages[index]) {
-            panel("page", gap = Space.MD, padding = Space.MD) {
-                text("edition", if (index == 0) "野外记录   /   当前文档" else "野外记录   /   对照文档",
-                    theme.type.caption, Tone.MUTED)
-                title("title", doc.title)
-                text("paragraph", doc.body)
-                text("note", doc.note, tone = Tone.MUTED)
-                button("read", "查看批注", subject = doc.key) {
-                    if (chapters.contains(doc)) comment = doc
+        // scrollArea reserves up to ten units on the trailing edge. Mirror that
+        // gutter on the leading edge, including the quarter-width narrow limit.
+        layout("paper", LayoutPolicy { scope ->
+            val leading = minOf(10.0, scope.width / 5)
+            val content = scope.measure(0, scope.width - leading)
+            LayoutResult(content, 0.0) { place(0, leading, 0.0, height) }
+        }, size = Size.Grow) {
+            scrollArea("scroll", doc.title, pages[index]) { view ->
+                panel("page", gap = Space.MD, padding = Space.MD, size = Size(minHeight = view.height)) {
+                    text("edition", if (index == 0) "野外记录   /   当前文档" else "野外记录   /   对照文档",
+                        theme.type.caption, Tone.MUTED)
+                    title("title", doc.title)
+                    text("paragraph", doc.body)
+                    text("note", doc.note, tone = Tone.MUTED)
+                    button("read", "查看批注", subject = doc.key) {
+                        if (chapters.contains(doc)) comment = doc
+                    }
                 }
             }
         }
