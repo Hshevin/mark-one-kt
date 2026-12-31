@@ -1,10 +1,11 @@
 package consumer
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
 
 /** A separate application. Exercise the public dependency, native linkage and real event loop. */
 fun main(args: Array<String>) {
-    checkTabStrip()
+    checkDocumentTabs()
     val paper = Rgba(255, 255, 255)
     val ink = Rgba(32, 32, 32)
     val colors = SceneStyle(paper, ink, ink)
@@ -70,15 +71,15 @@ private fun fileProbe(colors: SceneStyle) {
 }
 
 /** An embedded host can measure and hit-test a dynamic strip before opening a native window. */
-private fun checkTabStrip() {
-    val tabs = listOf(TabItem("left", "Draft", closable = false), TabItem("right", "Draft"))
+internal fun checkDocumentTabs() {
+    val tabs = listOf(DocumentTab("left", "Draft", closable = false), DocumentTab("right", "Draft"))
     val area = Rect(12.0, 6.0, 360.0, 32.0)
-    val style = TabStripStyle(gap = 3.0)
-    val normal = TabStrip(area, tabs, "right", style)
-    val selected: TabSlot = normal.visible.single { it.selected }
-    check(normal.hit(selected.label.center) == TabHit.Body("right"))
-    check(normal.hit(checkNotNull(selected.close).center) == TabHit.Close("right"))
-    val narrow = TabStrip(area, tabs, "right", style, forceCompact = true)
-    check(narrow.compact && narrow.visible.single().item.id == "right")
-    check(narrow.hit(checkNotNull(narrow.overflow).center) == TabHit.Overflow)
+    val style = DocumentTabStyle(gap = 3.0)
+    val normal = DocumentTabs(tabs, "right", style).bounds(area)
+    val selected = normal.visible.single { it.id == "right" }
+    check(normal.tabAt(selected.bounds.center) == selected)
+    check(normal.tabAt(checkNotNull(selected.close).center) == selected)
+    val narrow = DocumentTabs(tabs, "right", style, forceCompact = true).bounds(area)
+    check(narrow.compact && narrow.visible.single().id == "right")
+    check(!narrow.draggable(checkNotNull(narrow.overflow).center))
 }

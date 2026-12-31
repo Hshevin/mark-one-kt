@@ -1,6 +1,7 @@
 package consumer
 
 import io.github.hshevin.marki.*
+import io.github.hshevin.marki.design.*
 
 /** An existing host keeps its own painter. Only the current hit list and semantics are needed. */
 internal object Layout : Canvas {
@@ -19,28 +20,18 @@ internal fun checkAccessRegions(colors: SceneStyle) {
     val merged = AccessRegions()
     val title = AccessRegion("title", tabs)
     val tools = AccessRegion("tools", sidebar, Pt(100.0, 40.0), "doc-2")
-    var open = listOf(TabItem("doc-1", "Draft"), TabItem("doc-2", "Draft"))
+    var open = listOf(DocumentTab("doc-1", "Draft"), DocumentTab("doc-2", "Draft"))
     var selected = "doc-2"
-    var listed = false
+    val ui = UiState(onRedraw = tabs::invalidateSemantics)
     fun draw(width: Double) {
         val bar = Rect(0.0, 0.0, width, 30.0)
-        val strip = TabStrip(bar, open, selected)
         val scene = tabs.scene(Layout, colors, 1.0)
         tabs.describe(scene, bar) {
-            scene.describe(ControlInfo("documents", bar, "Documents", Role.LIST))
-            for (slot in strip.visible) {
-                val item = slot.item
-                scene.item("tab/${item.id}", slot.bounds, item.title, slot.selected, parent = "documents",
-                    index = open.indexOf(item), count = open.size, subject = item.id) {
-                    if (open.any { it.id == item.id }) selected = item.id
-                }
-                slot.close?.let { box ->
-                    scene.item("close/${item.id}", box, "Close ${item.title}", role = Role.BUTTON, subject = item.id) {
-                        open = open.filterNot { it.id == item.id }
-                    }
-                }
+            ui.paintOverlay(scene, bar, bar, Theme(false)) {
+                documentTabs("documents", "Documents", DocumentTabs(open, selected), size = Size.Grow,
+                    onSelect = { id -> if (open.any { it.id == id }) selected = id },
+                    onClose = { id -> open = open.filterNot { it.id == id } })
             }
-            strip.overflow?.let { scene.item("more", it, "All documents", role = Role.BUTTON) { listed = true } }
         }
         val side = sidebar.scene(Layout, colors, 1.0)
         sidebar.describe(side, bar) { side.item("more", bar, "More tools", role = Role.BUTTON) {} }
@@ -51,19 +42,21 @@ internal fun checkAccessRegions(colors: SceneStyle) {
     check(merged.semantics.nodes.isEmpty())
     merged.enableSemantics()
     draw(300.0)
-    val close = node("title/close/doc-1").serial
-    val tab = node("title/tab/doc-2")
+    val close = node("title/documents/close.doc-1").serial
+    val tab = node("title/documents/tab.doc-2")
     check(tab.info.selected && tab.parent == node("title/documents").serial)
     open = open.reversed()
     draw(300.0)
-    check(node("title/tab/doc-2").serial == tab.serial && node("title/tab/doc-2").info.index == 0)
+    check(node("title/documents/tab.doc-2").serial == tab.serial && node("title/documents/tab.doc-2").info.index == 0)
     draw(50.0)
     check(!merged.perform(close, Act.PRESS))
-    check(merged.perform(node("title/more").serial, Act.PRESS) && listed)
+    check(merged.perform(node("title/documents/all").serial, Act.PRESS) && ui.menuOpen)
+    ui.blur()
     check(node("tools/more").info.at.topLeft == tools.origin)
     draw(300.0)
-    check(merged.perform(node("title/close/doc-1").serial, Act.PRESS))
+    check(merged.perform(node("title/documents/close.doc-1").serial, Act.PRESS))
     draw(300.0)
     check(open.single().id == "doc-2")
+    ui.clear()
     merged.clear()
 }
