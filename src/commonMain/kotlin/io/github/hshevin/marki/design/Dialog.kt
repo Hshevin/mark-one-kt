@@ -19,7 +19,14 @@ fun Ui.dialog(
     val start = registry.scrollCount
     child(root, stable = false).idScope(id) {
         animatedVisibility("layer", open, enter, exit, animateInitially = true, subject = subject) {
-            panel("panel") {
+            // Short cards move with the animation. A tall card has a fixed shell and a
+            // clipped content viewport, so its border must not scroll with the children.
+            val card = Node(ids["panel"], "Panel", theme, Size.Natural,
+                Group(Axis.VERTICAL, Align.STRETCH, theme.space.md, theme.space.lg), draw = { node, at, _ ->
+                    if (!port.scrollable) ink { dialogFrame(at, node.theme) }
+                })
+            add(card)
+            child(card).apply {
                 row("heading") {
                     title("title", title, style = theme.type.heading, size = Size.Grow)
                     iconButton("dismiss", Icon.CLOSE, MarkIStrings.closeNamed(title), action = action::dismiss)
@@ -35,6 +42,10 @@ fun Ui.dialog(
         "Only one dialog may be open in a region. Found '${previous?.action?.id}' and '$key'"
     }
     if (open || previous == null) registry.dialog = DialogPlan(action, root, width, scrolls)
+}
+
+private fun ControlInk.dialogFrame(at: Rect, theme: Theme) {
+    outlined(at, theme.palette.surface, theme.palette.divider, theme.shape.panel, theme.shape.border)
 }
 
 internal data class DialogPlan(
@@ -109,16 +120,19 @@ internal class Dialogs(private val state: UiState) : InputLayer {
         val height = minOf(root.height, available)
         val box = plan.placement?.place(area, margin, theme.space.xs, width, height)
             ?: Rect((area.w - width) * .5, (area.h - height) * .5, width, height)
-        scroll.layout(root.height, height)
+        val inset = if (bar == 0.0) 0.0 else minOf(theme.space.md, theme.space.lg, height / 8)
+        val clip = Rect(box.x, box.y + inset, width - bar, height - 2 * inset)
+        // Reuse the column's top and bottom padding at the limits of the scroll range.
+        scroll.layout((root.height - 2 * inset).coerceAtLeast(0.0), clip.h)
         fun arrange() = root.arrange(Rect(box.x, box.y - scroll.offset, width - bar, root.height))
         arrange()
         val request = pending
         if (request != null && scroll.maximum > 0) root.fieldBox(request)?.let {
-            val offset = scroll.offset - box.y
+            val offset = scroll.offset - clip.y
             if (scroll.reveal(offset + it.top, offset + it.bottom)) arrange()
         }
         plan.scrolls?.invoke(scene, state)
-        val frame = Frame(scene, state, page.area, page.observer, overlay = box, scroll = scroll)
+        val frame = Frame(scene, state, page.area, page.observer, overlay = clip, scroll = scroll)
         scene.beginModal(action.key.takeIf { action.open })
         scene.scope(action.key) {
             if (plan.placement == null) frame.ink { fill(area, Rgba(0, 0, 0, if (theme.dark) 142 else 92)) }
@@ -130,17 +144,13 @@ internal class Dialogs(private val state: UiState) : InputLayer {
                     if (act == Act.DISMISS) dismiss(action) else false
                 }
             }
-            if (bar == 0.0) frame.paint(root, null, theme.palette.background)
+            if (bar == 0.0) frame.paint(root, null, theme.palette.surface)
             else {
-                // The thumb paints only a fraction of its track. Opaque backing keeps the
-                // underlying document out of the gutter and the clipped panel corners.
-                if (plan.placement != null) frame.ink {
-                    outlined(box, theme.palette.surface, theme.palette.outline, 0.0, theme.shape.border)
-                }
-                val clip = box.copy(w = width - bar)
-                scene.clippedGroup(clip) { frame.paint(root, null, theme.palette.background) }
+                if (scroll.maximum > 0) frame.ink { dialogFrame(box, theme) }
+                scene.clippedGroup(clip) { frame.paint(root, null, theme.palette.surface) }
+                val edge = minOf(theme.shape.border, bar / 2)
                 if (action.open) scroll.bar(scene, "${action.id}.scroll", action.title,
-                    Rect(box.right - bar, box.y, bar, box.h), state::invalidate)
+                    Rect(clip.right, clip.y, bar - edge, clip.h), state::invalidate)
             }
         }
         if (request != null && host != null && host.includesField(request) && !scene.measuringLayout) {
