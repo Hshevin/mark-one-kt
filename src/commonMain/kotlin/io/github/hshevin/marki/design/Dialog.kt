@@ -132,6 +132,11 @@ internal class Dialogs(private val state: UiState) : InputLayer {
             }
             if (bar == 0.0) frame.paint(root, null, theme.palette.background)
             else {
+                // The thumb paints only a fraction of its track. Opaque backing keeps the
+                // underlying document out of the gutter and the clipped panel corners.
+                if (plan.placement != null) frame.ink {
+                    outlined(box, theme.palette.surface, theme.palette.outline, 0.0, theme.shape.border)
+                }
                 val clip = box.copy(w = width - bar)
                 scene.clippedGroup(clip) { frame.paint(root, null, theme.palette.background) }
                 if (action.open) scroll.bar(scene, "${action.id}.scroll", action.title,
