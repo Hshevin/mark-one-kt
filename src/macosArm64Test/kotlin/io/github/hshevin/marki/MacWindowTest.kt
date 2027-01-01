@@ -386,6 +386,34 @@ class MacWindowTest {
         }
     }
 
+    @Test fun aSingleLineSitsInTheMiddleAndKeepsItsBaselineWithAFallbackFont() {
+        val title = TextField("title", "Title")
+        var height = 24.0
+        withEditor({ win, scene ->
+            win.field(scene, title, Rect(5.0, 5.0, 200.0, height))
+        }) { host ->
+            host.owner.focus(title)
+            val view = assertNotNull(host.editor)
+            fun baseline(): Double {
+                val layout = assertNotNull(view.layoutManager)
+                val text = assertNotNull(view.textContainer)
+                layout.ensureLayoutForTextContainer(text)
+                val top = view.textContainerOrigin.useContents { y }
+                val used = layout.usedRectForTextContainer(text).useContents { size.height }
+                assertEquals(height / 2, top + used / 2, 1.0, view.string)
+                return top + layout.locationForGlyphAtIndex(0u).useContents { y }
+            }
+            view.type("Title")
+            val latin = baseline()
+            view.selectAll(null)
+            view.type("潮线以北")
+            assertEquals(latin, baseline(), 1.0)
+            height = 40.0
+            host.drawFields()
+            baseline()
+        }
+    }
+
     @Test fun insertingAndPastingLineBreaksKeepsTheWholeTitleEditable() {
         val title = TextField("title", "Title")
         withEditor({ win, scene ->

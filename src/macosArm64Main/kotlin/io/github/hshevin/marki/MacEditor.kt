@@ -60,7 +60,8 @@ internal class MacEditor(
     }
 
     fun place(box: Rect, style: FieldStyle) {
-        container.setFrame(box.native())
+        container.setFrame((if (secure == null) box else secure.centered(box)).native())
+        center()
         target.appearance = NSAppearance.appearanceNamed(if (style.dark) NSAppearanceNameDarkAqua else NSAppearanceNameAqua)
         val ink = style.foreground.native()
         if (secure != null) {
@@ -72,6 +73,26 @@ internal class MacEditor(
             it.insertionPointColor = ink
             if (it.horizontallyResizable) it.scrollRangeToVisible(it.selectedRange)
         }
+    }
+
+    /** AppKit lays out a single line from the top. A fallback font changes the height of the line,
+     * so measure the text that is there and keep its baseline steady while typing. */
+    private fun center() {
+        val input = plain?.takeIf { it.horizontallyResizable } ?: return
+        val layout = input.layoutManager ?: return
+        val text = input.textContainer ?: return
+        layout.ensureLayoutForTextContainer(text)
+        val used = layout.usedRectForTextContainer(text).useContents { size.height }
+        val line = maxOf(used, input.font?.let(layout::defaultLineHeightForFont) ?: 0.0)
+        val room = container.frame.useContents { size.height }
+        val inset = maxOf(0.0, (room - line) / 2)
+        val current = input.textContainerInset.useContents { height }
+        if (kotlin.math.abs(current - inset) > .1) input.textContainerInset = NSMakeSize(4.0, inset)
+    }
+
+    private fun NSTextField.centered(box: Rect): Rect {
+        val line = (cell?.cellSize?.useContents { height } ?: box.h).coerceIn(1.0, maxOf(1.0, box.h))
+        return Rect(box.x, box.y + (box.h - line) / 2, box.w, line)
     }
 
     fun focus(selectAll: Boolean) {
@@ -106,7 +127,9 @@ internal class MacEditor(
 
     override fun undoManagerForTextView(view: NSTextView) = if (view == plain) history else null
     override fun textDidChange(notification: NSNotification) {
-        if (plain != null && notification.`object` == plain) syncText(plain)
+        if (plain == null || notification.`object` != plain) return
+        center()
+        syncText(plain)
     }
 
     override fun controlTextDidChange(obj: NSNotification) {

@@ -647,7 +647,21 @@ void marki_win_place(void *handle, double x, double y, double w, double h, doubl
         SendMessageW(window, WM_SETFONT, (WPARAM)edit->font, TRUE);
         if (old) DeleteObject(old);
     }
-    MoveWindow(window, (int)round(x*scale), (int)round(y*scale), (int)round(w*scale), (int)round(h*scale), TRUE);
+    int top = (int)round(y*scale), height = (int)round(h*scale);
+    // A single-line EDIT always writes at its top edge and ignores EM_SETRECT. The field around it
+    // has the same background, so a control of one line in the middle looks the same.
+    if (!(GetWindowLongW(window, GWL_STYLE) & ES_MULTILINE)) {
+        HDC dc = GetDC(window);
+        HGDIOBJ previous = SelectObject(dc, edit->font);
+        TEXTMETRICW metrics;
+        if (GetTextMetricsW(dc, &metrics) && metrics.tmHeight < height) {
+            top += (height - metrics.tmHeight) / 2;
+            height = metrics.tmHeight;
+        }
+        SelectObject(dc, previous);
+        ReleaseDC(window, dc);
+    }
+    MoveWindow(window, (int)round(x*scale), top, (int)round(w*scale), height, TRUE);
     InvalidateRect(window, nullptr, TRUE);
 }
 void marki_win_show(void *handle, int visible) {
