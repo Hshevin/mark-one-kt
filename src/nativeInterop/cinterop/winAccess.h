@@ -485,6 +485,7 @@ static int controlType(int role) {
         case MARKI_ROLE_LIST:        return 50008;
         case MARKI_ROLE_MENU:        return 50009;
         case MARKI_ROLE_MENU_ITEM:   return 50011;
+        case MARKI_ROLE_PROGRESS:    return 50012;
         case MARKI_ROLE_SCROLL_BAR:  return 50014;
         case MARKI_ROLE_SLIDER:      return 50015;
         case MARKI_ROLE_STATUS:      return 50017;
@@ -506,7 +507,8 @@ static bool supports(const Node &item, int kind) {
         case SelectionItemId: return item.role == MARKI_ROLE_ITEM;
         case ValueId: return item.role == MARKI_ROLE_FIELD;
         case RangeId: return item.role == MARKI_ROLE_SCROLL_BAR || item.role == MARKI_ROLE_SPLITTER ||
-                             item.role == MARKI_ROLE_SLIDER;
+                             item.role == MARKI_ROLE_SLIDER ||
+                             (item.role == MARKI_ROLE_PROGRESS && item.maximum > item.minimum);
         case ScrollItemId: return can(item, MARKI_ACT_REVEAL);
         default: return false;
     }
@@ -815,6 +817,7 @@ HRESULT Element::SetValue(double value) {
     Read current(tree);
     auto item = current.node(this);
     if (!item) return unavailable;
+    if (item->role == MARKI_ROLE_PROGRESS) return E_ACCESSDENIED;
     if (!isfinite(value) || value < item->minimum || value > item->maximum) return E_INVALIDARG;
     char text[64];
     snprintf(text, sizeof(text), "%.17g", value);
@@ -833,10 +836,12 @@ HRESULT Element::get_Value(BSTR *out) {
 }
 
 template<class T, class F>
-static HRESULT readProperty(Element *source, T *out, F extract) {
+static HRESULT readProperty(Element *source, T *out, F extract, int pattern = 0) {
     if (!out) return E_POINTER;
     Read current(source->tree);
     auto item = current.node(source);
+    // A client can hold a range provider while progress becomes indeterminate.
+    if (item && pattern && !supports(*item, pattern)) return unavailable;
     *out = item ? extract(*item) : T{};
     return item ? S_OK : unavailable;
 }
@@ -845,10 +850,10 @@ HRESULT Element::get_IsSelected(BOOL *out) { return readProperty(this, out, [](c
 HRESULT Element::get_ToggleState(ToggleState *out) {
     return readProperty(this, out, [](const Node &n) { return n.selected ? ToggleState_On : ToggleState_Off; });
 }
-HRESULT Element::get_Value(double *out) { return readProperty(this, out, [](const Node &n) { return n.current; }); }
-HRESULT Element::get_Maximum(double *out) { return readProperty(this, out, [](const Node &n) { return n.maximum; }); }
-HRESULT Element::get_Minimum(double *out) { return readProperty(this, out, [](const Node &n) { return n.minimum; }); }
-HRESULT Element::get_SmallChange(double *out) { return readProperty(this, out, [](const Node &n) { return n.step; }); }
+HRESULT Element::get_Value(double *out) { return readProperty(this, out, [](const Node &n) { return n.current; }, RangeId); }
+HRESULT Element::get_Maximum(double *out) { return readProperty(this, out, [](const Node &n) { return n.maximum; }, RangeId); }
+HRESULT Element::get_Minimum(double *out) { return readProperty(this, out, [](const Node &n) { return n.minimum; }, RangeId); }
+HRESULT Element::get_SmallChange(double *out) { return readProperty(this, out, [](const Node &n) { return n.step; }, RangeId); }
 HRESULT Element::get_LargeChange(double *out) { return get_SmallChange(out); }
 
 static bool changed(const char *a, const char *b) {
@@ -882,7 +887,10 @@ void Frame::notify(const Frame &old) const {
             notify(UIA_IsOffscreenPropertyId, boolean(before.offscreen), boolean(next->offscreen));
         if (!before.password && !next->password && changed(before.value, next->value))
             notify(UIA_ValueValuePropertyId, label(before.value), label(next->value));
-        if (before.current != next->current)
+        if (supports(before, RangeId) != supports(*next, RangeId))
+            notify(UIA_IsRangeValuePatternAvailablePropertyId, boolean(supports(before, RangeId)),
+                   boolean(supports(*next, RangeId)));
+        else if (supports(*next, RangeId) && before.current != next->current)
             notify(UIA_RangeValueValuePropertyId, number(before.current), number(next->current));
         if (before.selected != next->selected) {
             if (next->role == MARKI_ROLE_CHECK_BOX)

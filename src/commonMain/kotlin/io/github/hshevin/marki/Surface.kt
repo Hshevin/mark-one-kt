@@ -325,6 +325,13 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Share one native tick across regions. Removing the final requester stops it immediately. */
     fun nextFrame(ready: () -> Unit): Cancellation = frames.next(ready)
 
+    /** A visual-only tick with known surface bounds. Full-frame subscribers still take precedence. */
+    @FrameworkApi
+    fun nextFrameIn(area: Rect, ready: () -> Unit): Cancellation = frames.next(false) {
+        ready()
+        updates.feedback(area)
+    }
+
     internal fun installFrameClock(clock: FrameClock) = frames.install(clock)
 
     fun copy(text: String) = open && peer.copy(text)

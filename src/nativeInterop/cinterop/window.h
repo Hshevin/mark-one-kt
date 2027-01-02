@@ -38,6 +38,8 @@ extern "C" {
 #define MARKI_ROLE_SPLITTER 13
 // Range-bearing drag handle. Keep the public Kotlin Role enum exhaustive for existing clients.
 #define MARKI_ROLE_SLIDER 14
+// Range-bearing status. Equal bounds mean indeterminate, with no numeric interface.
+#define MARKI_ROLE_PROGRESS 15
 #define MARKI_HORIZONTAL 1
 #define MARKI_VERTICAL 2
 #define MARKI_ACT_ENABLE 0

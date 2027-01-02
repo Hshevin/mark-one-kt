@@ -59,6 +59,9 @@ internal val examples = listOf(
     Example("DocumentTabs", "文档标签栏", "拖动标签调整顺序。窄窗用右侧菜单切换文档，跨窗拖动可用 insertion 标出落点。", Ui::exampleDocumentTabs),
     Example("InputGroup", "输入分组", "在搜索框按回车提交，按 Esc 结束编辑。未处理的操作继续交给外层。", Ui::exampleInputGroup),
     Example("Custom", "自绘区域", "用局部 Scene 继续绘制路径，并注册自己的命中区域。", Ui::exampleCustom),
+    Example("ProgressBar", "进度条", "更改已发送的字节数，或重试以回到起点。下方展示未知总量的进度。", Ui::exampleProgressBar),
+    Example("ProgressRing", "环形进度", "从顶部顺时针显示进度。最后一项正在等待对方响应。", Ui::exampleProgressRing),
+    Example("Badge", "状态标签", "文字说明传输状态，颜色和图标补充提示。", Ui::exampleBadge),
 )
 
 private fun Ui.header(model: GalleryModel, width: Double) {

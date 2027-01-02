@@ -19,6 +19,9 @@ internal class Transitions(
     var clock = MotionClock.System
     private val tracks = mutableMapOf<String, Track>()
     private var pending: Cancellation? = null
+    var scheduleArea: ((Rect, () -> Unit) -> Cancellation)? = null
+    private var pendingArea: Rect? = null
+    private var damage: Rect? = null
     private var frame = 0
     var now = 0L
         private set
@@ -30,10 +33,23 @@ internal class Transitions(
         now = time
         this.reduced = reduced
         moving = false
+        damage = null
     }
 
-    fun fraction(key: String, on: Boolean, duration: Int): Double {
-        val goal = if (on) 1.0 else 0.0
+    fun fraction(key: String, on: Boolean, duration: Int) =
+        fraction(key, if (on) 1.0 else 0.0, duration)
+
+    private fun request(area: Rect?) {
+        if (area == null) moving = true else damage = damage?.union(area) ?: area
+    }
+
+    fun cycle(area: Rect? = null): Double {
+        if (reduced) return 0.25
+        request(area)
+        return (now % 1400) / 1400.0
+    }
+
+    fun fraction(key: String, goal: Double, duration: Int, area: Rect? = null): Double {
         if (duration == 0 || reduced) return goal
         val track = tracks.getOrPut(key) { Track(goal, goal, now, frame) }
         track.frame = frame
@@ -43,20 +59,26 @@ internal class Transitions(
             track.to = goal
             track.start = now
         }
-        if (current != goal) moving = true
+        if (current != goal) request(area)
         return current
     }
 
     fun end(running: Boolean = false) {
         tracks.values.removeAll { it.frame != frame }
-        if (reduced || !moving && !running) {
+        val area = damage.takeUnless { moving || running }
+        if (reduced || !moving && !running && area == null) {
             pending?.cancel()
             pending = null
-        } else if (pending == null) {
-            pending = schedule {
+        } else if (pending == null || pendingArea != area) {
+            val previous = pending
+            val ready = {
                 pending = null
                 redraw()
             }
+            pendingArea = area
+            pending = area?.let { scheduleArea?.invoke(it, ready) } ?: schedule(ready)
+            // Replace a moved region without disarming the shared display link in between.
+            previous?.cancel()
         }
     }
 

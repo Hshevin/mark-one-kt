@@ -81,6 +81,8 @@ data class Scheme(
     val background: Rgba, override val surface: Rgba, override val text: Rgba, override val muted: Rgba, override val disabled: Rgba,
     override val divider: Rgba, override val outline: Rgba, override val hover: Rgba, override val pressed: Rgba, val selected: Rgba,
     override val accent: Rgba, override val onAccent: Rgba, override val danger: Rgba, val onDanger: Rgba, val focus: Rgba,
+    val success: Rgba = if (contrastRatio(surface, rgb(0xffffff)) < 3) rgb(0x116742) else rgb(0x72dfae),
+    val warning: Rgba = if (contrastRatio(surface, rgb(0xffffff)) < 3) rgb(0x865000) else rgb(0xffca76),
 ) : SceneStyle {
     fun branded(color: Rgba, foreground: Rgba = readableInk(color)): Scheme {
         require(color.a == 255) { "Use an opaque accent" }

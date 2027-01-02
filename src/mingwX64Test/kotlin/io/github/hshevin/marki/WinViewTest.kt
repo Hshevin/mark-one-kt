@@ -369,6 +369,31 @@ class WinViewTest {
         }
     }
 
+    @Test fun automationReadsProgressWithoutLiveAnnouncements() =
+        embedded(object : SurfaceContent {}) { view, window ->
+            val surface = view.surface
+            val box = Rect(0.0, 0.0, 220.0, 48.0)
+            surface.enableSemantics()
+            view.paint(LayoutCanvas, box, 1.0, null) {
+                surface.frame(1.0) { hits, over, down ->
+                    val scene = Scene(LayoutCanvas, palette, 1.0, hits, over, down)
+                    surface.describe(scene, box) {
+                        scene.describe(ControlInfo("send", box, "Sending", Role.STATUS, readOnly = true,
+                            range = ControlRange(0.0, 1.0, .5, 0.0, Axis.HORIZONTAL)))
+                        scene.describe(ControlInfo("wait", box, "Waiting", Role.STATUS, readOnly = true,
+                            range = ControlRange(0.0, 0.0, 0.0, 0.0, Axis.HORIZONTAL)))
+                    }
+                }
+            }
+            automation(window) {
+                assertEquals(50012, type(find("Sending")))
+                assertEquals(50012, type(find("Waiting")))
+                val bar = first(fragment(view.access))
+                assertProgress(bar)
+                assertNull(optionalPattern(assertNotNull(next(bar)), 10003))
+            }
+        }
+
     @Test fun automationReadsSliderRoleAndAdjustsAValueOnTheWindowThread() =
         embedded(object : SurfaceContent {}) { view, window ->
             val surface = view.surface

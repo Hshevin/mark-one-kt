@@ -51,7 +51,9 @@ class UiState(
     internal val observation = host?.let(::UiObservation)
     private val regions = RegionStore()
     private val locals = LocalStore()
-    internal var transitions = if (host != null && animate) Transitions(host::nextFrame) {} else null
+    internal var transitions = if (host != null && animate) Transitions(host::nextFrame) {}.also {
+        it.scheduleArea = host::nextFrameIn
+    } else null
         private set
     private var timeline = host?.let { Timeline(it::invalidateObserved) }
     private var lifetime: Cancellation? = null

@@ -60,6 +60,17 @@ internal fun Ui.exampleIconButton(model: GalleryModel) {
             iconButton("unavailable", Icon.CLOSE, "关闭", enabled = false) {}
         }
         text("icon.status", model.status, tone = Tone.MUTED)
+        val actions = listOf(
+            Icon.PHONE to "手机", Icon.COMPUTER to "电脑", Icon.FOLDER to "文件夹", Icon.FILE to "文件",
+            Icon.SEND to "发送", Icon.RECEIVE to "接收", Icon.COPY to "复制", Icon.PAUSE to "暂停",
+            Icon.PLAY to "继续", Icon.QR_CODE to "二维码", Icon.SETTINGS to "设置", Icon.TRASH to "删除",
+            Icon.WARNING to "警告", Icon.INFO to "信息",
+        )
+        for (pixels in listOf(16, 20, 24)) themed(theme.copy(icons = IconStyle(pixels.toDouble(), pixels / 10.0))) {
+            row("icons.$pixels", gap = Space.XS) {
+                for ((icon, name) in actions) iconButton("icon.$pixels.$icon", icon, name) { model.status = name }
+            }
+        }
     }
 }
 
@@ -247,5 +258,45 @@ internal fun Ui.exampleCustom(model: GalleryModel) {
             item("path", area, "选择路径", selected = model.pinned, role = Role.BUTTON) { model.pinned = !model.pinned }
         }
         text("path.status", if (model.pinned) "已选择路径" else "选择路径以查看状态", tone = Tone.MUTED)
+    }
+}
+
+private fun Ui.transferActions(model: GalleryModel) {
+    row("transfer.actions") {
+        button("advance", "发送 4 MB", enabled = model.transferred < 40, icon = Icon.SEND) { model.transferred += 4 }
+        button("retry", "重试", icon = Icon.REFRESH) { model.transferred = 0 }
+    }
+}
+
+internal fun Ui.exampleProgressBar(model: GalleryModel) {
+    panel("transfer") {
+        val amount = "${model.transferred} MB / 40 MB"
+        text("amount", amount)
+        progressBar("sending", "发送照片", model.transferred / 40.0, amount)
+        transferActions(model)
+        text("waiting", "正在连接手机", tone = Tone.MUTED)
+        progressBar("connecting", "连接手机", null)
+    }
+}
+
+internal fun Ui.exampleProgressRing(model: GalleryModel) {
+    panel("transfer") {
+        row("stages") {
+            progressRing("start", "尚未开始", 0.0)
+            progressRing("sending", "发送照片", model.transferred / 40.0)
+            progressRing("done", "发送完成", 1.0)
+            progressRing("waiting", "等待响应", null)
+        }
+        transferActions(model)
+    }
+}
+
+internal fun Ui.exampleBadge(model: GalleryModel) {
+    row("states") {
+        badge("queued", "排队中")
+        badge("sending", "发送中", BadgeTone.ACCENT, Icon.SEND)
+        badge("done", "已完成", BadgeTone.SUCCESS, Icon.CHECK)
+        badge("waiting", if (model.longText) "等待对方在手机上确认接收文件" else "等待确认", BadgeTone.WARNING, Icon.INFO)
+        badge("failed", "失败", BadgeTone.DANGER, Icon.WARNING)
     }
 }

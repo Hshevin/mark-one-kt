@@ -163,6 +163,7 @@ static AtkRole node_role(AtkObject *object) {
         case MARKI_ROLE_LIST: return ATK_ROLE_LIST;
         case MARKI_ROLE_SCROLL_BAR: return ATK_ROLE_SCROLL_BAR;
         case MARKI_ROLE_SLIDER: return ATK_ROLE_SLIDER;
+        case MARKI_ROLE_PROGRESS: return ATK_ROLE_PROGRESS_BAR;
         case MARKI_ROLE_GROUP: return ATK_ROLE_GROUPING;
         case MARKI_ROLE_STATUS: return ATK_ROLE_STATUSBAR;
         case MARKI_ROLE_CHECK_BOX: return ATK_ROLE_CHECK_BOX;
@@ -203,6 +204,10 @@ static AtkStateSet *node_states(AtkObject *object) {
         atk_state_set_add_state(states, info->multiline ? ATK_STATE_MULTI_LINE : ATK_STATE_SINGLE_LINE);
         if (info->read_only) atk_state_set_add_state(states, ATK_STATE_READ_ONLY);
         else if (info->enabled) atk_state_set_add_state(states, ATK_STATE_EDITABLE);
+    }
+    if (info->role == MARKI_ROLE_PROGRESS) {
+        atk_state_set_add_state(states, ATK_STATE_READ_ONLY);
+        if (info->maximum == info->minimum) atk_state_set_add_state(states, ATK_STATE_INDETERMINATE);
     }
     if (info->role == MARKI_ROLE_SCROLL_BAR || info->role == MARKI_ROLE_SPLITTER || info->role == MARKI_ROLE_SLIDER)
         atk_state_set_add_state(states, info->orientation == MARKI_HORIZONTAL ? ATK_STATE_HORIZONTAL : ATK_STATE_VERTICAL);
@@ -373,6 +378,7 @@ static void range_max(AtkValue *obj, GValue *value) { range_number(value, ((KitN
 static double range_step(AtkValue *obj) { return ((KitNode *)obj)->info.step; }
 static void range_increment(AtkValue *obj, GValue *value) { range_number(value, range_step(obj)); }
 static gboolean range_change(AtkValue *obj, double number) {
+    if (((KitNode *)obj)->info.role == MARKI_ROLE_PROGRESS) return FALSE;
     char buffer[G_ASCII_DTOSTR_BUF_SIZE];
     return isfinite(number) && invoke((KitNode *)obj, MARKI_ACT_SET_VALUE,
                                       g_ascii_dtostr(buffer, sizeof(buffer), number));
@@ -569,8 +575,10 @@ static void node_update(KitNode *node, const KitAccessNode *next, long long focu
     g_free((char *)old.value);
 }
 
-static GType node_type(int role) {
-    switch (role) {
+static GType node_type(const KitAccessNode *info) {
+    switch (info->role) {
+        case MARKI_ROLE_PROGRESS:
+            return info->maximum > info->minimum ? marki_range_get_type() : marki_node_get_type();
         case MARKI_ROLE_SPLITTER:
         case MARKI_ROLE_SLIDER:
         case MARKI_ROLE_SCROLL_BAR: return marki_range_get_type();
@@ -611,9 +619,11 @@ static void publish(KitRoot *root, const KitAccessNode *nodes, int count, long l
         const KitAccessNode *info = nodes + i;
         if (info->native_editor) continue;
         KitNode *node = g_hash_table_lookup(existing, &info->serial);
+        // AtkValue cannot be added to or removed from a live GObject.
+        if (node && G_OBJECT_TYPE(node) != node_type(info)) node = NULL;
         if (node) g_object_ref(node);
         else {
-            node = g_object_new(node_type(info->role), NULL);
+            node = g_object_new(node_type(info), NULL);
             node->root = root;
             g_hash_table_insert(existing, (gpointer)&info->serial, node);
         }

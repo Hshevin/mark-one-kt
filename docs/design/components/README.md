@@ -53,5 +53,8 @@
 | [DocumentTabs · 文档标签栏](DocumentTabs.md) | 显示文档和关闭操作。窄窗列出当前文档和全部文档菜单。方向键移动焦点，空格选择，拖动时 onMove 报告目标索引，取消时回报原索引。onDrag 报告拖动位置，结束时在 onDrop 前传回 null。drawTab 只绘制，关闭按钮隐藏时仍可用键盘和读屏操作。 |
 | [InputGroup · 输入分组](InputGroup.md) | 按焦点或命中接收子项未处理的按键、字段命令和滚轮。返回 false 可传给外层，子项按无间距纵列排列。 |
 | [Custom · 自绘区域](Custom.md) | 在裁剪后的局部坐标绘制画布。内部的语义和命中由绘制者通过 Scene 注册。 |
+| [ProgressBar · 进度条](ProgressBar.md) | 水平进度条。value 为 0 到 1，越界时截到端点，非有限值会抛出 IllegalArgumentException。null 表示总量未知。valueText 可提供读屏说明。 |
+| [ProgressRing · 环形进度](ProgressRing.md) | 从顶部顺时针绘制进度。value 为 0 到 1，越界时截到端点，非有限值会抛出 IllegalArgumentException。null 表示总量未知。减少动效时显示静止弧线。 |
+| [Badge · 状态标签](Badge.md) | 只读状态标签。用非空文字说明状态，图标和颜色只作补充。 |
 
 [WebView · 网页视图（可选）](WebView.md) 使用独立构建和消费程序。

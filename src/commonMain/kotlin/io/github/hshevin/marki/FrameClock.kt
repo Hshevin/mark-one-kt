@@ -79,16 +79,20 @@ internal class FrameQueue(
         if (clock?.refresh() == true || waiting != null && !armed && visibilityProbe == null) changed()
     }
 
-    fun next(ready: () -> Unit): Cancellation {
+    fun next(ready: () -> Unit) = next(true, ready)
+
+    fun next(autoRedraw: Boolean, ready: () -> Unit): Cancellation {
         if (closed) return Cancellation {}
         val group = waiting ?: linkedMapOf<() -> Unit, Ticket>().also { waiting = it }
         val ticket = group.getOrPut(ready) { Ticket(this, ready) }
+        if (autoRedraw) ticket.redraw = true
         arm()
         return ticket
     }
 
     // Keeping a cancelled or completed ticket must not retain the surface or its callbacks.
     private class Ticket(private var queue: FrameQueue?, private var ready: (() -> Unit)?) : Cancellation {
+        var redraw = false
         fun take(): (() -> Unit)? {
             val result = ready
             ready = null
@@ -186,11 +190,14 @@ internal class FrameQueue(
         lastSignalNanos = nanos
         dispatching = true
         try {
+            var full = false
             for (ticket in group.values) {
                 if (closed) break
-                ticket.take()?.invoke()
+                val ready = ticket.take() ?: continue
+                if (ticket.redraw) full = true
+                ready()
             }
-            if (!closed) redraw()
+            if (!closed && full) redraw()
         } finally {
             for (ticket in group.values) ticket.take()
             dispatching = false

@@ -37,6 +37,10 @@ class GtkSliderTest {
                     scene.rangeInput("quality", "Quality", box, RangeInput(
                         ControlRange(0.0, 100.0, value, 5.0, Axis.HORIZONTAL), { p, _ -> p.x }, { value = it },
                     ))
+                    scene.describe(ControlInfo("send", box, "Sending", Role.STATUS, readOnly = true,
+                        range = ControlRange(0.0, 1.0, .5, 0.0, Axis.HORIZONTAL)))
+                    scene.describe(ControlInfo("wait", box, "Waiting", Role.STATUS, readOnly = true,
+                        range = ControlRange(0.0, 0.0, 0.0, 0.0, Axis.HORIZONTAL)))
                 }
             }
         })
@@ -49,6 +53,23 @@ class GtkSliderTest {
             val start = TimeSource.Monotonic.markNow()
             while (view.surface.semantics.nodes.isEmpty() && start.elapsedNow().inWholeSeconds < 5)
                 if (marki_gtk_iteration() == 0) usleep(500u)
+            val type = symbol("atk_value_get_type").reinterpret<CFunction<() -> ULong>>()()
+            val isa = symbol("g_type_check_instance_is_a").reinterpret<CFunction<(COpaquePointer?, ULong) -> Int>>()
+            val get = symbol("atk_value_get_value_and_text")
+                .reinterpret<CFunction<(COpaquePointer?, CPointer<DoubleVar>?, COpaquePointer?) -> Unit>>()
+            for (i in 1..2) {
+                val bar = assertNotNull(item(root, i))
+                try {
+                    assertEquals("progress bar", name(role(bar))?.toKString())
+                    assertEquals(i == 1, isa(bar, type) != 0)
+                    if (i == 1) memScoped {
+                        set(bar, .8)
+                        val number = alloc<DoubleVar>()
+                        get(bar, number.ptr, null)
+                        assertEquals(.5, number.value)
+                    }
+                } finally { release(bar) }
+            }
             val slider = assertNotNull(item(root, 0))
             try {
                 assertEquals("slider", name(role(slider))?.toKString())

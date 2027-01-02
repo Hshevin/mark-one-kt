@@ -216,7 +216,8 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
             Role.CHECK_BOX -> NSAccessibilityCheckBoxRole
             Role.DRAG_HANDLE -> if (info?.range != null) NSAccessibilitySliderRole else NSAccessibilitySplitterRole
             Role.SPLITTER -> NSAccessibilitySplitterRole
-            Role.TEXT, Role.STATUS -> NSAccessibilityStaticTextRole
+            Role.STATUS -> if (info?.range != null) NSAccessibilityProgressIndicatorRole else NSAccessibilityStaticTextRole
+            Role.TEXT -> NSAccessibilityStaticTextRole
             Role.FIELD -> if (info?.multiline == true) NSAccessibilityTextAreaRole else NSAccessibilityTextFieldRole
             Role.GROUP -> NSAccessibilityGroupRole
             Role.ITEM -> NSAccessibilityRowRole
@@ -248,17 +249,20 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
         override fun accessibilitySelectedChildren() = tree?.childrenOf(serial, selected = true)
         override fun accessibilityIndex() = info?.index?.toLong() ?: -1L
         override fun accessibilityRowCount() = info?.count?.toLong() ?: 0L
+        private val numericRange get() = info?.range?.takeUnless {
+            info?.role == Role.STATUS && it.minimum == it.maximum
+        }
         override fun accessibilityOrientation() = when (info?.range?.orientation) {
             Axis.HORIZONTAL -> NSAccessibilityOrientationHorizontal
             Axis.VERTICAL -> NSAccessibilityOrientationVertical
             null -> NSAccessibilityOrientationUnknown
         }
-        override fun accessibilityMinValue() = info?.range?.let { NSNumber(double = it.minimum) }
-        override fun accessibilityMaxValue() = info?.range?.let { NSNumber(double = it.maximum) }
+        override fun accessibilityMinValue() = numericRange?.let { NSNumber(double = it.minimum) }
+        override fun accessibilityMaxValue() = numericRange?.let { NSNumber(double = it.maximum) }
         override fun accessibilityValue(): Any? {
             val node = info ?: return null
             if (node.password) return null
-            node.range?.let { return NSNumber(double = it.current) }
+            if (node.range != null) return numericRange?.let { NSNumber(double = it.current) }
             return when (node.role) {
                 Role.CHECK_BOX -> NSNumber(bool = node.selected)
                 Role.TEXT, Role.STATUS -> node.value ?: node.name
@@ -306,7 +310,7 @@ class MacAccess(view: NSView, private val source: AccessibilitySource) {
                 if (item.hint != null) add(NSAccessibilityHelpAttribute)
                 if (item.password) add(NSAccessibilitySubroleAttribute)
                 if (item.role == Role.FIELD || accessibilityValue() != null) add(NSAccessibilityValueAttribute)
-                if (item.range != null) addAll(listOf(NSAccessibilityMinValueAttribute, NSAccessibilityMaxValueAttribute,
+                if (numericRange != null) addAll(listOf(NSAccessibilityMinValueAttribute, NSAccessibilityMaxValueAttribute,
                     NSAccessibilityOrientationAttribute))
                 if (item.index >= 0) add(NSAccessibilityIndexAttribute)
                 if (item.role == Role.LIST) add(NSAccessibilityRowCountAttribute)

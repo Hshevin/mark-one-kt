@@ -442,3 +442,23 @@ fun Ui.exampleToast(notice: ToastState, copy: () -> Boolean, send: () -> (() -> 
     }
     toast("notice", notice)
 }
+
+// 总量未知时传 null。高频更新时将每项放在独立 region 内，只在块内读取该项的状态。
+fun Ui.exampleProgressBar(sent: ObservableState<Double>) {
+    region("transfer", sent, Size(height = 6.0)) {
+        progressBar("send", "发送照片", sent.value / 40.0, "${sent.value} MB / 40 MB", subject = "photos")
+    }
+}
+
+// 不要用零代替未知总量。启用减少动效后未知进度保持静止。
+fun Ui.exampleProgressRing() {
+    row("progress") {
+        progressRing("waiting", "等待接收", null)
+        progressRing("received", "接收照片", 0.75)
+    }
+}
+
+// 必须用单行文字表达状态，不能只靠红色或警告图标。
+fun Ui.exampleBadge() {
+    badge("failed", "发送失败", BadgeTone.DANGER, Icon.WARNING)
+}

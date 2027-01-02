@@ -16,6 +16,7 @@ class RegionDamageTest {
     }
 
     private class Page(private val density: Double, animate: Boolean, height: Double = 240.0) {
+        var now = 0L
         val left = Counts()
         val right = Counts()
         val copies = stateOf(0)
@@ -54,7 +55,7 @@ class RegionDamageTest {
         val window = Window(DesignSystem().options("region.damage", "Regions"), peer) { host ->
             val state = UiState(host, animate = animate)
             // Compare the same instant of the button hover transition on both canvases.
-            state.transitions?.clock = MotionClock { 0L }
+            state.transitions?.clock = MotionClock { now }
             object : WindowContent {
                 override fun paint(scene: Scene, bounds: Rect) {
                     state.paint(scene, bounds, Theme(false), observer) body@{
@@ -106,6 +107,58 @@ class RegionDamageTest {
             assertEquals(1, requests.size, "Redraw requests $requests")
             return assertNotNull(requests.single(), "Expected a local update")
         }
+    }
+
+    @Test fun progressTicksKeepDamageLocalUntilAFullFrameIsRequested() {
+        val page = Page(2.0, true)
+        val display = FakeFrameClock()
+        page.surface.installFrameClock(display)
+        page.recipe = {
+            text("label", "Transfer")
+            region("row", Unit, Size(height = 36.0)) { progressRing("waiting", "Waiting", null) }
+        }
+        try {
+            OffscreenBuffer(672, 480).use { buffer ->
+                buffer.paint { canvas -> page.draw(canvas, null) }
+                page.now = 125L
+                val area = page.change { display.pulse(10_000_000L) }
+                assertTrue(area.w <= 38.0 && area.h <= 38.0, "Expected just the ring, got $area")
+                buffer.paint(area) { canvas -> page.draw(canvas, area) }
+                assertTrue(assertNotNull(page.surface.lastPaint).partial)
+                page.surface.nextFrame {}
+                page.requests.clear()
+                display.pulse(20_000_000L)
+                page.surface.flushRedraw()
+                assertNull(page.requests.single())
+            }
+        } finally { page.window.closed() }
+    }
+
+    @Test fun frequentTransfersOnlyInvalidateTheirOwnRow() {
+        val page = Page(1.0, false, 1536.0)
+        val rows = List(48) { stateOf(0.0) }
+        val counts = IntArray(rows.size)
+        page.recipe = {
+            for ((i, value) in rows.withIndex()) region("file$i", value, Size(height = 32.0)) {
+                counts[i]++
+                progressBar("send", "File $i", value.value)
+                progressRing("receive", "File $i", value.value, size = Size(20.0, 20.0))
+            }
+        }
+        try {
+            OffscreenBuffer(336, 1536).use { buffer ->
+                buffer.paint { canvas ->
+                    page.draw(canvas, null) {
+                        counts.fill(0)
+                        val area = page.change { repeat(40) { rows[12].value += .01 } }
+                        assertTrue(area.h <= 36.0, "Expected a single row, got $area")
+                        assertTrue(area.contains(Pt(100.0, 400.0)))
+                        assertTrue(counts[12] > 0)
+                        assertEquals(counts[12], counts.sum())
+                    }
+                }
+            }
+        } finally { page.window.closed() }
     }
 
     @Test fun pointerAndAssistiveActionsRetainTheOtherGroup() {

@@ -165,6 +165,29 @@ class MacAccessTest {
         }
     }
 
+    @Test fun progressIsReadOnlyAndCanLoseItsNumericValue() {
+        var maximum = 1.0
+        window({ _, scene ->
+            scene.describe(ControlInfo("progress", bounds, "Transfer", Role.STATUS, readOnly = true,
+                range = ControlRange(0.0, maximum, maximum / 2, 0.0, Axis.HORIZONTAL)))
+        }) {
+            val bar = surface.child("progress") as NSAccessibilityElement
+            assertEquals(NSAccessibilityProgressIndicatorRole, bar.accessibilityRole())
+            assertEquals(0.0, (bar.accessibilityMinValue() as NSNumber).doubleValue)
+            assertEquals(1.0, (bar.accessibilityMaxValue() as NSNumber).doubleValue)
+            assertFalse(bar.accessibilityIsAttributeSettable(NSAccessibilityValueAttribute))
+            assertFalse(bar.accessibilityPerformIncrement())
+            bar.setAccessibilityValue(NSNumber(double = .8))
+            assertEquals(.5, (bar.accessibilityValue() as NSNumber).doubleValue)
+            maximum = 0.0
+            frame()
+            assertEquals(NSAccessibilityProgressIndicatorRole, bar.accessibilityRole())
+            assertNull(bar.accessibilityValue())
+            assertNull(bar.accessibilityMinValue())
+            assertNull(bar.accessibilityMaxValue())
+        }
+    }
+
     @Test fun adjustableHandleExposesASliderWithRangeAndExactActions() {
         var quality = 30.0
         window({ _, scene ->

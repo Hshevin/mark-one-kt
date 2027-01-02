@@ -128,9 +128,29 @@ internal class Automation(private val scope: MemScope, window: HWND) {
         } finally { VariantClear(result.ptr) }
     }
 
-    fun pattern(fragment: COpaquePointer, id: Int): COpaquePointer {
+    fun pattern(fragment: COpaquePointer, id: Int) = assertNotNull(optionalPattern(fragment, id))
+
+    fun optionalPattern(fragment: COpaquePointer, id: Int): COpaquePointer? {
         val simple = query(fragment, "{d6dd68d1-86fd-4332-8666-9abedea2d24c}")
-        return assertNotNull(acquire("GetPatternProvider($id)") { byId(simple, 4, id, it) })
+        return acquire("GetPatternProvider($id)") { byId(simple, 4, id, it) }
+    }
+
+    fun assertProgress(fragment: COpaquePointer) = memScoped {
+        val simple = query(fragment, "{d6dd68d1-86fd-4332-8666-9abedea2d24c}")
+        val live = alloc<VARIANT>()
+        VariantInit(live.ptr)
+        try {
+            byId(simple, 5, 30135, live.ptr).checkResult("GetPropertyValue(LiveSetting)")
+            assertEquals(VT_EMPTY.toInt(), live.vt.toInt())
+        } finally { VariantClear(live.ptr) }
+        val provider = pattern(fragment, 10003)
+        val flag = alloc<IntVar>()
+        provider.get(5, flag.ptr).checkResult("get_IsReadOnly")
+        assertTrue(flag.value != 0)
+        val number = alloc<DoubleVar>()
+        provider.get(4, number.ptr).checkResult("get_Value")
+        assertEquals(.5, number.value)
+        assertTrue(setRange(provider, .8) < 0)
     }
 
     fun selected(item: COpaquePointer): Boolean = memScoped {
