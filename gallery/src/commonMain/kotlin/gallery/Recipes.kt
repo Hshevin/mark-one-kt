@@ -110,6 +110,16 @@ internal fun Ui.exampleTextField(model: GalleryModel) {
     }
 }
 
+internal fun Ui.exampleTextArea(model: GalleryModel) {
+    panel("composer") {
+        text("message.label", "消息与代码", theme.type.label)
+        textArea(model.message)
+        text("sent", "已模拟发送 ${model.sent} 次", tone = Tone.MUTED)
+        text("transcript.label", "只读记录", theme.type.label)
+        textArea(model.transcript, rows = 2)
+    }
+}
+
 internal fun Ui.exampleList(model: GalleryModel) {
     panel("history") {
         list("history.items", "变更记录", count = 10_000, selected = model.revision,

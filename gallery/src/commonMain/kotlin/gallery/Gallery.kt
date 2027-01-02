@@ -22,6 +22,7 @@ internal val examples = listOf(
     Example("MenuButton", "菜单", "选择“移动到”打开位置菜单。用方向键移动，回车确认，Esc 关闭。", Ui::exampleMenuButton),
     Example("SearchField", "搜索框", "输入文件名的一部分，查看筛选结果。", Ui::exampleSearchField),
     Example("TextField", "单行输入", "点击或按 Tab 进入系统编辑器，编辑时可使用输入法和撤销。", Ui::exampleTextField),
+    Example("TextArea", "多行输入", "回车换行，⌘/Ctrl+回车发送，Tab 切换字段，Esc 结束编辑。", Ui::exampleTextArea),
     Example("List", "虚拟列表", "试用翻页键与 Home、End。仅访问视口附近的行。", Ui::exampleList),
     Example("Table", "数据表格", "十万条文档记录。点列标题排序，选中名称后按 F2 编辑，左右键换列。", Ui::exampleTable),
     Example("Tree", "树形控件", "按名称查找并保留上级目录。左右键展开或收起，Shift 加左右键换列。", Ui::exampleTree),

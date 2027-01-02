@@ -67,7 +67,7 @@ private fun Char.cjkBase(): Boolean = this in '\u3400'..'\u9fff' || this in '\u3
 
 // Keep a bracket with its contents, even across a run of spaces. Inspect each run only
 // at the following non-space character. Never split UTF-16 pairs, joined emoji or Latin IDs.
-private fun String.breakBefore(i: Int): Boolean {
+internal fun String.breakBefore(i: Int): Boolean {
     val c = this[i]
     if (c.isWhitespace() || c in closing) return false
     var left = i - 1
@@ -78,7 +78,7 @@ private fun String.breakBefore(i: Int): Boolean {
     return c.cjkBase() || c in opening && (c.code > 127 || this[left].cjkBase())
 }
 
-private fun Scene.directMeasure(words: String, style: TextStyle): Double {
+internal fun Scene.directMeasure(words: String, style: TextStyle): Double {
     val measured = labelWidth(words, style.size, style.strong, style.italic)
     if (measured == null || !measured.isFinite() || measured < 0.0) textMeasurements?.clear()
     return ceil(measured ?: style.size * words.length)

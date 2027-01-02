@@ -425,3 +425,8 @@ fun Ui.exampleCollectionRows(scroll: ScrollState, open: (Int) -> Unit) {
         }
     }
 }
+
+// 在窗口工厂中创建 TextField("message", "消息", multiline = true, onSubmit = send)。
+fun Ui.exampleTextArea(message: TextField) {
+    textArea(message, rows = 4)
+}

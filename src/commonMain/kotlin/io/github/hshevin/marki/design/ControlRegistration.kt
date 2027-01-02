@@ -57,6 +57,6 @@ internal class ControlRegistration(private val frame: Frame) {
         val host = state.host
         if (host != null) host.placeField(scene, id, field, at, edit, style) { host.focus(field) }
         else if (describing) describe(ControlInfo(id, edit, field.label, Role.FIELD,
-            readOnly = field.readOnly, password = field.password))
+            readOnly = field.readOnly, password = field.password, multiline = field.multiline))
     }
 }

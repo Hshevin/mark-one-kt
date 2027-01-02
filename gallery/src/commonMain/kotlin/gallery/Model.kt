@@ -36,6 +36,12 @@ internal class GalleryModel(private val options: Options) {
     var brand = colorField()
     val search = TextField("query", "搜索文件")
     val name = TextField("profile.name", "显示名称", "Ada Chen")
+    var sent by stateOf(0)
+    val message = TextField("message", "输入消息或粘贴代码",
+        "这段代码会逐行发送消息，保留空行和缩进。\nfun send(lines: List<String>) {\n\tlines.forEach(::println)\n}",
+        multiline = true, onSubmit = { sent++ })
+    val transcript = TextField("transcript", "只读记录", "已连接\n准备发送\n等待输入\n连接正常",
+        multiline = true, readOnly = true)
     var selection = 0
     val folders = ScrollState()
     val documents = ScrollState()

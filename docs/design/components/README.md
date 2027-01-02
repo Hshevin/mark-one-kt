@@ -16,6 +16,7 @@
 | [MenuButton · 菜单](MenuButton.md) | 每次打开时创建菜单项。支持方向键、Esc、焦点与滚动。 |
 | [SearchField · 搜索框](SearchField.md) | 单行搜索框。跨帧保留 TextField，在 onChange 或 onSubmit 中处理业务。 |
 | [TextField · 单行输入](TextField.md) | 单行原生编辑器，支持只读和保密字段。密码在非编辑状态只绘制掩码。 |
+| [TextArea · 多行输入](TextArea.md) | 多行原生编辑器。rows 指定自然高度的行数。回车换行，⌘/Ctrl+回车提交，Tab 移动焦点，Esc 结束编辑。 |
 | [List · 虚拟列表](List.md) | 等高虚拟列表。按内容给行分配稳定 ID，不能用排序后可能改变的下标作身份。 |
 | [Table · 数据表格](Table.md) | 固定表头、双向滚动的虚拟表格。选择跟随数据键，点可排序列切换顺序，按 F2 编辑。 |
 | [Tree · 树形控件](Tree.md) | 按层级缩进首列的虚拟树。左右键展开或返回父项，筛选保留匹配路径，支持多列与原生编辑。 |

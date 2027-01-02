@@ -3,6 +3,7 @@
 
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.design.*
 import kotlinx.cinterop.*
 import platform.AppKit.*
 import platform.Foundation.*
@@ -437,6 +438,41 @@ class MacWindowTest {
             view.type("!")
             assertEquals("A 甲 乙 丙!Z", title.text)
         }
+    }
+
+    @Test fun textAreaUsesWrappingAppKitEditorAndSubmitsOnlyWithCommand() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        var submitted = 0
+        val field = TextField("message", "Message", "first\n\tsecond",
+            multiline = true, onSubmit = { submitted++ })
+        val design = DesignSystem { Theme(false) }
+        val host = MacWindow(design.options("test.area", "Area", 250, 160)) { window ->
+            design.content(window) { textArea(field, rows = 6) }
+        }
+        val native = host.native
+        fun enter(flags: NSEventModifierFlags) {
+            val key = assertNotNull(NSEvent.keyEventWithType(NSEventTypeKeyDown, NSMakePoint(0.0, 0.0),
+                flags, NSProcessInfo.processInfo.systemUptime, native.windowNumber, null, "\r", "\r", false, 36u))
+            if (flags == 0uL) native.sendEvent(key) else assertTrue(host.surface.performKeyEquivalent(key))
+        }
+        try {
+            native.alphaValue = 0.0
+            native.ignoresMouseEvents = true
+            native.animationBehavior = NSWindowAnimationBehaviorNone
+            native.orderFront(null)
+            host.drawFields()
+            host.owner.focus(field)
+            val editor = assertNotNull(host.editor)
+            assertTrue(assertNotNull(editor.textContainer).widthTracksTextView)
+            assertFalse(editor.horizontallyResizable)
+            enter(0uL)
+            assertTrue(field.text.endsWith("\n"))
+            assertEquals(0, submitted)
+            host.drawFields()
+            enter(NSEventModifierFlagCommand)
+            assertEquals(1, submitted)
+            assertNull(host.editor)
+        } finally { native.close() }
     }
 
     @Test fun switchingFieldsEndsThePreviousUndoHistory() {

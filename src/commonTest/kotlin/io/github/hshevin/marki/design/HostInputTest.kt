@@ -58,6 +58,44 @@ class HostInputTest {
         override fun close() { ui.clear(); surface.close() }
     }
 
+    @Test fun textAreaLeavesWheelToParentAndEnterToTheEditor() = Host(Driver.LAYOUT).use { h ->
+        var submits = 0
+        val message = TextField("message", "Message", multiline = true, onSubmit = { submits++ })
+        val next = TextField("next", "Next")
+        h.body = {
+            textArea(message)
+            textField(next)
+            repeat(20) { text("row.$it", "Row") }
+        }
+        h.surface.enableSemantics()
+        h.draw()
+        val surface = h.surface
+        val info = surface.semantics.nodes.single { it.info.id == message.id }.info
+        assertTrue(info.multiline)
+        assertEquals(message.label, info.name)
+        surface.wheel(h.point(message.id), 0.0, 8.0)
+        assertTrue(h.ui.scroll.offset > 0)
+        h.draw()
+        fun click() {
+            h.draw()
+            val point = h.point(message.id)
+            surface.press(point)
+            surface.release(point)
+            assertSame(message, surface.editing)
+        }
+        click()
+        assertFalse(surface.key(Key("enter")))
+        assertTrue(surface.key(Key("enter", command = true)))
+        assertEquals(1, submits)
+        click()
+        assertTrue(surface.key(Key("tab")))
+        assertSame(next, surface.editing)
+        click()
+        assertTrue(surface.key(Key("escape")))
+        assertNull(surface.editing)
+        assertEquals(1, submits)
+    }
+
     @Test fun inputLayoutRegistersControlsWithoutCallingPainters() = Host(Driver.LAYOUT).use { h ->
         var paints = 0
         val tint = stateOf(Rgba(0, 0, 0))

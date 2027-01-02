@@ -2,6 +2,7 @@ package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.spi.VisualRecord
+import io.github.hshevin.marki.spi.clippedGroup
 import io.github.hshevin.marki.spi.measuringLayout
 
 // Layout passes never write a visual record. With reuse disabled this only
@@ -33,6 +34,29 @@ internal class ControlInk(private val frame: Frame) {
         id: String, value: String, at: Rect, style: TextStyle, color: Rgba, background: Rgba,
         overflow: Overflow, enabled: Boolean = true, center: Boolean = false, relativeTo: Pt = Pt.ZERO,
     ) = frame.label(id, value, at, style, color, background, overflow, enabled, center, relativeTo)
+
+    fun areaPreview(
+        id: String, value: String, edit: Rect, style: TextStyle, color: Rgba, background: Rgba,
+    ) {
+        // Match the text container's horizontal line fragment padding.
+        val padding = 5.0
+        val width = edit.w - padding * 2
+        if (width <= 0 || edit.h <= 0) return
+        val rows = (edit.h / style.lineHeight).toInt().coerceAtLeast(1)
+        scene.clippedGroup(edit) {
+            var start = 0
+            for (row in 0 until rows) {
+                val end = scene.areaLineEnd(value, start, width, style)
+                val more = end < value.length
+                val suffix = if (more && row == rows - 1) "…" else ""
+                val line = value.substring(start, end).trimEnd() + suffix
+                val box = Rect(edit.x + padding, edit.y + row * style.lineHeight, width, style.lineHeight)
+                if (line.isNotEmpty()) label(id, line, box, style, color, background, Overflow.ELLIPSIS)
+                if (!more) break
+                start = if (value[end] == '\n') end + 1 else end
+            }
+        }
+    }
 
     fun paragraph(
         saved: RegionInk?, id: String, lines: List<String>, at: Rect, style: TextStyle, color: Rgba,

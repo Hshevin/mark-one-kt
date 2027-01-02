@@ -33,6 +33,47 @@ class LayoutTest {
         assertEquals(0, canvas.recording.depth)
     }
 
+    @Test fun textAreaPreservesBlankLinesAndMarksHiddenContent() {
+        val field = TextField("body", "Message", "a\r\n\n\tb\n", multiline = true, readOnly = true)
+        val trace = render(240.0) { textArea(field, rows = 3) }
+        assertEquals(listOf("a", "\tb…"), canvas.recording.labels)
+        assertEquals(2 * trace.labels.first().style.lineHeight,
+            trace.labels.last().bounds.y - trace.labels.first().bounds.y)
+        canvas.recording.labels.clear()
+        val full = render(240.0) { textArea(field) }
+        assertEquals(listOf("a", "\tb"), canvas.recording.labels)
+        assertTrue(full["body"].h > trace["body"].h)
+        canvas.recording.labels.clear()
+        render(240.0) { textArea(TextField("empty", "Placeholder", multiline = true)) }
+        assertEquals(listOf("Placeholder"), canvas.recording.labels)
+        assertFailsWith<IllegalArgumentException> { render(240.0) { textArea(search) } }
+        assertFailsWith<IllegalArgumentException> { render(240.0) { textArea(field, rows = 0) } }
+        assertFailsWith<IllegalArgumentException> { render(240.0) { textField(field) } }
+    }
+
+    @Test fun textAreaWrapsWordsCjkAndWholeEmojiEvenAtTinyWidths() {
+        val style = Theme(false).type.body
+        fun first(value: String, width: Double) = value.take(scene.areaLineEnd(value, 0, width, style))
+        assertEquals("one ", first("one two", 50.0))
+        assertEquals("中文", first("中文かな한글", 20.0))
+        for (cluster in listOf("👩🏽‍💻", "🇯🇵", "e\u0301", "❤️", "👍")) {
+            assertEquals(cluster, first(cluster + "x", 1.0))
+        }
+    }
+
+    @Test fun textAreaProbesOnlyVisiblePrefixesOfMultiMegabyteTokens() {
+        val field = TextField("paste", "Paste", "W".repeat(3 * 1024 * 1024), multiline = true)
+        for (width in listOf(240.0, 240.0, 160.0)) {
+            canvas.calls.clear()
+            canvas.recording.labels.clear()
+            render(width) { textArea(field) }
+            assertEquals(4, canvas.recording.labels.size)
+            assertTrue(canvas.recording.labels.last().endsWith("…"))
+            assertTrue(canvas.calls.size in 1..60)
+            assertTrue(canvas.calls.sumOf { it.first.length } < 2048)
+        }
+    }
+
     private fun Ui.actions() = toolbar {
         iconButton("back", Icon.BACK, "Back") {}
         title("title", "WWW" + " very long".repeat(10))

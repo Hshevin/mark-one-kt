@@ -3,6 +3,7 @@
 package io.github.hshevin.marki
 
 import io.github.hshevin.marki.system.marki_run
+import io.github.hshevin.marki.design.*
 import kotlinx.cinterop.*
 import platform.windows.*
 import kotlin.test.*
@@ -254,6 +255,25 @@ class WinWindowTest {
             marki_run(handle)
         }
         assertEquals(listOf("space", "up space", "a", "up a", "blur"), calls)
+    }
+
+    @Test fun textAreaCreatesWrappingReadOnlyNativeEdit() {
+        val design = DesignSystem()
+        val settings = design.options("org.example.area.${GetCurrentProcessId()}", "Area", 360, 240)
+        val field = TextField("message", "Message", "first\nsecond", multiline = true, readOnly = true)
+        withSystemWindow(settings, { win -> design.content(win) { textArea(field) } }) { win, _ ->
+            val hwnd = assertNotNull(FindWindowW(settings.id, settings.title))
+            SendMessageW(hwnd, WM_PAINT.toUInt(), 0uL, 0L)
+            win.focus(field)
+            val input = assertNotNull(FindWindowExW(hwnd, null, "EDIT", null))
+            val style = GetWindowLongW(input, GWL_STYLE)
+            assertTrue(style and ES_MULTILINE != 0)
+            assertTrue(style and ES_READONLY != 0)
+            assertEquals(0, style and ES_AUTOHSCROLL)
+            assertEquals(2L, SendMessageW(input, EM_GETLINECOUNT.toUInt(), 0uL, 0L))
+            win.finishText()
+            assertNull(FindWindowExW(hwnd, null, "EDIT", null))
+        }
     }
 
     @Test fun nativeEditCompositionAndVetoSurviveARepaintAndASecondWindow() {

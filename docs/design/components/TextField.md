@@ -30,4 +30,4 @@ fun Ui.exampleTextField(name: TextField) {
 ./marki inspect TextField --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Inputs.kt#L13) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L51) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/Inputs.kt#L14) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L51) · [组件索引](README.md) · [接入指南](../README.md)

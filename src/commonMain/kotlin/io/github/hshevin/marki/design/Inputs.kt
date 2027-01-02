@@ -2,6 +2,7 @@ package io.github.hshevin.marki.design
 
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.spi.*
+import kotlin.math.ceil
 
 /** 单行搜索框。跨帧保留 TextField，在 onChange 或 onSubmit 中处理业务。 */
 fun Ui.searchField(field: TextField, size: Size = Size.Natural) {
@@ -11,23 +12,33 @@ fun Ui.searchField(field: TextField, size: Size = Size.Natural) {
 
 /** 单行原生编辑器，支持只读和保密字段。密码在非编辑状态只绘制掩码。 */
 fun Ui.textField(field: TextField, size: Size = Size.Natural) {
-    require(!field.multiline) { "Use Window.field or Surface.field for a multiline editor" }
+    require(!field.multiline) { "Use textArea for a multiline editor" }
     input(field, "TextField", null, size)
 }
 
-private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Size) {
+/** 多行原生编辑器。rows 指定自然高度的行数。回车换行，⌘/Ctrl+回车提交，Tab 移动焦点，Esc 结束编辑。 */
+fun Ui.textArea(field: TextField, rows: Int = 4, size: Size = Size.Natural) {
+    require(field.multiline) { "textArea requires a multiline TextField" }
+    require(rows > 0) { "textArea needs at least one row" }
+    input(field, "TextArea", null, size, rows)
+}
+
+private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Size, rows: Int = 1) {
     val id = ids[field.id]
     registry.field(field, id)
     val face = theme.type.body
     val sizes = theme.sizes
+    val inset = maxOf(2.0, theme.shape.focus)
+    // Native editors use tighter leading than body paragraphs.
+    val style = if (field.multiline) face.copy(lineHeight = minOf(face.lineHeight, ceil(face.size * 1.2))) else face
+    val height = if (field.multiline) rows * style.lineHeight + 2 * inset else face.lineHeight + 4
     add(Node(id, component, theme, size, ink = if (icon == null) InkBounds.field else InkBounds.search, measure = {
-        Extent(sizes.field, maxOf(sizes.control, face.lineHeight + 4), sizes.minField)
+        Extent(sizes.field, maxOf(sizes.control, height), sizes.minField)
     }, draw = { _, at, _ ->
         val host = state.host
         val colors = theme.palette
         val padding = theme.space.sm
         val lead = if (icon == null) padding else padding + theme.icons.size + theme.space.xs
-        val inset = maxOf(2.0, theme.shape.focus)
         val edit = Rect(at.x + lead, at.y + inset, (at.w - lead - padding).coerceAtLeast(0.0),
             (at.h - 2 * inset).coerceAtLeast(0.0))
         inputs.editor(id, field, at, edit, FieldStyle(theme.dark, colors.surface, colors.text))
@@ -43,8 +54,10 @@ private fun Ui.input(field: TextField, component: String, icon: Icon?, size: Siz
                     field.password -> "•".repeat(field.text.length)
                     else -> field.text
                 }
-                label(id, display, edit.outset(-1.0), face,
-                    if (placeholder) colors.muted else colors.text, colors.surface, Overflow.ELLIPSIS)
+                val color = if (placeholder) colors.muted else colors.text
+                if (field.multiline) {
+                    areaPreview(id, display, edit, style, color, colors.surface)
+                } else label(id, display, edit.outset(-1.0), face, color, colors.surface, Overflow.ELLIPSIS)
             }
         }
     }).also { it.controls = ControlEntry(id, Role.FIELD, field = field) })

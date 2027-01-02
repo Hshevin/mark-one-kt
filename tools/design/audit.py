@@ -12,7 +12,7 @@ CHECK_SOURCES = (GALLERY / "Gallery.kt", GALLERY / "Pages.kt", *RECIPES, STARTER
 FIXTURES = ("Broken", "Intentional", "Subpixel")
 ACTIONABLE = {"BUTTON", "FIELD", "ITEM", "MENU_ITEM", "CHECK_BOX", "SCROLL_BAR", "SPLITTER"}
 NAMED = ACTIONABLE | {"LIST", "MENU", "DRAG_HANDLE"}
-INTERACTIVE = {"Button", "IconButton", "MenuButton", "SearchField", "TextField", "List", "Switch", "Table", "Tree"}
+INTERACTIVE = {"Button", "IconButton", "MenuButton", "SearchField", "TextField", "TextArea", "List", "Switch", "Table", "Tree"}
 EPS = 0.001
 
 
