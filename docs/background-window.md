@@ -46,3 +46,5 @@ macOS 保留 Dock 图标。没有可见窗口时点击 Dock，或应用接受 Fi
 ## 自动检查
 
 [独立消费端](../checks/consumer/src/commonMain/kotlin/consumer/BackgroundProbe.kt) 包含可编译示例。构建后运行 `Consumer.kexe --background-probe`，Windows 运行 `Consumer.exe --background-probe`。探针从隐藏启动，显示后请求关闭并转入后台，定时更新数据，再唤回并用 QUIT 退出。成功时输出 `background-probe passed`，退出码为 0。GTK 真实窗口测试需在测试桌面设置 `MARKI_TEST_DAMAGE_GTK=1`。
+
+`--quit-probe` 检查系统文件面板打开时请求退出，进程仍能结束。它会短暂显示真实面板，需手动运行。

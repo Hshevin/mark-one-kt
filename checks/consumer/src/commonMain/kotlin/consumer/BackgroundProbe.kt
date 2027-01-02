@@ -54,3 +54,22 @@ internal fun backgroundProbe() {
     check(reasons == listOf(CloseReason.WINDOW, CloseReason.QUIT))
     println("background-probe passed")
 }
+
+/** Quit from outside the window, e.g. a status menu, while its system panel runs a nested event loop.
+ * This briefly shows a real panel, so it is not part of the unattended checks. */
+internal fun quitProbe() {
+    var closed = 0
+    runWindow(WindowOptions("io.github.hshevin.marki.quit", "Quit", 480, 320)) { window ->
+        window.after(600) { window.chooseFiles("Quit probe") { error("A closed window received a result") } }
+        window.after(1800) {
+            check(!window.hide())
+            window.requestClose(CloseReason.QUIT)
+        }
+        object : WindowContent {
+            override fun paint(scene: Scene, bounds: Rect) = scene.fill(bounds, scene.colors.surface)
+            override fun closed() { closed++ }
+        }
+    }
+    check(closed == 1)
+    println("quit-probe passed")
+}

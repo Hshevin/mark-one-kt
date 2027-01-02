@@ -10,6 +10,7 @@ fun main(args: Array<String>) {
     val ink = Rgba(32, 32, 32)
     val colors = SceneStyle(paper, ink, ink)
     if ("--background-probe" in args) return backgroundProbe()
+    if ("--quit-probe" in args) return quitProbe()
     if ("--file-probe" in args) return fileProbe(colors)
     if ("--modal-probe" in args) return modalProbe(colors, "--compose" in args)
     checkAccessRegions(colors)
