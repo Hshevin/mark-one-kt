@@ -38,13 +38,10 @@ tray.update(content.copy(title = "3 MB/s"))
 
 ## 关窗隐藏和退出
 
-以下是独立窗口的接入示意，用宿主相应的显示、激活和请求退出操作替换窗口方法即可。普通关窗可以隐藏，应用退出和系统结束会话仍走正常的关闭确认。确认关闭后再移除托盘，避免退出被取消后失去入口。
+以下用 MarkI 的[后台窗口](background-window.md)接入，自管窗口的宿主换成自己的显示、激活和退出操作即可。普通关窗可以隐藏，应用退出和系统结束会话仍走正常的关闭确认。确认关闭后再移除托盘，避免退出被取消后失去入口。
 
 ```kotlin
-fun showTransfers() {
-    window.show()
-    window.activate()
-}
+fun showTransfers() = window.activate()
 
 fun quit() = window.requestClose(CloseReason.QUIT)
 
@@ -59,4 +56,13 @@ override fun mayClose(reason: CloseReason): Boolean {
 override fun closed() {
     tray.close()
 }
+```
+
+## 检查完整流程
+
+[探针](../checks/consumer/src/macosArm64Main/kotlin/consumer/TransferProbe.kt)用真实窗口、状态栏图标和菜单依次关窗隐藏、在后台继续工作、从菜单唤回、从菜单退出。它会短暂打开菜单，需手动运行。
+
+```sh
+./gradlew -p checks/consumer linkDebugExecutableMacosArm64
+checks/consumer/build/bin/macosArm64/debugExecutable/Consumer.kexe --transfer-probe
 ```

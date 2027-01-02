@@ -13,6 +13,7 @@ import platform.posix.fflush
 private class HostDelegate : NSObject(), UNUserNotificationCenterDelegateProtocol
 
 fun macMain(args: Array<String>) {
+    if ("--transfer-probe" in args) return transferProbe()
     if ("--system-probe" !in args) return main(args)
     val manual = "--notify" in args
     var finished = false
