@@ -430,3 +430,15 @@ fun Ui.exampleCollectionRows(scroll: ScrollState, open: (Int) -> Unit) {
 fun Ui.exampleTextArea(message: TextField) {
     textArea(message, rows = 4)
 }
+
+// 在窗口工厂中创建 val notice = ToastState()，将它传给页面。
+fun Ui.exampleToast(notice: ToastState, copy: () -> Boolean, send: () -> (() -> Unit)) {
+    button("copy", "复制") {
+        if (copy()) notice.show("已复制到剪贴板")
+    }
+    button("send", "发送") {
+        val undo = send()
+        notice.show("已发送给平板电脑", "撤销", key = "send", action = undo)
+    }
+    toast("notice", notice)
+}

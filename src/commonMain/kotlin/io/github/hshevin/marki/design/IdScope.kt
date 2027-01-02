@@ -80,6 +80,7 @@ internal class IdRegistry(
     root: String, timeline: Timeline? = null, val reduced: Boolean = timeline == null,
     var regions: RegionPass? = null,
 ) {
+    var toast: ((Frame, Boolean) -> Unit)? = null
     var dialog: DialogPlan? = null
     var collection: CollectionScope? = null
     var recording: Region? = null
@@ -147,6 +148,7 @@ internal class IdRegistry(
         recording = null
         locals = null
         dialog = null
+        toast = null
         timeline = null
         regions = null
     }

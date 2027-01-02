@@ -58,6 +58,7 @@ internal class GalleryModel(private val options: Options) {
     var copy: (String) -> Boolean = { false }
     var destinations: (List<MenuEntry>) -> Boolean = { false }
     val longText = options.state == "long"
+    val toast = ToastState().apply { if (options.page == "Toast") sent(longText) }
     val tableData by lazy { DataExample(false, longText, options.row) }
     val treeData by lazy { DataExample(true, longText, options.row) }
     val displayName get() = if (longText) "一个需要在很窄的窗口下仍可操作的项目名称".repeat(3) else "工作文件"

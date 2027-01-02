@@ -21,8 +21,9 @@ fun Ui.text(
     overflow: Overflow = Overflow.WRAP, size: Size = Size.Natural,
 ) = copyText(id, "Text", value, style, tone, overflow, size)
 
-private fun Ui.copyText(
+internal fun Ui.copyText(
     local: String, component: String, value: String, style: TextStyle, tone: Tone, overflow: Overflow, size: Size,
+    role: Role = Role.TEXT, subject: String? = null,
 ) {
     val id = ids[local]
     val paragraphs = if ('\n' in value || '\r' in value) value.lines() else listOf(value)
@@ -48,7 +49,7 @@ private fun Ui.copyText(
         if (unbounded) alwaysPaint = lines.indices.filter { lines[it].hasUnboundedInk() }
         lines.size * style.lineHeight
     }, draw = { _, box, background ->
-        if (inputs.describing && value.isNotEmpty()) inputs.describe(ControlInfo(id, box, value, Role.TEXT))
+        if (inputs.describing && value.isNotEmpty()) inputs.describe(ControlInfo(id, box, value, role, subject = subject))
         ink {
             val ink = when (tone) {
                 Tone.NORMAL -> theme.palette.text

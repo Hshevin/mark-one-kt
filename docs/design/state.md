@@ -38,3 +38,23 @@ fun preview(): Ui.() -> Unit {
 - `DesignSystem.content` 和带宿主的 `UiState.paint` 自动记录本次实际读取的状态。一次成功声明替换旧的依赖。上例关闭开关后就不再订阅数量。不同窗口可以共用同一个状态，每个 Surface 在同一轮事件最多排入一次状态刷新。命中布局会立即标记为过期。
 - 声明、测量、预布局和绘制可重复执行。这里只读取状态。写入会报错。事件回调里读取值不会建立订阅。无宿主的预览不订阅。普通变量仍然可用，修改后仍可主动调用 `window.invalidate()`。
 - 自定义 Scene 可在声明块外创建 `val reads = UiObservation(window)`，每次以 `reads.observe { ... }` 包住该区域的声明和绘制。每个区域用自己的实例。移除区域时调用 `reads.clear()` 或相应的 `ui.clear()`。关窗自动解除订阅，已排队的更新会被丢弃。回调抛错时保留上次成功订阅。
+
+## 页面轻提示
+
+在窗口工厂中创建一个 `val notice = ToastState()`，在页面中持续声明一次 [toast("notice", notice)](components/Toast.md)。在 UI 线程的事件中调用 `notice.show("已复制到剪贴板")`，或传入操作和回调。带宿主的界面会自动重画。无宿主预览只展示当前内容。
+
+```kotlin
+fun Ui.sendPanel(notice: ToastState, send: () -> (() -> Unit)) {
+    button("send", "发送") {
+        val undo = send()
+        notice.show("已发送给平板电脑", "撤销", durationMs = 10000, key = "send") {
+            undo()
+        }
+    }
+    toast("notice", notice)
+}
+```
+
+- `show(message, actionLabel, durationMs, key, action)` 立即替换上一条。默认显示 3500 毫秒，有操作时为 8000 毫秒。操作名与回调一起提供。相同的字符串键保留状态节点身份，更新文字并重新计时。每次调用都会废止旧操作。操作先关闭当前提示再执行一次回调，回调可以显示下一条。也可以主动调用 `notice.dismiss()`。
+- 提示固定在当前 `UiState` 视口底部，悬停、按住操作按钮或聚焦按钮时暂停计时。提示以 `Role.STATUS` 发布，不移动焦点。F6 进入键盘导航，Tab 在页面控件后到达操作按钮，按空格或回车执行。页面外观和滚动位置不随提示改变。
+- 同一页面的对话框、锚定浮层和菜单优先。它们打开时暂时隐藏提示、撤下操作并暂停倒计时，Esc 和焦点由当前浮层处理。模态遮罩退出后恢复剩余时间。移除声明、清理界面或关窗会取消计时并释放已显示提示的操作，重新挂载不会恢复旧提示。每个页面独立持有自己的 `ToastState`。

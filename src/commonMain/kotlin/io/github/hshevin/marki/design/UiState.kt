@@ -257,6 +257,7 @@ class UiState(
             if (popupBounds == null) frame.ink { fill(frame.viewport, theme.palette.background) }
             frame.paint(root, null, theme.palette.background)
             if (bar > 0) scroll.bar(scene, barId, DesignStrings.pageScroll.text, Rect(width, 0.0, bar, bounds.h), ::invalidate)
+            registry.toast?.invoke(frame, registry.dialog != null || popup != null)
             if (registry.dialog != null) {
                 input.modal(dialogs)
                 popup?.anchor = null

@@ -33,6 +33,7 @@ internal val examples = listOf(
     Example("MotionLayer", "组合动效", "播放、暂停、继续或反向运行。旋转后的按钮仍可点击。", Ui::exampleMotionLayer),
     Example("AnimatedLayout", "布局过渡", "切换宽度和强调色，观察内容与命中区域的位置。", Ui::exampleAnimatedLayout),
     Example("Dialog", "编辑别名", "按 Esc 或关闭按钮收起，重新打开后可继续编辑。", Ui::exampleDialog),
+    Example("Toast", "轻提示", "试着连续发送两次，或把鼠标停在提示上，稍后再撤销。", Ui::exampleToast),
     Example("AnchoredPopup", "锚定浮层", "打开长批注，用滚轮或翻页键阅读，点外侧或按 Esc 关闭。", Ui::exampleAnchoredPopup),
     Example("NativeView", "原生子视图", "用系统输入框编辑备注。打开弹窗再返回，保留原来的内容。", Ui::exampleNativeView),
     Example("Form", "表单", "切换内置按钮语言，保留两组草稿。清空名称查看提示，回车提交。", Ui::exampleForm),
