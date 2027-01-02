@@ -76,6 +76,43 @@ class MacTrayTest {
         }
     }
 
+    /** A menu consumes the release, so the button must not keep waiting for it. */
+    @Test fun mouseTrackingEndsWithMenu() {
+        val app = NSApplication.sharedApplication
+        val presses = listOf(
+            Triple(NSEventTypeRightMouseDown, NSEventTypeRightMouseUp, 0uL),
+            Triple(NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp, 0uL),
+            Triple(NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp, NSEventModifierFlagControl),
+        )
+        for ((down, up, flags) in presses) {
+            var opened = 0
+            val host = MacTray { _, _ -> opened++ }
+            Tray(TrayContent(icon, "Transfer") {
+                listOf(TrayEntry.Action(MenuEntry("go", "Go") {}))
+            }, host).use {
+                val button = assertNotNull(host.item.button)
+                val window = assertNotNull(button.window)
+                fun event(type: NSEventType) = assertNotNull(NSEvent.mouseEventWithType(type,
+                    button.convertPoint(button.bounds.useContents { NSMakePoint(size.width / 2, size.height / 2) }, toView = null),
+                    flags, NSProcessInfo.processInfo.systemUptime, window.windowNumber, null, 0, 1, 1f))
+                var released = false
+                // Unblocks a stuck tracking loop, so a regression fails instead of hanging.
+                val rescue = NSTimer.timerWithTimeInterval(1.0, false) {
+                    released = true
+                    app.postEvent(event(up), false)
+                }
+                NSRunLoop.mainRunLoop.addTimer(rescue, NSRunLoopCommonModes)
+                app.postEvent(event(down), true)
+                val mask = NSEventMaskLeftMouseDown or NSEventMaskRightMouseDown
+                app.sendEvent(assertNotNull(app.nextEventMatchingMask(mask,
+                    NSDate.dateWithTimeIntervalSinceNow(1.0), NSDefaultRunLoopMode, true)))
+                rescue.invalidate()
+                assertEquals(1, opened)
+                assertFalse(released, "Mouse tracking outlived the menu: $down")
+            }
+        }
+    }
+
     @Test fun postedUpdateDuringTracking() {
         NSApplication.sharedApplication
         val content = TrayContent(icon, "Transfer") { listOf(TrayEntry.Action(MenuEntry("go", "Go") {})) }

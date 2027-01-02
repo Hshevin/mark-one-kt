@@ -38,12 +38,13 @@ private fun trackMenu(menu: NSMenu, button: NSStatusBarButton) {
     menu.popUpMenuPositioningItem(null, NSMakePoint(0.0, y), button)
 }
 
+private fun NSEvent.opensContext() = type == NSEventTypeRightMouseDown || type == NSEventTypeRightMouseUp ||
+    modifierFlags and NSEventModifierFlagControl != 0uL
+
 internal class MacTray(private val track: (NSMenu, NSStatusBarButton) -> Unit = ::trackMenu) : TrayHost {
     private class Target(var host: MacTray?) : NSObject() {
         @ObjCAction fun press(sender: NSStatusBarButton) {
-            val event = NSApp?.currentEvent
-            host?.owner?.click(event?.type == NSEventTypeRightMouseDown ||
-                (event != null && event.modifierFlags and NSEventModifierFlagControl != 0uL))
+            host?.owner?.click(NSApp?.currentEvent?.opensContext() == true)
         }
 
         @ObjCAction fun choose(sender: NSMenuItem) {
@@ -59,6 +60,7 @@ internal class MacTray(private val track: (NSMenu, NSStatusBarButton) -> Unit = 
     private var tracking: NSMenu? = null
     private var active: TraySession? = null
     private val actions = mutableMapOf<NSMenuItem, MenuEntry>()
+    private var monitor: Any? = null
 
     override fun checkThread() = check(NSThread.isMainThread)
 
@@ -69,7 +71,9 @@ internal class MacTray(private val track: (NSMenu, NSStatusBarButton) -> Unit = 
             button.imagePosition = NSImageLeft
             button.target = target
             button.action = NSSelectorFromString("press:")
-            button.sendActionOn(NSEventMaskLeftMouseDown or NSEventMaskRightMouseDown)
+            // Accessibility and presses the monitor leaves alone reach the action, after button tracking ends.
+            button.sendActionOn(NSEventMaskLeftMouseUp or NSEventMaskRightMouseUp)
+            monitor = monitorPresses()
         }
         if (old?.icon != content.icon) button.image = content.icon.image()
         if (old?.tooltip != content.tooltip) {
@@ -77,6 +81,24 @@ internal class MacTray(private val track: (NSMenu, NSStatusBarButton) -> Unit = 
             button.setAccessibilityLabel(content.tooltip)
         }
         if (old?.title != content.title) button.title = content.title
+    }
+
+    /** Handle presses before the button tracks them. A menu or click callback consumes the mouse release,
+     * which would leave the button's own tracking loop waiting for it. */
+    private fun monitorPresses(): Any? {
+        val target = target
+        return NSEvent.addLocalMonitorForEventsMatchingMask(
+            NSEventMaskLeftMouseDown or NSEventMaskRightMouseDown) { event ->
+            val host = target.host
+            val window = host?.item?.button?.window
+            // Command-drag rearranges status items.
+            if (event == null || window == null || event.window != window ||
+                event.modifierFlags and NSEventModifierFlagCommand != 0uL) event
+            else {
+                host.owner?.click(event.opensContext())
+                null
+            }
+        }
     }
 
     private fun buildMenu(entries: List<TrayEntry>): NSMenu {
@@ -128,6 +150,8 @@ internal class MacTray(private val track: (NSMenu, NSStatusBarButton) -> Unit = 
         target.host = null
         owner = null
         cancelMenu()
+        monitor?.let { NSEvent.removeMonitor(it) }
+        monitor = null
         item.button?.target = null
         item.button?.action = null
         NSStatusBar.systemStatusBar.removeStatusItem(item)

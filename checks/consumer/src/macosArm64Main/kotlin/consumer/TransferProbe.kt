@@ -28,14 +28,17 @@ internal fun transferProbe() {
             ?.let { app.postEvent(it, atStart = false) }
     }
 
-    fun pick(steps: Int) {
+    fun pick(steps: Int, mouse: Boolean) {
         val app = NSApplication.sharedApplication
         val button = checkNotNull(app.windows.firstNotNullOfOrNull { findButton((it as? NSWindow)?.contentView) })
         MainLoop.after(300) {
             repeat(steps) { press(125u, "\uF701") }
             press(36u, "\r")
         }
-        button.performClick(null)
+        if (!mouse) button.performClick(null)
+        else for (type in listOf(NSEventTypeRightMouseDown, NSEventTypeRightMouseUp)) NSEvent.mouseEventWithType(type,
+            NSMakePoint(8.0, 8.0), 0uL, NSProcessInfo.processInfo.systemUptime, checkNotNull(button.window).windowNumber,
+            null, 0, 1, 1f)?.let { app.postEvent(it, atStart = false) }
     }
 
     val options = WindowOptions("io.github.hshevin.marki.transfer", "Transfer", 480, 320)
@@ -69,11 +72,12 @@ internal fun transferProbe() {
                 val before = sent.value
                 window.after(600) {
                     check(!window.visible && sent.value > before + 10) { "Work stalled at ${sent.value - before}" }
-                    pick(1)
-                    window.after(400) {
+                    pick(1, mouse = true)
+                    window.after(1500) {
                         check(window.visible) { "The menu did not restore the window: $log" }
+                        check(NSRunLoop.currentRunLoop.currentMode == NSDefaultRunLoopMode) { "Mouse tracking outlived the menu" }
                         window.hide()
-                        window.after(200) { pick(2) }
+                        window.after(200) { pick(2, mouse = false) }
                     }
                 }
                 return false
