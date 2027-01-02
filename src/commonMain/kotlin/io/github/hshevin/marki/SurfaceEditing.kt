@@ -285,6 +285,18 @@ internal class SurfaceEditing(
         }
     }
 
+    fun setText(field: TextField, value: String): Boolean {
+        if (!surface.open || focused === field && peer.composing) return false
+        val resume = focused === field
+        // The native editor owns the text while attached. Detach it before changing the model.
+        if (resume) finishText()
+        if (!surface.open) return false
+        if (field.assign(value)) surface.invalidateContent()
+        // onEnd may have moved focus elsewhere. Only continue an editor that is still wanted.
+        if (resume && focused == null) focus(field)
+        return true
+    }
+
     /** Null means that the page or the application owns the remaining shortcut. */
     fun key(event: Key, tab: Boolean, fieldCommand: Boolean, content: SurfaceContent): Boolean? {
         val waiting = traversal.move?.field

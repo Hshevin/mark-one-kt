@@ -75,6 +75,39 @@ class MacWindowTest {
         } finally { if (!host.owner.surface.closed) host.native.close() }
     }
 
+    @Test fun hiddenQuitQuestionRestoresTheRealWindowAndSetTextReachesTheLiveEditor() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val changes = mutableListOf<String>()
+        val message = TextField("message", "Message", "draft", multiline = true) { changes += it }
+        var asked = false
+        val host = MacWindow(WindowOptions("test.ask", "Ask").startHidden()) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) = window.field(scene, message, Rect(8.0, 8.0, 200.0, 80.0))
+                override fun mayClose(reason: CloseReason): Boolean {
+                    window.show()
+                    asked = window.visible && !window.focused
+                    return false
+                }
+            }
+        }
+        host.native.alphaValue = 0.0
+        host.native.ignoresMouseEvents = true
+        host.native.animationBehavior = NSWindowAnimationBehaviorNone
+        try {
+            host.owner.requestClose(CloseReason.QUIT)
+            assertTrue(asked)
+            assertTrue(host.native.visible && host.owner.visible)
+            host.drawFields()
+            host.owner.focus(message)
+            assertEquals("draft", assertNotNull(host.editor).string)
+            assertTrue(host.owner.setText(message, "next\nline"))
+            assertEquals("next\nline", assertNotNull(host.editor).string)
+            host.owner.finishText()
+            assertEquals("next\nline", message.text)
+            assertTrue(changes.isEmpty())
+        } finally { host.native.close() }
+    }
+
     /** AppKit owns the pasteboard. No synthetic mouse input or access to the user's clipboard. */
     private class FileDrag(
         private val target: NSWindow, private val board: NSPasteboard, private val mask: NSDragOperation,

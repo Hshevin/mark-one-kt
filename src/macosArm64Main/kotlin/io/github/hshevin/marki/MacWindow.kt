@@ -237,6 +237,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
             native.registerForDraggedTypes(listOf(NSPasteboardTypeFileURL) + NSFilePromiseReceiver.readableDraggedTypes)
             boundFiles = true
         }
+        override val focused get() = native.keyWindow
         override fun hide() {
             endDrop()
             native.orderOut(null)

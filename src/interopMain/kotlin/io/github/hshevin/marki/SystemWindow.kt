@@ -197,6 +197,7 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
 
     override fun requestClose() = marki_close(handle, MARKI_CLOSE)
     override fun requestQuit() = marki_close(handle, MARKI_QUIT)
+    override val focused get() = ::handle.isInitialized && !disposed && marki_window_focused(handle) != 0
     override fun hide() = marki_hide(handle)
     override fun restore(activate: Boolean) = marki_window_restore(handle, activate.flag())
 }

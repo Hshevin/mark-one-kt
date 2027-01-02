@@ -86,6 +86,7 @@ internal interface WindowPeer : SurfacePeer, DialogPeer {
     fun requestClose()
     fun requestQuit() = requestClose()
     fun bindFiles() {}
+    val focused: Boolean get() = false
     fun hide() {}
     fun restore(activate: Boolean) {}
 }
@@ -119,6 +120,14 @@ class TextField(
     var text: String = normalizeFieldText(initial, multiline)
         private set
 
+    /** The caller already knows this value, so [onChange] is not called. */
+    internal fun assign(value: String): Boolean {
+        val next = normalizeFieldText(value, multiline)
+        if (text == next) return false
+        text = next
+        return true
+    }
+
     @FrameworkApi fun update(value: String): Boolean {
         if (readOnly) return false
         val next = normalizeFieldText(value, multiline)
@@ -144,6 +153,9 @@ class Window internal constructor(
 
     /** Presentation state, independent of minimization, occlusion and application focus. */
     val visible get() = presented
+
+    /** This window currently receives keyboard input. Another window or a system panel makes it false. */
+    val focused get() = visible && state != State.CLOSED && peer.focused
 
     private var lastBounds: Rect? = null
     private var scale = 1.0
@@ -302,14 +314,15 @@ class Window internal constructor(
     fun activate() = present(true)
 
     private fun present(activate: Boolean) {
-        if (!open || changingVisibility) return
+        // Close approval may need to bring back the window its question belongs to.
+        if (!open && state != State.ASKING || changingVisibility) return
         wanted = true
         if (parent?.visible == false) return
         val restoring = !visible
         if (restoring) {
             presented = true
-            surface.acceptingInput = true
-            invalidate()
+            surface.acceptingInput = open
+            surface.invalidate()
         }
         peer.restore(activate)
         if (restoring && visible) {
@@ -381,6 +394,8 @@ class Window internal constructor(
 
     fun focus(field: TextField) { if (open) surface.focus(field) }
     fun focus(field: TextField, selectAll: Boolean) { if (open) surface.focus(field, selectAll) }
+    /** See [Surface.setText]. */
+    fun setText(field: TextField, value: String): Boolean = open && surface.setText(field, value)
     fun finishText() = surface.finishText()
     fun cancelPointer() = surface.cancelPointer()
 

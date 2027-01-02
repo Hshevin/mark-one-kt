@@ -450,6 +450,12 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     /** Request selection once, including when the field is already being edited. */
     fun focus(field: TextField, selectAll: Boolean) = editor.focus(field, selectAll)
 
+    /** Replace a field's text from an application event, for example to clear a message after sending it.
+     * [TextField.onChange] is not called and read-only fields are allowed. A field being edited ends its
+     * session, including [TextField.onEnd], then continues with the new text and a fresh undo history.
+     * Returns false during input method composition or after closing, leaving the text alone. */
+    fun setText(field: TextField, value: String): Boolean = editor.setText(field, value)
+
     /** Attach immediately using known view-local bounds, before the next frame registers this field. */
     fun focus(field: TextField, box: Rect, style: FieldStyle) = editor.focus(field, box, style)
 

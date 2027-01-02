@@ -421,6 +421,11 @@ void marki_hide(void *window) {
     gtk_widget_hide(w->window);
 }
 
+int marki_window_focused(void *window) {
+    Kit *w = window;
+    return w->window && gtk_window_is_active(GTK_WINDOW(w->window));
+}
+
 void marki_window_restore(void *window, int activate) {
     Kit *w = window;
     if (!w->window) return;

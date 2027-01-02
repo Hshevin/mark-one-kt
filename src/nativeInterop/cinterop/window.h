@@ -112,6 +112,7 @@ void marki_destroy(void *window);
 void marki_run_window(void *window, int visible);
 void marki_close(void *window, int reason);
 void marki_hide(void *window);
+int marki_window_focused(void *window);
 void marki_window_restore(void *window, int activate);
 void marki_invalidate(void *window);
 // View-local logical units. A zero result requires a complete draw, including after target loss.

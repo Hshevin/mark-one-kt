@@ -1156,6 +1156,10 @@ void marki_hide(void *window) {
     k->target.invalidate();
     ShowWindow(k->window, SW_HIDE);
 }
+int marki_window_focused(void *window) {
+    Kit *k = (Kit *)window;
+    return k->window && GetForegroundWindow() == k->window;
+}
 void marki_window_restore(void *window, int activate) {
     Kit *k = (Kit *)window;
     HWND hwnd = k->window;

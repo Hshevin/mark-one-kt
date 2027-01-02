@@ -134,6 +134,65 @@ class WindowTest {
         assertEquals(listOf(CloseReason.QUIT), reasons)
     }
 
+    @Test fun hiddenWindowReturnsWhileAskingAndStaysAfterTheUserCancels() {
+        for (foreground in listOf(true, false)) {
+            val calls = mutableListOf<String>()
+            lateinit var target: Window
+            var drawn = 0
+            val host = object : WindowPeer by peer {
+                override fun redraw() { calls += "redraw" }
+                override fun restore(activate: Boolean) {
+                    calls += "restore $activate"
+                    target.paint(LayoutCanvas, Rect(0.0, 0.0, 400.0, 300.0), 1.0, false)
+                }
+                override fun confirm(message: String, accept: String, cancel: String): Boolean {
+                    assertTrue(target.visible)
+                    assertFalse(target.surface.acceptingInput)
+                    calls += "confirm"
+                    return false
+                }
+            }
+            target = Window(WindowOptions("test.ask", "Test").startHidden(), host) { window ->
+                object : WindowContent {
+                    override fun paint(scene: Scene, bounds: Rect) { drawn++ }
+                    override fun mayClose(reason: CloseReason): Boolean {
+                        if (foreground) window.activate() else window.show()
+                        return window.confirm("Quit?", "Quit", "Cancel")
+                    }
+                }
+            }
+            assertFalse(target.mayClose(CloseReason.QUIT))
+            assertEquals(listOf("restore $foreground", "confirm"), calls.filter { it != "redraw" })
+            assertTrue(drawn > 0)
+            assertTrue(target.visible && target.surface.acceptingInput)
+            target.closed()
+        }
+    }
+
+    @Test fun settingTextReplacesAnActiveEditorWithoutReportingAUserEdit() {
+        paint()
+        win.focus(title)
+        native = "draft"
+        val before = edits
+        assertTrue(win.setText(title, "a\r\nb"))
+        assertEquals("a b", title.text)
+        assertEquals("a b", native)
+        assertEquals(listOf("draft"), changes.toList())
+        assertEquals(before + 1, edits)
+        assertSame(title, win.surface.editing)
+        win.finishText()
+        assertEquals("a b", title.text)
+        assertTrue(win.setText(title, ""))
+        assertEquals("", title.text)
+        assertNull(win.surface.editing)
+        val log = TextField("log", "Log", "old", multiline = true, readOnly = true) { fail("A program change") }
+        assertTrue(win.setText(log, "one\ntwo"))
+        assertEquals("one\ntwo", log.text)
+        win.closed()
+        assertFalse(win.setText(title, "late"))
+        assertEquals("", title.text)
+    }
+
     @Test fun hidingCancelsPointerCaptureButCannotInterruptConfirmation() {
         paint()
         win.surface.press(Pt(300.0, 200.0))
