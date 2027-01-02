@@ -9,6 +9,59 @@ import platform.windows.*
 import kotlin.test.*
 
 class WinWindowTest {
+    @Test fun hiddenOwnerRestoresOnlyVisiblePalettesAndReceivesSessionEndAndQuit() {
+        val id = "org.example.background.${GetCurrentProcessId()}"
+        val settings = WindowOptions(id, "Owner").startHidden()
+        val reasons = mutableListOf<CloseReason>()
+        val paints = mutableListOf<Int>()
+        var version = 0
+        withSystemWindow(settings, { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) { paints += version }
+                override fun mayClose(reason: CloseReason): Boolean {
+                    reasons += reason
+                    if (reason != CloseReason.WINDOW) return true
+                    assertTrue(window.hide())
+                    return false
+                }
+            }
+        }) { window, _ ->
+            val hwnd = assertNotNull(FindWindowW(id, settings.title))
+            assertEquals(0, IsWindowVisible(hwnd))
+            val desktop = assertNotNull(window.desktop)
+            val child = assertNotNull(desktop.openChild(WindowOptions(id, "Child"), Rect(20.0, 20.0, 400.0, 320.0)) {
+                object : WindowContent { override fun paint(scene: Scene, bounds: Rect) {} }
+            })
+            val palette = assertNotNull(FindWindowW(id, "Child"))
+            assertEquals(0, IsWindowVisible(palette))
+            window.show()
+            assertNotEquals(0, IsWindowVisible(palette))
+            SendMessageW(hwnd, WM_CLOSE.toUInt(), 0uL, 0)
+            assertEquals(0, IsWindowVisible(hwnd))
+            assertEquals(0, IsWindowVisible(palette))
+            assertNotEquals(0L, SendMessageW(hwnd, WM_QUERYENDSESSION.toUInt(), 0uL, 0))
+            SendMessageW(hwnd, WM_ENDSESSION.toUInt(), 0uL, 0)
+            paints.clear()
+            version++
+            window.show()
+            assertEquals(1, paints.first())
+            assertNotEquals(0, IsWindowVisible(palette))
+            assertTrue(child.hide())
+            assertTrue(window.hide())
+            window.show()
+            assertEquals(0, IsWindowVisible(palette))
+            assertTrue(window.hide())
+            window.requestClose(CloseReason.QUIT)
+            memScoped {
+                val message = alloc<MSG>()
+                assertNotEquals(0, PeekMessageW(message.ptr, hwnd, WM_CLOSE.toUInt(), WM_CLOSE.toUInt(), PM_REMOVE.toUInt()))
+                DispatchMessageW(message.ptr)
+            }
+            assertEquals(0, IsWindow(hwnd))
+        }
+        assertEquals(listOf(CloseReason.WINDOW, CloseReason.SESSION_END, CloseReason.QUIT), reasons)
+    }
+
     @Test fun droppedFilesAreOptInUnicodeAndIndependentOfTheShellBuffer() {
         val settings = WindowOptions("org.example.files.${GetCurrentProcessId()}", "Files", colors = { palette })
         val calls = mutableListOf<List<String>>()

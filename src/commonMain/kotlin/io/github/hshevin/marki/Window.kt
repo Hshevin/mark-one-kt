@@ -16,6 +16,12 @@ class WindowOptions(
         private set
     val title: String get() = liveTitle?.invoke() ?: originalTitle
 
+    internal var initiallyHidden = false
+        private set
+
+    /** Run the event loop without presenting the window until show or activate. */
+    fun startHidden() = apply { initiallyHidden = true }
+
     /** Set a pure title provider before opening the window. */
     fun withTitle(name: () -> String) = apply { liveTitle = name }
 
@@ -71,6 +77,9 @@ internal interface WindowPeer : SurfacePeer, DialogPeer {
     fun chooseDirectory(title: String): String? = null
     fun confirm(message: String, accept: String, cancel: String): Boolean
     fun requestClose()
+    fun requestQuit() = requestClose()
+    fun hide() {}
+    fun restore(activate: Boolean) {}
 }
 
 @FrameworkApi fun normalizeFieldText(value: String, multiline: Boolean): String {
@@ -118,6 +127,16 @@ class Window internal constructor(
     private enum class State { STARTING, OPEN, ASKING, ACCEPTED, CLOSED }
     private var state = State.STARTING
     private val dialogs = NativeDialogs(peer) { open }
+    private var wanted = !options.initiallyHidden
+    private var presented = wanted
+    private var parent: Window? = null
+    private val children = mutableSetOf<Window>()
+    private var confirming = false
+    private var changingVisibility = false
+
+    /** Presentation state, independent of minimization, occlusion and application focus. */
+    val visible get() = presented
+
     private var lastBounds: Rect? = null
     private var scale = 1.0
     val isEditing get() = surface.editing != null
@@ -142,6 +161,7 @@ class Window internal constructor(
     private val content: WindowContent
 
     init {
+        surface.frames.suspended = !visible
         try {
             content = create(this)
         } catch (failure: Throwable) {
@@ -153,6 +173,7 @@ class Window internal constructor(
         surface.nativeCallbacks = peer.nativeCallbacks
         surface.relayout = { lastBounds?.let { render(peer.layoutCanvas, it, layoutOnly = true) } }
         state = State.OPEN
+        surface.acceptingInput = visible
     }
 
     private val open get() = state == State.OPEN
@@ -212,9 +233,79 @@ class Window internal constructor(
      * this returns false when busy or closed and drops results after the window closes. */
     fun print(document: PrintDocument, result: (PrintResult) -> Unit) = dialogs.print(document, result)
 
-    fun confirm(message: String, accept: String, cancel: String) =
-        (open || state == State.ASKING) && peer.confirm(message, accept, cancel)
-    fun requestClose() { if (open) peer.requestClose() }
+    fun confirm(message: String, accept: String, cancel: String): Boolean {
+        if ((!open && state != State.ASKING) || confirming) return false
+        confirming = true
+        return try { peer.confirm(message, accept, cancel) } finally { confirming = false }
+    }
+
+    internal fun attachChild(child: Window) {
+        children += child
+        child.parent = this
+        if (!visible) child.conceal()
+    }
+
+    private fun canHide(): Boolean = !changingVisibility && !confirming && !dialogs.busy &&
+        children.none { it.visible && !it.canHide() }
+
+    /** Also allowed inside mayClose. A system dialog in this window tree prevents hiding. */
+    fun hide(): Boolean {
+        if (!open && state != State.ASKING) return false
+        if (!canHide()) return false
+        wanted = false
+        conceal()
+        return true
+    }
+
+    private fun conceal() {
+        if (!visible) return
+        changingVisibility = true
+        try {
+            finishText()
+            cancelPointer()
+            if (surface.closed) return
+            presented = false
+            surface.acceptingInput = false
+            surface.frames.suspended = true
+            surface.access.hide()
+            // Retire their old placements, keeping attachments alive for the next frame.
+            surface.nativeViews?.rejectFrame()
+            for (child in children.toList()) child.conceal()
+            peer.hide()
+        } finally { changingVisibility = false }
+    }
+
+    /** Restore without requesting foreground activation. */
+    fun show() = present(false)
+
+    /** Restore and request foreground activation. The desktop may refuse the request. */
+    fun activate() = present(true)
+
+    private fun present(activate: Boolean) {
+        if (!open || changingVisibility) return
+        wanted = true
+        if (parent?.visible == false) return
+        val restoring = !visible
+        if (restoring) {
+            presented = true
+            surface.acceptingInput = true
+            invalidate()
+        }
+        peer.restore(activate)
+        if (restoring && visible) {
+            // Native visibility can change synchronously while restoring the backing store.
+            surface.frames.suspended = false
+            for (child in children.toList()) if (child.wanted) child.show()
+        }
+    }
+
+    fun requestClose() = requestClose(CloseReason.WINDOW)
+    fun requestClose(reason: CloseReason) {
+        require(reason != CloseReason.SESSION_END) { "Only the system can end a session" }
+        if (!open) return
+        if (reason == CloseReason.QUIT) peer.requestQuit() else peer.requestClose()
+    }
+
     fun post(work: () -> Unit) = surface.post(work)
     fun after(milliseconds: Int, work: () -> Unit) = surface.after(milliseconds, work)
     /** One UI-thread callback followed by a redraw. Register the same callback again to continue. */
@@ -222,7 +313,7 @@ class Window internal constructor(
 
     internal fun paint(canvas: Canvas, bounds: Rect, density: Double, systemDark: Boolean) {
         // Native modal loops can expose the parent while close approval is still pending.
-        if (!open && state != State.ASKING) return
+        if (!visible || !open && state != State.ASKING) return
         if (bounds.w <= 0 || bounds.h <= 0) return
         val nextDark = when (appearance) {
             Appearance.SYSTEM -> systemDark
@@ -293,7 +384,7 @@ class Window internal constructor(
         } finally {
             if (state == State.ASKING) {
                 state = State.OPEN
-                surface.acceptingInput = true
+                surface.acceptingInput = visible
                 invalidate()
             }
         }
@@ -302,6 +393,9 @@ class Window internal constructor(
     internal fun closed() {
         if (state == State.CLOSED) return
         state = State.CLOSED
+        presented = false
+        parent?.children?.remove(this)
+        parent = null
         dialogs.parentClosed()
         surface.close()
         content.closed()

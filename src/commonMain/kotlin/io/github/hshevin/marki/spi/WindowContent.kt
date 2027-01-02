@@ -12,7 +12,7 @@ import io.github.hshevin.marki.*
 @FrameworkApi val Window.desktopFrame get() = desktop?.frame
 @FrameworkApi fun Window.screenAt(point: Pt) = desktop?.screen(point)
 @FrameworkApi fun Window.positionClient(bounds: Rect) = desktop?.place(bounds) == true
-@FrameworkApi fun Window.activateClient() { desktop?.activate() }
+@FrameworkApi fun Window.activateClient() { if (visible) desktop?.activate() }
 @FrameworkApi fun Window.createChild(
     options: WindowOptions, bounds: Rect, create: (Window) -> WindowContent,
 ): Window? = desktop?.openChild(options, bounds, create)

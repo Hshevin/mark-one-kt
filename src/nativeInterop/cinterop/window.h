@@ -104,12 +104,15 @@ typedef struct {
 int marki_desktop_frame(void *window, KitDesktopFrame *out);
 int marki_desktop_screen(void *window, double x, double y, KitDesktopFrame *out);
 int marki_desktop_place(void *window, double x, double y, double width, double height);
-void marki_desktop_show(void *parent, void *child, void (*closed)(void *owner));
+void marki_desktop_show(void *parent, void *child, int visible, void (*closed)(void *owner));
 void marki_desktop_activate(void *window);
 
 void marki_run(void *window);
 void marki_destroy(void *window);
-void marki_close(void *window);
+void marki_run_window(void *window, int visible);
+void marki_close(void *window, int reason);
+void marki_hide(void *window);
+void marki_window_restore(void *window, int activate);
 void marki_invalidate(void *window);
 // View-local logical units. A zero result requires a complete draw, including after target loss.
 void marki_invalidate_area(void *window, double x, double y, double w, double h);

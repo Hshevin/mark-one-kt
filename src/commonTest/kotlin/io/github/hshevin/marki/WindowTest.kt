@@ -72,6 +72,114 @@ class WindowTest {
         }
     }
 
+    @Test fun hidingDuringCloseRetiresInputAndKeepsTheFrameRequestForRestore() {
+        val clock = FakeFrameClock()
+        win.surface.installFrameClock(clock)
+        win.surface.enableSemantics()
+        paint()
+        assertTrue(win.surface.semantics.nodes.isNotEmpty())
+        win.focus(title)
+        native = "committed"
+        var ticks = 0
+        win.nextFrame { ticks++ }
+        duringConfirmation = { assertTrue(win.hide()) }
+        assertFalse(win.mayClose(CloseReason.WINDOW))
+        assertEquals("committed", title.text)
+        assertFalse(win.visible)
+        assertTrue(win.surface.semantics.nodes.isEmpty())
+        assertNull(clock.pending)
+        val before = redraws
+        assertTrue(win.hide())
+        showTitle = false
+        win.invalidate()
+        paint()
+        assertEquals(before, redraws)
+        assertFalse(win.surface.frames.armed)
+        win.show()
+        win.show()
+        assertEquals(before + 1, redraws)
+        paint()
+        assertEquals(listOf(body.id), win.surface.semantics.nodes.map { it.info.id })
+        clock.pulse(100L)
+        assertEquals(1, ticks)
+        win.closed()
+    }
+
+    @Test fun startupAndClosedWindowsIgnorePresentationAndHiddenQuitStillAsks() {
+        val reasons = mutableListOf<CloseReason>()
+        lateinit var target: Window
+        val host = object : WindowPeer by peer {
+            override fun requestQuit() {
+                if (target.mayClose(CloseReason.QUIT)) target.closed()
+            }
+        }
+        target = Window(WindowOptions("test.background", "Test").startHidden(), host) { window ->
+            assertFalse(window.hide())
+            window.show()
+            window.activate()
+            window.requestClose()
+            assertFalse(window.visible)
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) = fail("hidden")
+                override fun mayClose(reason: CloseReason) = reasons.add(reason)
+            }
+        }
+        assertFailsWith<IllegalArgumentException> { target.requestClose(CloseReason.SESSION_END) }
+        target.requestClose(CloseReason.QUIT)
+        target.activate()
+        target.show()
+        target.requestClose()
+        assertFalse(target.visible)
+        assertFalse(target.hide())
+        assertEquals(listOf(CloseReason.QUIT), reasons)
+    }
+
+    @Test fun hidingCancelsPointerCaptureButCannotInterruptConfirmation() {
+        paint()
+        win.surface.press(Pt(300.0, 200.0))
+        assertTrue(win.surface.pressed)
+        assertTrue(win.hide())
+        assertFalse(win.surface.pressed)
+        win.closed()
+
+        lateinit var target: Window
+        val host = object : WindowPeer by peer {
+            override fun confirm(message: String, accept: String, cancel: String): Boolean {
+                assertFalse(target.hide())
+                return false
+            }
+        }
+        target = Window(options, host) {
+            object : WindowContent { override fun paint(scene: Scene, bounds: Rect) {} }
+        }
+        assertFalse(target.confirm("Confirm", "OK", "Cancel"))
+        assertTrue(target.hide())
+        target.closed()
+    }
+
+    @Test fun childDialogsBlockHidingAndOnlyPresentedChildrenReturn() {
+        fun child() = Window(options, peer) {
+            object : WindowContent { override fun paint(scene: Scene, bounds: Rect) {} }
+        }.also(win::attachChild)
+        val first = child()
+        val second = child()
+        assertTrue(second.hide())
+        select = { _, _ ->
+            assertFalse(first.hide())
+            assertFalse(win.hide())
+            null
+        }
+        first.chooseFile("Open")
+        assertTrue(win.hide())
+        assertFalse(first.visible)
+        val late = child()
+        assertFalse(late.visible)
+        win.show()
+        assertTrue(first.visible && late.visible)
+        assertFalse(second.visible)
+        listOf(first, second, late, win).forEach { it.closed() }
+    }
+
     @Test fun fileDeliveryIsOptInAndWorksBeforeFirstPaintButNotDuringCloseOrANestedOpen() {
         val batch = listOf("/tmp/one file", "/tmp/二 🌊")
         assertFalse(win.acceptsFiles)
@@ -124,6 +232,7 @@ class WindowTest {
         assertFalse(other.chooseSaveFile(options) { fail() })
         assertNull(win.chooseFile("Nested"))
         pump { response != null }
+        assertFalse(win.hide())
         borrowed.close()
         assertFalse(other.print(document) { fail() })
         response!!(options.selection("late", -1))
@@ -143,6 +252,7 @@ class WindowTest {
         var result: PrintResult? = null
         printing = { job ->
             check(job.document === doc)
+            check(!win.hide())
             check(!win.chooseFile("busy") { fail() })
             check(!win.print(doc) { fail() })
             PrintResult.Cancelled

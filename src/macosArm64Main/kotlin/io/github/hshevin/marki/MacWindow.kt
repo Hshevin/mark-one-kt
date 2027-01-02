@@ -201,6 +201,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     val editor get() = surface.editor
     private var running = false
     private var launched = false
+    private var openAtLaunch = false
     internal val desktop = MacDesktop(this)
     private val peer = object : WindowPeer, MacDialogPeer, SurfacePeer by surface.peer {
         override val dialogOwner get() = native
@@ -228,7 +229,25 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
             sheet.addButtonWithTitle(accept)
             return sheet.runModal() == NSAlertSecondButtonReturn
         }
-        override fun requestClose() = native.performClose(null)
+        override fun requestClose() = closeIfAllowed(CloseReason.WINDOW)
+        override fun requestQuit() = closeIfAllowed(CloseReason.QUIT)
+        override fun hide() = native.orderOut(null)
+        override fun restore(activate: Boolean) {
+            val restoring = !native.visible || native.miniaturized
+            if (restoring) {
+                surface.needsDisplay = true
+                surface.displayIfNeeded()
+                surface.layer?.displayIfNeeded()
+                if (native.miniaturized) native.deminiaturize(null)
+                if (!activate) native.orderFront(null)
+            }
+            if (activate) {
+                native.makeKeyAndOrderFront(null)
+                NSApplication.sharedApplication.activateIgnoringOtherApps(true)
+            }
+            // AppKit can report occlusion before ordering the window has finished.
+            if (restoring) owner.after(0) { owner.surface.frames.resumeIfNeeded() }
+        }
     }
     val owner: Window = Window(options, peer, create)
 
@@ -268,8 +287,17 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
                 0u, 0.0, 0, null, 0, 0, 0)?.let { app.postEvent(it, atStart = false) }
         }
     }
+    private fun closeIfAllowed(reason: CloseReason) {
+        if (owner.mayClose(reason)) native.close()
+    }
+
+    override fun applicationShouldHandleReopen(sender: NSApplication, hasVisibleWindows: Boolean): Boolean {
+        if (!hasVisibleWindows) owner.activate()
+        return true
+    }
+
     override fun applicationShouldTerminate(sender: NSApplication): NSApplicationTerminateReply {
-        if (owner.mayClose(CloseReason.QUIT)) native.close()
+        closeIfAllowed(CloseReason.QUIT)
         return NSTerminateCancel
     }
 
@@ -278,7 +306,9 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     override fun application(application: NSApplication, openURLs: List<*>) {
         if (!owner.acceptsFiles) return
         val paths = openURLs.mapNotNull { (it as? NSURL)?.localFile() }
-        if (owner.receiveFiles(paths) && launched && owner.acceptsFiles) native.makeKeyAndOrderFront(null)
+        if (owner.receiveFiles(paths) && owner.acceptsFiles) {
+            if (launched) owner.activate() else openAtLaunch = true
+        }
     }
 
     private fun NSURL.localFile(): String? {
@@ -304,9 +334,8 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
 
     override fun applicationDidFinishLaunching(notification: NSNotification) {
         launched = true
-        if (owner.surface.closed) return
-        native.makeKeyAndOrderFront(null)
-        NSApplication.sharedApplication.activateIgnoringOtherApps(true)
+        // A factory post may already have called show() without requesting foreground focus.
+        if (openAtLaunch || !options.initiallyHidden && owner.visible) owner.activate()
     }
 
     fun run() {

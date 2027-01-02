@@ -20,6 +20,8 @@ typedef struct {
     KitGtkClick last;
     GtkWidget *window, *overlay, *canvas, *field, *editor;
     GdkRectangle bounds;
+    gboolean has_position;
+    gint saved_x, saved_y;
     GtkCssProvider *style;
     GdkCursor *previous_cursor, *resize_cursor;
     PangoContext *measure;
@@ -341,11 +343,15 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     return w;
 }
 
-void marki_run(void *window) {
+void marki_run(void *window) { marki_run_window(window, 1); }
+
+void marki_run_window(void *window, int visible) {
     Kit *w = window;
     w->running = 1;
-    gtk_widget_show_all(w->window);
-    gtk_widget_grab_focus(w->canvas);
+    if (visible) {
+        gtk_widget_show_all(w->window);
+        gtk_widget_grab_focus(w->canvas);
+    }
     gtk_main();
     w->running = 0;
 }
@@ -401,9 +407,37 @@ int marki_paint_area(void *canvas, double *xywh) {
     return rectangular ? 1 : 2;
 }
 
-void marki_close(void *window) {
+void marki_close(void *window, int reason) {
     Kit *w = window;
-    if (w->window) gtk_window_close(GTK_WINDOW(w->window));
+    // gtk_window_close requires a realized window. A background launch may never map it.
+    if (w->window && w->events.allow(w->events.owner, reason)) gtk_widget_destroy(w->window);
+}
+
+void marki_hide(void *window) {
+    Kit *w = window;
+    if (!w->window || !gtk_widget_get_visible(w->window)) return;
+    w->has_position = desktop_coordinates(w);
+    if (w->has_position) gtk_window_get_position(GTK_WINDOW(w->window), &w->saved_x, &w->saved_y);
+    gtk_widget_hide(w->window);
+}
+
+void marki_window_restore(void *window, int activate) {
+    Kit *w = window;
+    if (!w->window) return;
+    GtkWindow *top = GTK_WINDOW(w->window);
+    if (!gtk_widget_get_visible(w->window)) {
+        if (w->has_position) gtk_window_move(top, w->saved_x, w->saved_y);
+        gtk_window_set_focus_on_map(top, activate);
+        // Only show the canvas and overlay. Native children keep their own visibility.
+        gtk_widget_show(w->canvas);
+        gtk_widget_show(w->overlay);
+        gtk_widget_show(w->window);
+        gtk_widget_grab_focus(w->canvas);
+        gtk_widget_queue_draw(w->window);
+    }
+    GdkWindow *native = gtk_widget_get_window(w->window);
+    if (native && (gdk_window_get_state(native) & GDK_WINDOW_STATE_ICONIFIED)) gtk_window_deiconify(top);
+    if (activate) gtk_window_present(top);
 }
 
 static char *contents(Kit *w) {

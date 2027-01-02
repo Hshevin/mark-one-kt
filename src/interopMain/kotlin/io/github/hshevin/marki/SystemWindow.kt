@@ -185,11 +185,14 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
         }
     }
     override fun confirm(message: String, accept: String, cancel: String) = marki_confirm(handle, message, accept, cancel) != 0
-    override fun requestClose() = marki_close(handle)
+    override fun requestClose() = marki_close(handle, MARKI_CLOSE)
+    override fun requestQuit() = marki_close(handle, MARKI_QUIT)
+    override fun hide() = marki_hide(handle)
+    override fun restore(activate: Boolean) = marki_window_restore(handle, activate.flag())
 }
 
 actual fun runWindow(options: WindowOptions, create: (Window) -> WindowContent) =
-    withSystemWindow(options, create) { _, handle -> marki_run(handle) }
+    withSystemWindow(options, create) { window, handle -> marki_run_window(handle, window.visible.flag()) }
 
 internal fun withSystemWindow(
     options: WindowOptions, create: (Window) -> WindowContent, run: (Window, COpaquePointer) -> Unit,

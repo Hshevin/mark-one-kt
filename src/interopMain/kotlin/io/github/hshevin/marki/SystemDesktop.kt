@@ -31,7 +31,8 @@ internal class SystemDesktop(private val host: SystemWindow) : DesktopWindow {
         val desktop = checkNotNull(child.desktop)
         desktop.parent = this
         desktop.place(at)
-        marki_desktop_show(host.handle, child.handle, staticCFunction { owner ->
+        host.window.attachChild(child.window)
+        marki_desktop_show(host.handle, child.handle, if (child.window.visible) 1 else 0, staticCFunction { owner ->
             val window = owner!!.asStableRef<Window>().get()
             (window.desktop as? SystemDesktop)?.didClose()
         })

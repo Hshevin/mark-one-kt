@@ -58,7 +58,8 @@ internal class MacDesktop(private val host: MacWindow) : DesktopWindow {
         child.native.alphaValue = native.alphaValue
         child.native.ignoresMouseEvents = native.ignoresMouseEvents
         child.desktop.place(at)
-        child.desktop.activate()
+        host.owner.attachChild(child.owner)
+        if (child.owner.visible) child.desktop.activate()
         return child.owner
     }
 

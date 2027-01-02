@@ -73,10 +73,11 @@ int marki_desktop_place(void *window, double x, double y, double width, double h
     return 1;
 }
 
-void marki_desktop_show(void *parent, void *child, void (*closed)(void *)) {
+void marki_desktop_show(void *parent, void *child, int visible, void (*closed)(void *)) {
     Kit *root = parent, *w = child;
     w->child_closed = closed;
     gtk_window_set_transient_for(GTK_WINDOW(w->window), GTK_WINDOW(root->window));
+    if (!visible) return;
     gtk_widget_show_all(w->window);
     gtk_widget_grab_focus(w->canvas);
 }

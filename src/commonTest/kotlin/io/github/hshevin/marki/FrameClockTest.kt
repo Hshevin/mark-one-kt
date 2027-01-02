@@ -12,6 +12,7 @@ internal class FakeFrameClock : FrameClock {
     override val source = FrameSource.GTK_FRAME_CLOCK
     override var visible = true
     override var changed: (() -> Unit)? = null
+    override var visibilityRetryMs: Int? = null
     var available = true
     var requests = 0
     var closed = false
@@ -60,6 +61,23 @@ class FrameClockTest {
             alarm = work
             Cancellation { alarm = null }
         }.also { it.install(display) }
+    }
+
+    @Test fun explicitHideDuringDeliverySuppressesVisibilityProbesUntilShown() {
+        display.visibilityRetryMs = 25
+        var calls = 0
+        frames.next { frames.suspended = true }
+        frames.next { calls++ }
+        display.pulse(1L)
+        display.show(false)
+        frames.resumeIfNeeded()
+        assertNull(alarm)
+        assertEquals(0, calls)
+        display.show(true)
+        assertNull(display.pending)
+        frames.suspended = false
+        display.pulse(2L)
+        assertEquals(1, calls)
     }
 
     @Test fun oneSignalForAllRegionsAndOneCallPerCallback() {

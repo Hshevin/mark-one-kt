@@ -29,6 +29,7 @@ class NativeDialogs internal constructor(
     private var showing = false
     internal var detach: (() -> Unit)? = null
     val closed get() = peer == null
+    internal val busy get() = peer?.dialogOwner in thread.pending
     private val active get() = !closed && available()
 
     private fun reserve(): Boolean {

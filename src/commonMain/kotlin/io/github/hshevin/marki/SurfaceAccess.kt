@@ -13,7 +13,14 @@ internal class SurfaceAccess(
     private var pending: Request? = null
     private var posted = false
     val coveredByHost get() = covered || panel != null
-    val snapshot get() = if (covered && panel == null) Semantics.EMPTY else controls.semantics
+    private var hidden = false
+    fun hide() {
+        hidden = true
+        cancelPending()
+        send()
+    }
+
+    val snapshot get() = if (hidden || covered && panel == null) Semantics.EMPTY else controls.semantics
 
     fun enable() {
         if (surface.closed || controls.describing) return
@@ -36,6 +43,7 @@ internal class SurfaceAccess(
     }
 
     fun endFrame() {
+        if (surface.acceptingInput) hidden = false
         if (!described && panel == null) controls.showPanel(null)
         // A second invalidation may postpone dispatch for another frame. Retire a missing target
         // immediately so a stale request cannot block the replacement's first action.

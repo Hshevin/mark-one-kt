@@ -8,6 +8,46 @@ import platform.posix.getenv
 import kotlin.test.*
 
 class GtkDamageTest {
+    @Test fun hiddenLaunchRemapsWithLatestContentThenQuitsWhileUnmapped() {
+        if (getenv("MARKI_TEST_DAMAGE_GTK")?.toKString() != "1") return
+        var version = 0
+        val paints = mutableListOf<Int>()
+        val reasons = mutableListOf<CloseReason>()
+        runWindow(WindowOptions("org.example.background", "Background").startHidden()) { window ->
+            window.after(5000) { fail("No remap, paints=$paints") }
+            window.post {
+                assertFalse(window.visible)
+                window.show()
+            }
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    if (paints.lastOrNull() == version) return
+                    paints += version
+                    window.post {
+                        if (version == 0) window.requestClose()
+                        else {
+                            assertTrue(window.hide())
+                            window.requestClose(CloseReason.QUIT)
+                        }
+                    }
+                }
+                override fun mayClose(reason: CloseReason): Boolean {
+                    reasons += reason
+                    if (reason == CloseReason.QUIT) return true
+                    assertTrue(window.hide())
+                    window.after(50) {
+                        version++
+                        window.invalidate()
+                        window.show()
+                    }
+                    return false
+                }
+            }
+        }
+        assertEquals(listOf(0, 1), paints)
+        assertEquals(listOf(CloseReason.WINDOW, CloseReason.QUIT), reasons)
+    }
+
     @Test fun pointerLayoutAndCairoPaintShareTheUnchangedRegion() {
         if (getenv("MARKI_TEST_DAMAGE_GTK")?.toKString() != "1") return
         val count = stateOf(0)

@@ -58,10 +58,12 @@ int marki_desktop_place(void *window, double x, double y, double width, double h
     return SetWindowPos(k->window, nullptr, left, top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-void marki_desktop_show(void *parent, void *child, void (*closed)(void *)) {
+void marki_desktop_show(void *parent, void *child, int visible, void (*closed)(void *)) {
     Kit *k = (Kit *)child;
     k->childClosed = closed;
     SetWindowLongPtrW(k->window, GWLP_HWNDPARENT, (LONG_PTR)((Kit *)parent)->window);
+    k->hidden = !visible;
+    if (!visible) return;
     ShowWindow(k->window, SW_SHOW);
     UpdateWindow(k->window);
 }

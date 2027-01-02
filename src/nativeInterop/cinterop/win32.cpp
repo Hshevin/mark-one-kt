@@ -79,7 +79,7 @@ struct Kit {
     ATOM kind;
     int minWidth, minHeight;
     double scale;
-    bool ended;
+    bool ended, hidden;
     UINT releaseMessage;
     HCURSOR resizeCursor;
     WinCanvas drawing;
@@ -885,8 +885,9 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             if (k->target.painting) k->target.repaint = true;
             else {
                 k->target.painting = true;
-                if (msg == WM_PAINT) draw(k, ps.rcPaint);
-                else {
+                if (msg == WM_PAINT) {
+                    if (!k->hidden) draw(k, ps.rcPaint);
+                } else {
                     const HRESULT hr = k->target.resume();
                     if (FAILED(hr)) failedDraw(k, hr);
                 }
@@ -908,6 +909,7 @@ static LRESULT CALLBACK message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_SHOWWINDOW:
+            if (wp && lp == SW_PARENTOPENING && k->hidden) return 0;
             k->target.invalidate();
             if (wp) marki_invalidate(k);
             break;
@@ -1100,12 +1102,17 @@ void *marki_create(const KitEvents *events, const char *id, const char *title, i
     return k;
 }
 
-void marki_run(void *window) {
+void marki_run(void *window) { marki_run_window(window, 1); }
+
+void marki_run_window(void *window, int visible) {
     Kit *k = (Kit *)window;
     // Text services need the apartment before the first activation.
     enterApartment();
-    ShowWindow(k->window, SW_SHOW);
-    UpdateWindow(k->window);
+    k->hidden = !visible;
+    if (visible) {
+        ShowWindow(k->window, SW_SHOW);
+        UpdateWindow(k->window);
+    }
     MSG m;
     while (!k->ended && GetMessageW(&m, nullptr, 0, 0) > 0) {
         bool up = m.message == WM_KEYUP || m.message == WM_SYSKEYUP;
@@ -1135,9 +1142,32 @@ void marki_invalidate(void *window) {
     Kit *k = (Kit *)window;
     if (k->window) InvalidateRect(k->window, nullptr, FALSE);
 }
-void marki_close(void *window) {
+void marki_close(void *window, int reason) {
     Kit *k = (Kit *)window;
-    if (k->window) PostMessageW(k->window, WM_CLOSE, MARKI_CLOSE, 0);
+    if (k->window) PostMessageW(k->window, WM_CLOSE, reason, 0);
+}
+void marki_hide(void *window) {
+    Kit *k = (Kit *)window;
+    if (!k->window) return;
+    k->hidden = true;
+    releasePointer(k);
+    k->target.invalidate();
+    ShowWindow(k->window, SW_HIDE);
+}
+void marki_window_restore(void *window, int activate) {
+    Kit *k = (Kit *)window;
+    HWND hwnd = k->window;
+    if (!hwnd) return;
+    k->hidden = false;
+    if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) {
+        // Showing in place preserves maximization and avoids the launcher's first ShowWindow override.
+        k->target.displayChanged();
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        else SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+            SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    }
+    if (activate) SetForegroundWindow(hwnd);
 }
 int marki_copy(void *window, const char *value) {
     return marki_win_copy(((Kit *)window)->window, value);

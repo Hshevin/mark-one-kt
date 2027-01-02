@@ -39,6 +39,12 @@ internal class FrameQueue(
     private var lastNative = 0L
     private var fallbackUntil: TimeMark? = null
     private var retryAt: TimeMark? = null
+    var suspended = false
+        set(value) {
+            if (field == value) return
+            field = value
+            changed()
+        }
     private var dispatching = false
     private var closed = false
 
@@ -73,7 +79,7 @@ internal class FrameQueue(
 
     /** A host may resume drawing a child directly without sending it a window message. */
     fun resumeIfNeeded() {
-        if (closed || dispatching) return
+        if (closed || suspended || dispatching) return
         // Repair existing hooks on paint, but never retry a failed binding without demand.
         if (waiting == null && clock?.visibilityRetryMs != null) return
         if (clock?.refresh() == true || waiting != null && !armed && visibilityProbe == null) changed()
@@ -92,6 +98,7 @@ internal class FrameQueue(
 
     // Keeping a cancelled or completed ticket must not retain the surface or its callbacks.
     private class Ticket(private var queue: FrameQueue?, private var ready: (() -> Unit)?) : Cancellation {
+        val pending get() = ready != null
         var redraw = false
         fun take(): (() -> Unit)? {
             val result = ready
@@ -137,7 +144,7 @@ internal class FrameQueue(
     }
 
     private fun arm() {
-        if (waiting == null || dispatching || armed || visibilityProbe != null || closed || !visible()) return
+        if (suspended || waiting == null || dispatching || armed || visibilityProbe != null || closed || !visible()) return
         val id = ++generation
         val native = retryAt?.hasPassedNow() != false && clock?.request { signal(id, it) } == true
         // A short fallback deadline is too short to observe a full refresh on a 24/30 Hz
@@ -192,14 +199,23 @@ internal class FrameQueue(
         try {
             var full = false
             for (ticket in group.values) {
-                if (closed) break
+                if (closed || suspended) break
                 val ready = ticket.take() ?: continue
                 if (ticket.redraw) full = true
                 ready()
             }
             if (!closed && full) redraw()
         } finally {
-            for (ticket in group.values) ticket.take()
+            // A callback may hide its window. Keep the remaining tickets cancellable.
+            for ((ready, ticket) in group) {
+                if (suspended && !closed && ticket.pending) {
+                    val next = waiting ?: linkedMapOf<() -> Unit, Ticket>().also { waiting = it }
+                    val replacement = next.getOrPut(ready) { ticket }
+                    if (ticket.redraw) replacement.redraw = true
+                    if (replacement === ticket) continue
+                }
+                ticket.take()
+            }
             dispatching = false
             arm()
         }

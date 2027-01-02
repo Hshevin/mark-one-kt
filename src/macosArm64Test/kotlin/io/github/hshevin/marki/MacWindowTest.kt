@@ -13,6 +13,68 @@ import kotlin.native.runtime.GC
 import kotlin.test.*
 
 class MacWindowTest {
+    @Test fun hiddenLaunchCloseRestoreAndQuitKeepTheSameContentView() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val reasons = mutableListOf<CloseReason>()
+        var version = 0
+        val paints = mutableListOf<Int>()
+        var attachments = 0
+        var releases = 0
+        val child = NativeViewHost {
+            attachments++
+            object : NativeView {
+                override fun layout(layout: NativeViewLayout) {}
+                override fun close() { releases++ }
+            }
+        }
+        val host = MacWindow(WindowOptions("test.background", "Background").startHidden()) { window ->
+            object : WindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {
+                    paints += version
+                    scene.nativeView("child", "Child", child, Rect(0.0, 0.0, 64.0, 32.0))
+                }
+                override fun mayClose(reason: CloseReason): Boolean {
+                    reasons += reason
+                    return reason == CloseReason.QUIT || !window.hide()
+                }
+            }
+        }
+        host.native.alphaValue = 0.0
+        host.native.ignoresMouseEvents = true
+        host.native.animationBehavior = NSWindowAnimationBehaviorNone
+        fun awaitPaint() {
+            val end = NSDate.dateWithTimeIntervalSinceNow(5.0)
+            while (paints.isEmpty() && end.timeIntervalSinceNow > 0) {
+                NSRunLoop.mainRunLoop.runMode(NSDefaultRunLoopMode, NSDate.dateWithTimeIntervalSinceNow(.01))
+                host.native.displayIfNeeded()
+            }
+            assertEquals(version, paints.firstOrNull())
+            assertEquals(NativeViewState.VISIBLE, child.state)
+        }
+        try {
+            assertFalse(host.native.visible)
+            host.owner.show()
+            awaitPaint()
+            assertTrue(host.native.visible)
+            host.native.performClose(null)
+            assertFalse(host.native.visible)
+            assertEquals(NativeViewState.COVERED, child.state)
+            paints.clear()
+            version++
+            host.owner.invalidate()
+            host.owner.show()
+            awaitPaint()
+            assertEquals(1, attachments)
+            assertEquals(0, releases)
+            assertSame(host.surface, host.native.contentView)
+            assertTrue(host.owner.hide())
+            host.owner.requestClose(CloseReason.QUIT)
+            assertTrue(host.owner.surface.closed)
+            assertEquals(1, releases)
+            assertEquals(listOf(CloseReason.WINDOW, CloseReason.QUIT), reasons)
+        } finally { if (!host.owner.surface.closed) host.native.close() }
+    }
+
     /** AppKit owns the pasteboard. No synthetic mouse input or access to the user's clipboard. */
     private class FileDrag(
         private val target: NSWindow, private val board: NSPasteboard, private val mask: NSDragOperation,
