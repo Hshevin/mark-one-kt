@@ -55,6 +55,9 @@ internal fun macFileBatch(board: NSPasteboard): FileBatch {
 
 private val manager get() = NSFileManager.defaultManager
 private fun String.kind() = manager.attributesOfItemAtPath(this, null)?.get(NSFileType)
+// Cocoa supplies the user's language. The source reported success, so there is no error of its own.
+private fun saveFailure() =
+    NSError.errorWithDomain(NSCocoaErrorDomain, NSFileWriteUnknownError, null).localizedDescription
 private fun String.canonical() = NSURL.fileURLWithPath(this).URLByResolvingSymlinksInPath?.path
 
 internal class MacFilePromises(private val entries: List<MacFileItem>) : FilePromises {
@@ -92,7 +95,7 @@ internal class MacFilePromises(private val entries: List<MacFileItem>) : FilePro
             } else {
                 count += promise.receive(folder, queue) { url, error ->
                     val path = if (error == null) url?.localFile()?.let { publish(it, expectedInbox, output) } else null
-                    post(index++, path, error ?: if (path == null) "无法保存承诺文件" else null)
+                    post(index++, path, error ?: if (path == null) saveFailure() else null)
                 }
             }
         }
