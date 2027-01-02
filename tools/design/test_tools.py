@@ -101,6 +101,27 @@ val customType = theme.type.label.copy(size = 11.0, lineHeight = 15.0)
             self.assertTrue(self.run_command("check", "--source-only", "--source", str(source))["ok"])
 
 
+class JavaTest(unittest.TestCase):
+    def choose(self, versions, current, found=""):
+        search = subprocess.CompletedProcess([], 0 if found else 1, found + "\n", "")
+        with patch.object(native, "java_version", versions.get), patch.object(native.sys, "platform", "darwin"), \
+                patch.object(native.shutil, "which", lambda name: name), \
+                patch.object(native.subprocess, "run", return_value=search):
+            return native.java_home(current)
+
+    def test_a_usable_jdk_is_kept(self):
+        self.assertEqual("/jdk17", self.choose({"/jdk17": 17}, "/jdk17", "/jdk21"))
+        self.assertIsNone(self.choose({None: 21}, None, "/jdk21"))
+
+    def test_an_unsupported_or_missing_jdk_falls_back_to_21(self):
+        self.assertEqual("/jdk21", self.choose({"/jdk25": 25, "/jdk21": 21}, "/jdk25", "/jdk21"))
+        self.assertEqual("/jdk21", self.choose({"/jdk21": 21}, None, "/jdk21"))
+
+    def test_the_error_names_the_version_and_the_remedy(self):
+        with self.assertRaisesRegex(ValueError, "JDK 21，当前是 Java 25.*JAVA_HOME"):
+            self.choose({"/jdk25": 25}, "/jdk25")
+
+
 class NativeCliTest(CommandTest):
     @classmethod
     def setUpClass(cls):

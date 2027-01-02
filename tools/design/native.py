@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -30,13 +31,40 @@ def execute(args, *, capture=True, env=None, cwd=None):
     return result.stdout
 
 
+def java_version(home):
+    """Major version of this JDK, or of java on PATH. None if it cannot start."""
+    command = str(Path(home) / "bin/java") if home else "java"
+    try:
+        result = subprocess.run([command, "-version"], text=True, capture_output=True)
+    except OSError:
+        return None
+    found = re.search(r'version "(\d+)', result.stderr)
+    return int(found[1]) if found and not result.returncode else None
+
+
+def java_home(current):
+    """Keep a JDK that Gradle 8.13 can run on. Otherwise find JDK 21, without touching the caller's shell."""
+    version = java_version(current)
+    if version in range(17, 24):
+        return current
+    searches = [["brew", "--prefix", "openjdk@21"], ["/usr/libexec/java_home", "-v", "21"]]
+    for search in searches if sys.platform == "darwin" else []:
+        if not shutil.which(search[0]):
+            continue
+        found = subprocess.run(search, text=True, capture_output=True)
+        home = found.stdout.strip()
+        if not found.returncode and home and java_version(home) == 21:
+            return home
+    have = f"当前是 Java {version}" if version else "没有找到可用的 Java"
+    raise ValueError(f"构建需要 JDK 21，{have}。安装 JDK 21 后把 JAVA_HOME 指向它，再重试")
+
+
 def gradle(project, cache, task, recipe=None):
     wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
     env = dict(os.environ)
-    if sys.platform == "darwin" and not env.get("JAVA_HOME") and shutil.which("brew"):
-        prefix = subprocess.run(["brew", "--prefix", "openjdk@21"], text=True, capture_output=True)
-        if not prefix.returncode and (Path(prefix.stdout.strip()) / "bin/java").is_file():
-            env["JAVA_HOME"] = prefix.stdout.strip()
+    home = java_home(env.get("JAVA_HOME"))
+    if home:
+        env["JAVA_HOME"] = home
     temp = ROOT / "tmp/native"
     temp.mkdir(parents=True, exist_ok=True)
     env.update({"TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp)})
