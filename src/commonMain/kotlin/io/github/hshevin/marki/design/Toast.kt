@@ -144,7 +144,13 @@ private fun Frame.paintToast(root: Node) {
     val width = minOf(root.preferred, viewport.w - 2 * margin, 480.0)
     root.reflow(scene, width)
     val height = minOf(root.height, viewport.h - 2 * margin)
-    val box = Rect((viewport.w - width) / 2, viewport.h - margin - height, width, height)
+    var box = Rect((viewport.w - width) / 2, viewport.h - margin - height, width, height)
+    // A native editor is always above drawn content, so a composer at the bottom would hide the notice.
+    val origin = scene.offset
+    val editor = state.host?.focusedFieldBounds?.translate(-origin.x, -origin.y)
+    if (editor != null && editor.intersects(box)) {
+        box = box.copy(y = (editor.y - theme.space.md - height).coerceAtLeast(margin))
+    }
     root.arrange(box)
     scene.clippedGroup(box) {
         Frame(scene, state, area, observer, overlay = box, scroll = ScrollState()).paint(root, null, theme.palette.background)

@@ -18,6 +18,8 @@ import io.github.hshevin.marki.*
 ): Window? = desktop?.openChild(options, bounds, create)
 
 @FrameworkApi val Surface.activeEditorBounds: Rect? get() = editingBounds
+/** Visible surface bounds registered by the latest input layout, not the previous native placement. */
+@FrameworkApi val Surface.focusedFieldBounds: Rect? get() = focused?.let { controlTable.fields[it]?.box }
 @FrameworkApi fun Surface.includesField(field: TextField) = declares(field)
 @FrameworkApi fun Surface.refreshPendingLayout() {
     if (canAct && needsFrame) refreshActions()

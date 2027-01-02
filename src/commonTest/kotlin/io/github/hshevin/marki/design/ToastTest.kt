@@ -239,6 +239,33 @@ class ToastTest {
         assertNull(wake)
     }
 
+    @Test fun noticeMovesAboveTheEditorInsteadOfUnderIt() {
+        val field = TextField("draft", "Draft", multiline = true)
+        content = {
+            custom("history", Size(height = 110.0)) {}
+            textArea(field)
+        }
+        notice.show("Sent")
+        paint()
+        val resting = trace["notice"]
+        assertTrue(resting.intersects(trace["draft"]))
+        host.focus(field)
+        paint()
+        val moved = trace["notice"]
+        assertFalse(moved.intersects(trace["draft"]))
+        assertTrue(moved.y >= area.y && moved.bottom < trace["draft"].y)
+        // Scrolling moves the editor in the same frame, without waiting for its native placement.
+        content = {
+            custom("history", Size(height = 90.0)) {}
+            textArea(field)
+        }
+        paint()
+        assertFalse(trace["notice"].intersects(trace["draft"]))
+        host.finishText()
+        paint()
+        assertEquals(resting, trace["notice"])
+    }
+
     @Test fun appearingAndExpiringLeaveTheComposingEditorAlone() {
         val field = TextField("draft", "Draft")
         content = { textField(field) }
