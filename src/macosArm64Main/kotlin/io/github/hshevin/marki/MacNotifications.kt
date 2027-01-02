@@ -33,11 +33,14 @@ private class MacNotifications(
     override fun authorization(request: Boolean, done: (NotificationAuthorization) -> Unit) {
         if (request) {
             center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound) { granted, error ->
-                done(when {
-                    granted -> NotificationAuthorization.AUTHORIZED
-                    error == null || error.denied() -> NotificationAuthorization.DENIED
-                    else -> NotificationAuthorization.FAILED
-                })
+                when {
+                    granted -> done(NotificationAuthorization.AUTHORIZED)
+                    error == null -> done(NotificationAuthorization.DENIED)
+                    // An app in a temporary folder is refused without ever asking the user.
+                    else -> authorization(false) { status ->
+                        done(if (status == NotificationAuthorization.DENIED) status else NotificationAuthorization.FAILED)
+                    }
+                }
             }
         } else center.getNotificationSettingsWithCompletionHandler { settings ->
             done(when (settings?.authorizationStatus) {

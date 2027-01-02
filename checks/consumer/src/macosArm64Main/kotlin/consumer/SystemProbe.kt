@@ -35,20 +35,24 @@ fun macMain(args: Array<String>) {
             if (!manual) finished = true
             else notices.requestAuthorization { answer ->
                 println("Requested $answer")
-                notices.send(SystemNotification("transfer", "MarkI", "Click to finish", sound = true)) {
+                if (answer != NotificationAuthorization.AUTHORIZED) {
+                    println(if (answer == NotificationAuthorization.DENIED)
+                        "未获允许。请到“系统设置 › 通知 › MarkI Notification Probe”打开通知，再重新运行。"
+                        else "系统没有询问就拒绝了。请确认应用不在临时目录，并由系统打开。")
+                    finished = true
+                } else notices.send(SystemNotification("transfer", "MarkI 测试通知", "点击这条通知完成测试", sound = true)) {
                     println("Send $it")
-                    if (answer == NotificationAuthorization.DENIED) {
-                        check(it == NotificationResult.DENIED)
-                        finished = true
-                    } else check(it == NotificationResult.SUBMITTED)
+                    check(it == NotificationResult.SUBMITTED)
                 }
             }
         }
         val limit = NSDate.dateWithTimeIntervalSinceNow(if (manual) 90.0 else 10.0)
         while (!finished && limit.timeIntervalSinceNow > 0)
             NSRunLoop.mainRunLoop.runMode(NSDefaultRunLoopMode, NSDate.dateWithTimeIntervalSinceNow(.05))
-        check(finished)
+        if (manual && !finished) println("90 秒内没有点击通知。")
+        else check(finished)
     }
+    if (manual) return
     val center = UNUserNotificationCenter.currentNotificationCenter()
     val host = HostDelegate()
     systemNotifications { }.use {
@@ -60,15 +64,13 @@ fun macMain(args: Array<String>) {
     center.delegate = null
     check(revealFiles(emptyList()) == FileActionResult.INVALID_PATH)
     check(openFile("relative") == FileActionResult.INVALID_PATH)
-    if (!manual) {
-        beginActivity("MarkI transfer probe").use {
-            check(it.active)
-            println("Active")
-            fflush(null)
-            check(readln() == "close")
-        }
-        println("Released")
+    beginActivity("MarkI transfer probe").use {
+        check(it.active)
+        println("Active")
         fflush(null)
-        check(readln() == "exit")
+        check(readln() == "close")
     }
+    println("Released")
+    fflush(null)
+    check(readln() == "exit")
 }

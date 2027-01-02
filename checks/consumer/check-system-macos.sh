@@ -3,26 +3,45 @@ set -eu
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 app="$here/build/bin/macosArm64/debugExecutable/Consumer.kexe"
 test -x "$app"
-probe=$(mktemp -d)
-trap 'rm -rf "$probe"' EXIT
-bundle="$probe/System Probe.app"
+name="MarkI System Probe"
+id=io.github.hshevin.marki.systemprobe
+if [ "${1:-}" = --notify ]; then
+    # The notification service refuses apps in temporary folders without asking the user.
+    name="MarkI Notification Probe"
+    id=io.github.hshevin.marki.notificationprobe
+    probe="$here/build/notification-probe"
+    rm -rf "$probe"
+    mkdir -p "$probe"
+else
+    probe=$(mktemp -d)
+    trap 'rm -rf "$probe"' EXIT
+fi
+bundle="$probe/$name.app"
 mkdir -p "$bundle/Contents/MacOS"
 exe="$bundle/Contents/MacOS/SystemProbe"
 cp "$app" "$exe"
-cat > "$bundle/Contents/Info.plist" <<'PLIST'
+cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>io.github.hshevin.marki.systemprobe</string>
-<key>CFBundleName</key><string>MarkI System Probe</string>
+<key>CFBundleIdentifier</key><string>$id</string>
+<key>CFBundleName</key><string>$name</string>
 <key>CFBundleExecutable</key><string>SystemProbe</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-codesign --force --sign - --timestamp=none "$bundle"
+codesign --force --sign - --timestamp=none "$bundle" 2>/dev/null
 if [ "${1:-}" = --notify ]; then
-    "$exe" --system-probe --notify
+    echo "请在弹出的授权窗选“允许”，然后在 90 秒内点击“MarkI 测试通知”。"
+    echo "开着专注模式时没有横幅和声音。点菜单栏右上角的时间，在通知中心里找到它再点击。"
+    # LaunchServices may not be allowed to write to an external volume holding this checkout.
+    log=$(mktemp)
+    trap 'rm -f "$log"' EXIT
+    # Open it as Finder would. The exit status stays in the log, since open does not return it.
+    open -n -W --stdout "$log" --stderr "$log" "$bundle" --args --system-probe --notify || true
+    cat "$log"
+    grep -q '^Clicked transfer$' "$log"
     exit
 fi
 python3 - "$exe" <<'PY'

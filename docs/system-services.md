@@ -6,7 +6,7 @@
 
 ## 接收通知点击
 
-将应用打包为带有稳定 `CFBundleIdentifier` 的签名 `.app`。没有标识符的裸程序在访问通知中心之前就会返回不可用。
+将应用打包为带有稳定 `CFBundleIdentifier` 的签名 `.app`。没有标识符的裸程序在访问通知中心之前就会返回不可用。应用要放在“应用程序”等普通目录，并像双击那样由系统打开。macOS 不认临时目录里的应用，不弹授权窗就直接拒绝，此时 `requestAuthorization` 返回 `FAILED`，权限仍是 `NOT_DETERMINED`。用户从“下载”直接运行刚下载的应用时，系统也可能把它放到临时位置运行，应提示先移到“应用程序”。
 
 在 `main` 中、进入 `runWindow` 或调用 AppKit 的 `finishLaunching` / `run` **之前**创建并持有一个通知对象。这样用户点击旧通知启动应用时，系统已有委托可投递点击。窗口尚未就绪时，先保存 ID，待窗口和传输记录恢复后核对 ID 再显示窗口。应用退出时调用 `close()`。
 
@@ -26,7 +26,7 @@ notices.withdraw(transferId)
 
 - `availability` 为 `AVAILABLE` 才能使用。通知中心只有一个弱委托，MarkI 在对象存活期间持有它。已有委托时返回 `DELEGATE_BUSY`，原委托保持不变。宿主释放委托后重新创建通知对象。关闭时仅移除自己安装且仍在使用的委托。
 - `authorization { ... }` 只查询。结果可能是 `NOT_DETERMINED`、`DENIED`、`AUTHORIZED`、`PROVISIONAL`、`FAILED` 或 `UNAVAILABLE`。仅显式调用 `requestAuthorization` 才向系统申请横幅和声音权限。用户拒绝后可在系统设置里修改。
-- `send` 每次检查权限，未决定返回 `NOT_AUTHORIZED`，拒绝返回 `DENIED`。同一非空白 ID 的新通知替换旧通知。`withdraw` 移除待投递和已送达的通知。仍在查权限的发送被替换或撤回时返回 `SUPERSEDED`。`SUBMITTED` 表示请求已提交，实际展示受系统设置和专注模式影响。系统错误返回 `FAILED`。
+- `send` 每次检查权限，未决定返回 `NOT_AUTHORIZED`，拒绝返回 `DENIED`。同一非空白 ID 的新通知替换旧通知。`withdraw` 移除待投递和已送达的通知。仍在查权限的发送被替换或撤回时返回 `SUPERSEDED`。`SUBMITTED` 表示请求已提交，实际展示受系统设置和专注模式影响。专注模式下没有横幅和声音，通知只进入通知中心，应用无法得知。需要用户及时处理的事，要同时在状态栏图标和窗口里显示。系统错误返回 `FAILED`。
 - 前台默认显示横幅，传 `showInForeground = false` 可关闭前台展示。默认无声。点击回调只处理默认操作，首版没有自定义按钮。
 - 系统结果与点击异步回到 UI 线程。服务不可用或委托被占用时直接在调用处返回 `UNAVAILABLE`。重复关闭安全，关闭后状态为 `CLOSED`，不再回调，也不会撤回已提交的通知。
 
@@ -60,4 +60,4 @@ checks/consumer/check-system-macos.sh
 
 脚本创建临时签名应用，检查委托占用、授权查询和退出码，并用 `pmset -g assertions` 核对活动建立和释放。默认不会申请权限、发送通知或打开文件。
 
-手动运行 `checks/consumer/check-system-macos.sh --notify`，按提示选择权限。允许后在 90 秒内点击通知，核对输出 `Clicked transfer`。拒绝时应输出 `Send DENIED`。验证冷启动时使用安装在固定位置的正式应用，保留一条已送达通知，退出应用，再点击它，核对恢复的传输 ID。临时应用退出后会被删除。
+手动运行 `checks/consumer/check-system-macos.sh --notify`。脚本把测试应用放在 `checks/consumer/build` 下，由系统打开。在弹出的授权窗选“允许”，90 秒内点击随后出现的通知，看到 `Clicked transfer` 即通过。选过“不允许”后系统不再询问，需在“系统设置 › 通知 › MarkI Notification Probe”中打开，再重新运行。验证冷启动时使用安装在固定位置的正式应用，保留一条已送达通知，退出应用，再点击它，核对恢复的传输 ID。
