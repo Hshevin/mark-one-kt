@@ -165,7 +165,7 @@ window.chooseDirectory("打开目录") { path ->
 
 ## 系统打开和拖入本地文件
 
-独立窗口通过 [FileWindowContent](src/commonMain/kotlin/io/github/hshevin/marki/Window.kt) 显式启用。原有 `WindowContent` 不登记文件拖入，`WindowOptions` 和嵌入式视图保持原样。
+将文件投放到指定卡片，见[文件拖放](docs/file-drag.md)。独立窗口整窗接收通过 [FileWindowContent](src/commonMain/kotlin/io/github/hshevin/marki/Window.kt) 显式启用。没有投放目标的普通 `WindowContent` 不登记文件拖入，`WindowOptions` 和嵌入式视图保持原样。
 
 ```kotlin
 class Files : FileWindowContent {

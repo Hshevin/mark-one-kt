@@ -68,6 +68,8 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     internal val traversal = SurfaceTraversal(this, controls, peer)
     private val hint = Hint(this)
     internal val cursor = ResizeCursor(this, controls)
+    internal val files = FileDrop(this)
+    internal fun fileFeedback(area: Rect) = updates.feedback(area)
     internal val regions = SurfaceRegions(this)
     internal val controlTable = ControlTable(regions, controls)
     internal val hasModal get() = traversal.modal
@@ -222,6 +224,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun overlay(panel: Controls?, origin: Pt = Pt.ZERO) {
         nativeViews?.external(panel != null)
         access.overlay(panel, origin)
+        if (panel != null) files.exit()
         cursor.refresh()
     }
     internal fun declares(field: TextField) = editor.declares(field)
@@ -265,6 +268,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
         retireAfterDraw = false
         var failure = null.releasing { regions.retire() }
+        files.recheck()
         failure = failure.releasing { controls.retireInputs() }
         cursor.refresh()
         failure = failure.releasing {
@@ -415,6 +419,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
         traversal.endFrame()
         access.endFrame()
+        files.layoutCompleted()
     }
 
     /** Quarantine the affected surface only. Do not send partial registrations, finish
@@ -460,6 +465,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         nativeViews?.cover(area)
         if (area != null) hint.hide()
         access.cover(area != null)
+        if (area != null) files.exit()
         cursor.refresh()
         editor.updateVisibility()
     }
@@ -551,6 +557,11 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         }
     }
 
+    /** Forward a host's local file drag to mounted targets. Coordinates are logical surface units. */
+    fun fileDrag(paths: List<String>, at: Pt) = files.update(paths, at, null)
+    fun fileDragExited() = files.exit()
+    fun dropFiles(paths: List<String>, at: Pt) = files.perform(paths, at, null)
+
     fun move(at: Pt) {
         if (!canAct || waitingForLayout) return
         if (pressed && !controls.pressed) return content.drag(at)
@@ -598,6 +609,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     }
 
     fun cancelPointer() {
+        files.exit()
         access.cancelPending()
         hint.hide()
         val raw = pressed && !controls.pressed && !waitingForLayout
@@ -646,6 +658,10 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     private fun dispatchKey(event: Key, composing: Boolean): Boolean {
         if (!canAct || composing || peer.composing) return false
+        if (event.name == "escape" && files.active) {
+            files.exit()
+            return true
+        }
         if (nativeViews?.focused == true) {
             if (event.name != "f6" || !keyboardNavigation) return false
             nativeViews?.releaseFocus()

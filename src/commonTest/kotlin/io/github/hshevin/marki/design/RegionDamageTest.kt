@@ -109,6 +109,32 @@ class RegionDamageTest {
         }
     }
 
+    @Test fun fileHoverRepaintsOnlyTheCardAndRepeatedMovesAreQuiet() {
+        val page = Page(2.0, false)
+        page.recipe = {
+            fileDropTarget("card", size = Size(height = 48.0), onDrop = { true }) { over ->
+                button("choose", if (over) "Drop" else "Choose") {}
+            }
+            text("below", "Other content")
+        }
+        try {
+            OffscreenBuffer(672, 480).use { buffer ->
+                buffer.paint { page.draw(it, null) }
+                val surface = page.surface
+                val paths = listOf("/file")
+                val area = page.change { assertTrue(surface.fileDrag(paths, Pt(12.0, 12.0))) }
+                assertTrue(area.h <= 52.0, "Expected only the card, got $area")
+                buffer.paint(area) { page.draw(it, area) }
+                assertTrue(assertNotNull(surface.lastPaint).partial)
+                page.requests.clear()
+                assertTrue(surface.fileDrag(paths, Pt(13.0, 12.0)))
+                surface.flushRedraw()
+                assertTrue(page.requests.isEmpty())
+                assertEquals(area, page.change { surface.fileDragExited() })
+            }
+        } finally { page.window.closed() }
+    }
+
     @Test fun progressTicksKeepDamageLocalUntilAFullFrameIsRequested() {
         val page = Page(2.0, true)
         val display = FakeFrameClock()

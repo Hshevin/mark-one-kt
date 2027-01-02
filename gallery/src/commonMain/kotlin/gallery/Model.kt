@@ -56,6 +56,7 @@ internal class GalleryModel(private val options: Options) {
     var clicks = 0
     var status = "尚未执行操作"
     var appearanceChanged: (Appearance) -> Unit = {}
+    var chooseFiles: ((List<String>) -> Unit) -> Unit = {}
     var copy: (String) -> Boolean = { false }
     var destinations: (List<MenuEntry>) -> Boolean = { false }
     val longText = options.state == "long"

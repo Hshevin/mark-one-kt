@@ -51,6 +51,7 @@
 | [RangeControl · 拖动数值](RangeControl.md) | 自定义可拖动数值控件。按起始局部坐标预览，松开提交，Esc 取消。提供键盘与读屏调节。 |
 | [SplitView · 可调分栏](SplitView.md) | 两栏共用扣除分隔条后的空间。拖动调用 onPreview，取消时传回原比例，松开、双击复位和键盘调节调用 onCommit。 |
 | [DocumentTabs · 文档标签栏](DocumentTabs.md) | 显示文档和关闭操作。窄窗列出当前文档和全部文档菜单。方向键移动焦点，空格选择，拖动时 onMove 报告目标索引，取消时回报原索引。onDrag 报告拖动位置，结束时在 onDrop 前传回 null。drawTab 只绘制，关闭按钮隐藏时仍可用键盘和读屏操作。 |
+| [FileDropTarget · 文件投放](FileDropTarget.md) | 包裹可接收文件的内容。目标可变时传稳定的 subject，投放前再次核对业务对象。 |
 | [InputGroup · 输入分组](InputGroup.md) | 按焦点或命中接收子项未处理的按键、字段命令和滚轮。返回 false 可传给外层，子项按无间距纵列排列。 |
 | [Custom · 自绘区域](Custom.md) | 在裁剪后的局部坐标绘制画布。内部的语义和命中由绘制者通过 Scene 注册。 |
 | [ProgressBar · 进度条](ProgressBar.md) | 水平进度条。value 为 0 到 1，越界时截到端点，非有限值会抛出 IllegalArgumentException。null 表示总量未知。valueText 可提供读屏说明。 |

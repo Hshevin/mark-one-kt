@@ -462,3 +462,10 @@ fun Ui.exampleProgressRing() {
 fun Ui.exampleBadge() {
     badge("failed", "发送失败", BadgeTone.DANGER, Icon.WARNING)
 }
+
+// 使用设备的稳定标识。按钮为键盘和读屏用户提供相同操作。
+fun Ui.exampleFileDropTarget(device: String, send: (String, List<String>) -> Boolean, choose: (String) -> Unit) {
+    fileDropTarget("device", subject = device, onDrop = { paths -> send(device, paths) }) { over ->
+        button("choose", if (over) "松开以发送" else "选择文件", subject = device) { choose(device) }
+    }
+}

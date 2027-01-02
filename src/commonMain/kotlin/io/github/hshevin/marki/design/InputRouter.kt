@@ -63,6 +63,7 @@ internal class InputRoute(
     override val owner get() = this
     val handlesKeys: Boolean = target.keyboard || parent?.handlesKeys == true
     val visible get() = area != null
+    val projected get() = area?.let { if (mapping == null) it else mapping.project(it) }
     override fun contains(point: Pt) = area != null && (mapping?.inside(point, area) ?: area.contains(point))
     fun replaces(old: InputRoute) = id == old.id && scope == old.scope && target.identity === old.target.identity
 }
@@ -72,6 +73,7 @@ private class Routes {
     val entries = mutableMapOf<String, InputRoute>()
     val fields = mutableMapOf<TextField, InputRoute>()
     val descendants = mutableMapOf<String, InputRoute>()
+    val files = mutableListOf<WheelArea>()
     val wheel = mutableListOf<WheelArea>()
     var layer: InputLayer? = null
     fun clear() {
@@ -80,6 +82,7 @@ private class Routes {
         fields.clear()
         descendants.clear()
         wheel.clear()
+        files.clear()
         layer = null
         controls.clear()
     }
@@ -87,7 +90,7 @@ private class Routes {
 
 /** Double-buffer registration, not the handlers' mutable models. A synchronous callback
  * can replace or clear this page. In that case never bubble into the old parent. */
-internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionInput, FocusTraversal, TabTraversal {
+internal class InputRouter(private val state: UiState, private val priority: () -> InputLayer?) : RegionInput, FileInput, FocusTraversal, TabTraversal {
     override val hasSelection get() = active != null
     override val hasPriority get() = priority() != null || current.layer != null
     override val keyCandidate get() = hasPriority || state.scroll.maximum > 0 || current.entries.values.any { it.target.keyboard }
@@ -126,13 +129,19 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         check(collecting)
         check(route.id !in next.entries) { "Duplicate input route ${route.id}" }
         next.entries[route.id] = route
+        if (route.target is DropInput) next.files += route
         if (route.target.scrollable) next.wheel += route
     }
     fun needsCover(parent: InputRoute?): Boolean =
-        next.wheel.isNotEmpty() && next.wheel.last() !== parent
+        next.wheel.isNotEmpty() && next.wheel.last() !== parent ||
+            next.files.isNotEmpty() && next.files.last() !== parent
     fun cover(parent: InputRoute?, scene: Scene, start: Int) {
         if (scene.hitCount <= start || !needsCover(parent)) return
-        scene.hitRegionsSince(start) { bounds, precise -> next.wheel += Cover(parent, bounds, precise) }
+        scene.hitRegionsSince(start) { bounds, precise ->
+            val cover = Cover(parent, bounds, precise)
+            if (next.wheel.isNotEmpty()) next.wheel += cover
+            if (next.files.isNotEmpty()) next.files += cover
+        }
     }
     fun field(field: TextField, id: String) {
         check(collecting)
@@ -315,6 +324,20 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         if (event.name !in pageKeys) return false
         if (scroll.movePage(event)) state.invalidate()
         return true
+    }
+
+    override val hasFileTargets get() = current.files.isNotEmpty()
+    override fun fileTarget(at: Pt): FileTarget? {
+        if (collecting || !state.liveInputs || priority() != null || current.layer?.exiting == true) return null
+        var route = current.files.lastOrNull { it.contains(at) }?.owner
+        while (route != null) {
+            val drop = route.target as? DropInput
+            val area = route.projected
+            if (drop != null && area != null && route.contains(at))
+                return FileTarget(this, route.id, route.scope, area, drop.action)
+            route = route.parent
+        }
+        return null
     }
 
     override fun contains(at: Pt): Boolean {

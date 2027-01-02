@@ -42,8 +42,10 @@ static int request_menu(void *data, double x, double y) {
     return probe->handled;
 }
 
-static int open_files(void *data, const char *const *paths, int count) {
+static int open_files(void *data, const char *const *paths, int count, double x, double y) {
     Probe *probe = data;
+    g_assert_cmpfloat(x, ==, 14.0);
+    g_assert_cmpfloat(y, ==, 37.0);
     ++probe->file_batches;
     g_assert_cmpint(count, ==, 2);
     g_assert_cmpstr(paths[0], ==, "/tmp/文 档#1");
@@ -56,7 +58,7 @@ static void check_files(Kit *host, Probe *probe) {
         "file://remote/share", "file://localhost/tmp/second", NULL };
     gchar *other[] = { "file:relative", "file://remote/share", "file:////share/no",
         "file:///tmp/bad%00name", "https://example.org/no", "plain text", NULL };
-    g_assert_false(deliver_files(host, local));
+    g_assert_false(deliver_files(host, local, 14, 37));
     marki_files_bind(host, open_files);
     if (host->hosted) {
         g_assert_null(host->files);
@@ -66,12 +68,12 @@ static void check_files(Kit *host, Probe *probe) {
     g_assert_nonnull(targets);
     g_assert_true(gtk_target_list_find(targets, gdk_atom_intern_static_string("text/uri-list"), NULL));
     g_assert_false(gtk_target_list_find(targets, gdk_atom_intern_static_string("text/plain"), NULL));
-    g_assert_false(deliver_files(host, other));
+    g_assert_false(deliver_files(host, other, 0, 0));
     g_assert_cmpint(probe->file_batches, ==, 0);
     probe->handled = 0;
-    g_assert_false(deliver_files(host, local));
+    g_assert_false(deliver_files(host, local, 14, 37));
     probe->handled = 1;
-    g_assert_true(deliver_files(host, local));
+    g_assert_true(deliver_files(host, local, 14, 37));
     g_assert_cmpint(probe->file_batches, ==, 2);
 }
 

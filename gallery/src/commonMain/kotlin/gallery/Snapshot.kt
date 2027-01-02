@@ -80,7 +80,14 @@ internal fun render(options: Options): Snapshot {
         try {
             surface.enableSemantics()
             frame()
-            if (options.state !in listOf("normal", "long")) {
+            val drop = snapshot.placements.firstOrNull {
+                it.component == "FileDropTarget" && (options.target == null || options.target == it.id)
+            }
+            if (options.state == "hover" && drop != null) {
+                check(surface.fileDrag(listOf("/sample.txt"), drop.bounds.center))
+                frame()
+                surface.fileDragExited()
+            } else if (options.state !in listOf("normal", "long")) {
                 val candidates = snapshot.placements.filter { item ->
                     val action = if (options.state == "menu") {
                         // A named custom control can open a menu via ControlAction.openMenu.

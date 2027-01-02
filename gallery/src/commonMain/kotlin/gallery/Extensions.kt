@@ -88,3 +88,27 @@ internal fun Ui.exampleRemember(model: GalleryModel) {
         }
     }
 }
+
+internal fun Ui.exampleFileDropTarget(model: GalleryModel) {
+    column("devices") {
+        for ((key, name) in listOf("tablet" to "平板电脑", "laptop" to "笔记本电脑")) {
+            fileDropTarget(key, subject = key, onDrop = { paths ->
+                model.status = "已为$name 选择 ${paths.size} 个文件"
+                true
+            }) { over ->
+                val colors = theme.palette
+                val highlight = colors.copy(surface = colors.selected, divider = colors.accent)
+                themed(if (over) theme.copy(palette = highlight) else theme) {
+                    panel("$key.card", gap = Space.SM) {
+                        title("$key.name", name, theme.type.heading)
+                        button("$key.pick", if (over) "松开以发送" else "选择文件",
+                            if (over) ButtonStyle.PRIMARY else ButtonStyle.SECONDARY, subject = key) {
+                            model.chooseFiles { model.status = "已为$name 选择 ${it.size} 个文件" }
+                        }
+                    }
+                }
+            }
+        }
+        text("result", model.status)
+    }
+}

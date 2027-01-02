@@ -231,7 +231,16 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         }
         override fun requestClose() = closeIfAllowed(CloseReason.WINDOW)
         override fun requestQuit() = closeIfAllowed(CloseReason.QUIT)
-        override fun hide() = native.orderOut(null)
+        private var boundFiles = false
+        override fun bindFiles() {
+            if (boundFiles) return
+            native.registerForDraggedTypes(listOf(NSPasteboardTypeFileURL))
+            boundFiles = true
+        }
+        override fun hide() {
+            endDrop()
+            native.orderOut(null)
+        }
         override fun restore(activate: Boolean) {
             val restoring = !native.visible || native.miniaturized
             if (restoring) {
@@ -262,7 +271,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         native.contentMinSize = NSMakeSize(options.minWidth.toDouble(), options.minHeight.toDouble())
         native.contentView = surface
         native.delegate = this
-        if (owner.acceptsFiles) native.registerForDraggedTypes(listOf(NSPasteboardTypeFileURL))
+        if (owner.acceptsFiles) peer.bindFiles()
         native.initialFirstResponder = surface
         native.acceptsMouseMovedEvents = true
         native.center()
@@ -271,6 +280,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
     override fun windowDidResignKey(notification: NSNotification) = owner.surface.blur()
     override fun windowShouldClose(sender: NSWindow) = owner.mayClose(CloseReason.WINDOW)
     override fun windowWillClose(notification: NSNotification) {
+        endDrop()
         native.unregisterDraggedTypes()
         owner.closed()
         desktop.didClose()
@@ -327,16 +337,46 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         NSURL.URLWithString(value)?.localFile()
     }
 
-    private fun acceptsDrop(sender: NSDraggingInfoProtocol) = owner.acceptsFiles &&
-        sender.draggingSourceOperationMask and NSDragOperationCopy != 0uL
+    private var batch: List<String> = emptyList()
+    private var sequence: Long? = null
+    private fun endDrop() {
+        batch = emptyList()
+        sequence = null
+        owner.surface.files.exit()
+    }
 
-    override fun draggingEntered(sender: NSDraggingInfoProtocol): NSDragOperation =
-        if (acceptsDrop(sender) && localFiles(sender.draggingPasteboard).isNotEmpty()) NSDragOperationCopy
-        else NSDragOperationNone
+    private fun location(sender: NSDraggingInfoProtocol) =
+        surface.convertPoint(sender.draggingLocation, fromView = null).useContents { Pt(x, y) }
 
-    override fun prepareForDragOperation(sender: NSDraggingInfoProtocol) = acceptsDrop(sender)
-    override fun performDragOperation(sender: NSDraggingInfoProtocol) =
-        acceptsDrop(sender) && owner.receiveFiles(localFiles(sender.draggingPasteboard))
+    private fun acceptsDrop(sender: NSDraggingInfoProtocol) = owner.visible && owner.surface.open &&
+        sender.draggingSourceOperationMask and NSDragOperationCopy != 0uL &&
+        (sender.draggingSource !== surface || owner.fileContent?.acceptsOwnFileDrags == true)
+
+    override fun draggingEntered(sender: NSDraggingInfoProtocol): NSDragOperation {
+        endDrop()
+        if (!acceptsDrop(sender)) return NSDragOperationNone
+        sequence = sender.draggingSequenceNumber
+        batch = localFiles(sender.draggingPasteboard)
+        return draggingUpdated(sender)
+    }
+
+    override fun draggingUpdated(sender: NSDraggingInfoProtocol): NSDragOperation {
+        if (sequence != sender.draggingSequenceNumber || !acceptsDrop(sender)) {
+            owner.surface.files.exit()
+            return NSDragOperationNone
+        }
+        return if (owner.surface.files.update(batch, location(sender), owner.fileContent)) NSDragOperationCopy
+            else NSDragOperationNone
+    }
+
+    override fun draggingExited(sender: NSDraggingInfoProtocol?) = endDrop()
+    override fun draggingEnded(sender: NSDraggingInfoProtocol) = endDrop()
+    override fun prepareForDragOperation(sender: NSDraggingInfoProtocol) =
+        sequence == sender.draggingSequenceNumber && acceptsDrop(sender) && owner.surface.files.ready
+
+    override fun performDragOperation(sender: NSDraggingInfoProtocol) = try {
+        prepareForDragOperation(sender) && owner.dropFiles(batch, location(sender))
+    } finally { endDrop() }
 
     override fun applicationDidFinishLaunching(notification: NSNotification) {
         launched = true

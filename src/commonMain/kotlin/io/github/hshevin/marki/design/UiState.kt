@@ -176,6 +176,9 @@ class UiState(
         val effects = timeline
         effects?.begin(transitions?.now ?: 0L)
         val registry = IdRegistry(regionId, effects, reduced, pass)
+        host?.fileHover(input)?.let { target ->
+            registry.fileHover = { id, value -> target.id == id && target.subject == scopedSubject(subject, value) }
+        }
         registry.locals = local
         var staged = false
         var published = false

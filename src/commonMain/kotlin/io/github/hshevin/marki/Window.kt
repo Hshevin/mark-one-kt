@@ -60,6 +60,11 @@ interface WindowContent : SurfaceContent {
  */
 interface FileWindowContent : WindowContent {
     fun openFiles(paths: List<String>): Boolean
+    val acceptsOwnFileDrags: Boolean get() = false
+    fun fileDragEntered(paths: List<String>, at: Pt): Boolean = fileDragMoved(paths, at)
+    fun fileDragMoved(paths: List<String>, at: Pt): Boolean = true
+    fun fileDragExited() {}
+    fun dropFiles(paths: List<String>, at: Pt): Boolean = openFiles(paths)
 }
 
 /** Call on the main thread. The system event loop runs until this window closes. */
@@ -78,6 +83,7 @@ internal interface WindowPeer : SurfacePeer, DialogPeer {
     fun confirm(message: String, accept: String, cancel: String): Boolean
     fun requestClose()
     fun requestQuit() = requestClose()
+    fun bindFiles() {}
     fun hide() {}
     fun restore(activate: Boolean) {}
 }
@@ -179,6 +185,14 @@ class Window internal constructor(
     private val open get() = state == State.OPEN
     private var openingFiles = false
     internal val acceptsFiles get() = open && content is FileWindowContent && !openingFiles
+
+    internal val fileContent get() = content as? FileWindowContent
+
+    internal fun dropFiles(paths: List<String>, at: Pt, direct: Boolean = false): Boolean {
+        if (!open || !visible || openingFiles) return false
+        openingFiles = true
+        return try { surface.files.perform(paths, at, fileContent, direct) } finally { openingFiles = false }
+    }
 
     internal fun receiveFiles(paths: List<String>): Boolean {
         if (!acceptsFiles || paths.isEmpty()) return false
@@ -325,6 +339,7 @@ class Window internal constructor(
         scale = density
         lastBounds = bounds
         render(canvas, bounds, layoutOnly = false)
+        if (open && surface.regions.hasFileTargets) peer.bindFiles()
     }
 
     private fun render(canvas: Canvas, bounds: Rect, layoutOnly: Boolean) {

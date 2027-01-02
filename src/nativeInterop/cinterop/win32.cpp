@@ -479,8 +479,10 @@ static void receiveFiles(Kit *k, HDROP drop) {
         }
         free(path);
     }
+    POINT point = {};
+    DragQueryPoint(drop, &point);
     DragFinish(drop);
-    if (accepted) k->files(k->events.owner, paths, accepted);
+    if (accepted) k->files(k->events.owner, paths, accepted, point.x / k->scale, point.y / k->scale);
     for (int i = 0; i < accepted; ++i) free(paths[i]);
     free(paths);
 }

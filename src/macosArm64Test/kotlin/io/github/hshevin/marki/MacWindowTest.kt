@@ -79,13 +79,15 @@ class MacWindowTest {
     private class FileDrag(
         private val target: NSWindow, private val board: NSPasteboard, private val mask: NSDragOperation,
     ) : NSObject(), NSDraggingInfoProtocol {
+        var x = 5.0
+        var source: Any? = null
         override fun draggingDestinationWindow() = target
         override fun draggingPasteboard() = board
         override fun draggingSourceOperationMask() = mask
-        override fun draggingLocation() = NSMakePoint(5.0, 10.0)
+        override fun draggingLocation() = NSMakePoint(x, 10.0)
         override fun draggedImageLocation() = draggingLocation()
         override fun draggedImage(): NSImage? = null
-        override fun draggingSource(): Any? = null
+        override fun draggingSource(): Any? = source
         override fun draggingSequenceNumber() = 1L
         override fun slideDraggedImageTo(screenPoint: CValue<NSPoint>) {}
         override fun namesOfPromisedFilesDroppedAtDestination(dropDestination: NSURL): List<*>? = null
@@ -144,6 +146,69 @@ class MacWindowTest {
         } finally {
             board.releaseGlobally()
             host.native.close()
+        }
+    }
+
+    @Test fun fileDragTracksLocalCoordinatesAndCleansUpOnExitHideAndClose() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val points = mutableListOf<Pt>()
+        var exits = 0
+        var own = false
+        var dropped: Pt? = null
+        val host = MacWindow(options) {
+            object : FileWindowContent {
+                override fun paint(scene: Scene, bounds: Rect) {}
+                override fun openFiles(paths: List<String>) = false
+                override val acceptsOwnFileDrags get() = own
+                override fun fileDragMoved(paths: List<String>, at: Pt): Boolean {
+                    points += at
+                    return paths == listOf("/tmp/file") && at.x > 10
+                }
+                override fun fileDragExited() { exits++ }
+                override fun dropFiles(paths: List<String>, at: Pt): Boolean {
+                    dropped = at
+                    return true
+                }
+            }
+        }
+        val board = NSPasteboard.pasteboardWithUniqueName()
+        try {
+            fun write() {
+                board.clearContents()
+                assertTrue(board.setString("file:///tmp/file", NSPasteboardTypeFileURL))
+            }
+            write()
+            val drag = FileDrag(host.native, board, NSDragOperationCopy)
+            drag.source = host.surface
+            assertEquals(NSDragOperationNone, host.draggingEntered(drag))
+            assertTrue(points.isEmpty())
+            own = true
+            assertEquals(NSDragOperationNone, host.draggingEntered(drag))
+            assertFalse(host.prepareForDragOperation(drag))
+            assertEquals(Pt(5.0, options.height - 10.0), points.single())
+            drag.x = 20.0
+            board.clearContents()
+            assertEquals(NSDragOperationCopy, host.draggingUpdated(drag))
+            assertTrue(host.performDragOperation(drag))
+            assertEquals(points.last(), dropped)
+            assertEquals(1, exits)
+            write()
+            assertEquals(NSDragOperationCopy, host.draggingEntered(drag))
+            host.draggingExited(drag)
+            assertEquals(2, exits)
+            assertFalse(host.performDragOperation(drag))
+            assertEquals(NSDragOperationCopy, host.draggingEntered(drag))
+            assertTrue(host.owner.hide())
+            assertEquals(3, exits)
+            assertFalse(host.performDragOperation(drag))
+            host.owner.show()
+            assertEquals(NSDragOperationCopy, host.draggingEntered(drag))
+            host.native.close()
+            assertEquals(4, exits)
+            assertFalse(host.performDragOperation(drag))
+        } finally {
+            board.releaseGlobally()
+            if (!host.owner.surface.closed) host.native.close()
         }
     }
 

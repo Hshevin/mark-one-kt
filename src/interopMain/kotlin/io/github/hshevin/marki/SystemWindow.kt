@@ -185,6 +185,16 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
         }
     }
     override fun confirm(message: String, accept: String, cancel: String) = marki_confirm(handle, message, accept, cancel) != 0
+    private var boundFiles = false
+    override fun bindFiles() {
+        if (boundFiles || !::handle.isInitialized || disposed) return
+        boundFiles = true
+        marki_files_bind(handle, staticCFunction { owner, paths, count, x, y ->
+            val files = List(count) { index -> paths!![index]!!.toKString() }
+            owner.window().dropFiles(files, Pt(x, y), direct = true).flag()
+        })
+    }
+
     override fun requestClose() = marki_close(handle, MARKI_CLOSE)
     override fun requestQuit() = marki_close(handle, MARKI_QUIT)
     override fun hide() = marki_hide(handle)
@@ -246,10 +256,7 @@ internal fun createSystemWindow(options: WindowOptions, create: (Window) -> Wind
         marki_context_bind(peer.handle, staticCFunction { owner, x, y ->
             owner.window().surface.context(Pt(x, y)).flag()
         })
-        if (peer.window.acceptsFiles) marki_files_bind(peer.handle, staticCFunction { owner, paths, count ->
-            val files = List(count) { index -> paths!![index]!!.toKString() }
-            owner.window().receiveFiles(files).flag()
-        })
+        if (peer.window.acceptsFiles) peer.bindFiles()
         peer.connect(peer.window.surface)
         ready = true
         return peer

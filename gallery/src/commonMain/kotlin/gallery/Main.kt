@@ -59,6 +59,14 @@ private fun preview(options: Options) {
         window.appearance = model.appearance
         model.appearanceChanged = { window.appearance = it }
         model.copy = window::copy
+        model.chooseFiles = { selected ->
+            window.chooseFiles("选择文件") { paths ->
+                if (paths != null) {
+                    selected(paths)
+                    window.invalidate()
+                }
+            }
+        }
         val state = UiState(window)
         val menuAnchor = object : LayoutObserver {
             var box: Rect? = null

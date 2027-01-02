@@ -1,5 +1,6 @@
 package io.github.hshevin.marki
 
+import io.github.hshevin.marki.spi.FileInput
 import io.github.hshevin.marki.spi.RegionBinding
 import io.github.hshevin.marki.spi.FocusTraversal
 import io.github.hshevin.marki.spi.TabTraversal
@@ -179,15 +180,26 @@ internal class SurfaceRegions(private val surface: Surface) {
         }
     }
 
+    val hasFileTargets get() = current.any { (it.receiver as? FileInput)?.hasFileTargets == true }
+
+    fun fileInput(at: Pt): FileInput? {
+        if (surface.inputCovered || pendingLayer) return null
+        if (surface.hasModal) return priority()?.receiver as? FileInput
+        return regionAt(at)?.receiver as? FileInput
+    }
+
+    private fun regionAt(at: Pt): Slot? {
+        val hits = surface.targets
+        val index = hits.indexOfLast { it.at.contains(at) && it.precise?.invoke(at) != false }
+        val hit = hits.getOrNull(index)
+        return current.lastOrNull { it.owner.live && (hit == null || hit.owner === it.owner ||
+            it.opaque && index < it.firstHit) && it.receiver.contains(at) }
+    }
+
     fun wheel(at: Pt, dx: Double, dy: Double, zoom: Boolean, host: SurfaceContent) {
         if (current.isEmpty()) return host.wheel(at, dx, dy, zoom)
         val modal = priority()
-        val hits = surface.targets
-        val hitIndex = hits.indexOfLast { it.at.contains(at) && it.precise?.invoke(at) != false }
-        val hit = hits.getOrNull(hitIndex)
-        val slot = modal ?: if (surface.inputCovered || surface.hasModal || zoom) null else
-            current.lastOrNull { it.owner.live && (hit == null || hit.owner === it.owner ||
-                it.opaque && hitIndex < it.firstHit) && it.receiver.contains(at) }
+        val slot = modal ?: if (surface.inputCovered || surface.hasModal || zoom) null else regionAt(at)
         delivering(slot) { attempt ->
             if (slot != null) {
                 attempt.offered = true
