@@ -5,7 +5,7 @@ kotlin {
     for (target in listOf(macosArm64(), mingwX64(), linuxX64())) {
         target.binaries.executable {
             baseName = "Consumer"
-            entryPoint = "consumer.main"
+            entryPoint = if (target.name == "macosArm64") "consumer.macMain" else "consumer.main"
         }
         if (target.name == "linuxX64") target.binaries.all {
             linkerOpts("-Wl,--allow-shlib-undefined", "-Wl,--as-needed",

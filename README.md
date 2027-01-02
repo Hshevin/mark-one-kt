@@ -252,6 +252,8 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 4. 输入法组字期间把按下事件交给系统，松键仍要传给 `surface.keyUp()`，以便结束之前按住的操作。捕获丢失时调用 `cancelPointer()`，窗口失焦时调用 `blur()`。标签被隐藏、移走或关闭前由应用结束编辑并取消手势。需要询问能否关闭时，保留实例直到用户确认。销毁系统控件前调用 `surface.close()`，Mac 和 GTK 还须通过各自宿主的 `detach()` 或 `close()` 解除原生引用。
 5. Windows 宿主在创建窗口前调用一次 `CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)`，让界面线程保持 STA 直到退出，不要按窗口或标签反复进出。`runWindow` 会在显示窗口前完成这一步。宿主若已选择 MTA，MarkI 不会更改，但读屏查询可能从其他线程进入，也无法使用依赖 STA 的组件。
 
+后台传输应用可使用[系统通知、传输活动和本地文件](docs/system-services.md)，在窗口隐藏时提醒用户、避免空闲休眠，并在访达中选中文件。
+
 需要在用户明确操作时交换文本、HTML、本地文件列表和图片，参见[多格式剪贴板](docs/clipboard.md)。借用画布时也可直接放入[颜色选择器](docs/design/color-picker.md)。
 
 ### 两帧之间的输入和焦点
