@@ -134,6 +134,44 @@ class RegionDamageTest {
         } finally { page.window.closed() }
     }
 
+    @Test fun anotherRowUpdatingNeitherStopsNorStrandsProgress() {
+        for (waiting in listOf(true, false)) {
+            val page = Page(2.0, true)
+            val display = FakeFrameClock()
+            page.surface.installFrameClock(display)
+            val amount = stateOf(.2)
+            val files = stateOf(1)
+            page.recipe = {
+                region("row", amount, Size(height = 36.0)) {
+                    progressBar("send", "Sending", if (waiting) null else amount.value)
+                }
+                region("count", files, Size(height = 36.0)) { text("files", "Files ${files.value}") }
+            }
+            try {
+                OffscreenBuffer(672, 480).use { buffer ->
+                    buffer.paint { canvas -> page.draw(canvas, null) }
+                    if (!waiting) {
+                        amount.value = .9
+                        buffer.paint { canvas -> page.draw(canvas, null) }
+                    }
+                    assertNotNull(display.pending)
+                    page.now = 40L
+                    files.value++
+                    buffer.paint { canvas -> page.draw(canvas, null) }
+                    assertNotNull(display.pending, "An update elsewhere stopped the animation")
+                    page.now = 60L
+                    val area = page.change { display.pulse(10_000_000L) }
+                    assertTrue(area.h <= 12.0 && area.y < 36.0, "Expected just the bar, got $area")
+                    buffer.paint(area) { canvas -> page.draw(canvas, area) }
+                    page.now = 2000L
+                    display.pending?.let { display.pulse(20_000_000L) }
+                    buffer.paint { canvas -> page.draw(canvas, null) }
+                    assertEquals(waiting, display.pending != null)
+                }
+            } finally { page.window.closed() }
+        }
+    }
+
     @Test fun frequentTransfersOnlyInvalidateTheirOwnRow() {
         val page = Page(1.0, false, 1536.0)
         val rows = List(48) { stateOf(0.0) }
