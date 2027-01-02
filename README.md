@@ -137,7 +137,7 @@ fun main() = runWindow(sample) { window ->
 
 [原生另存为](docs/save-file.md) 通过 `window.chooseSaveFile(options) { path -> … }` 选择导出位置和文件类型，确认覆盖后只返回路径。
 
-按钮或菜单中使用回调版 `chooseDirectory` 与 `chooseFile`。窗口先返回当前按键、指针或读屏请求，再打开系统面板，避免让读屏客户端卡在模态对话框中。操作排队成功时返回 `true`，已有面板请求或窗口已关闭时返回 `false`。用户取消会回调 `null`，关闭窗口会丢弃尚未送达的结果。收到结果时还要核对最初的操作对象。
+按钮或菜单中使用回调版 `chooseDirectory`、`chooseFile` 和 `chooseFiles`。`chooseFiles` 支持一次选择多个文件，同步和回调版均按系统面板顺序返回非空的绝对路径列表，取消时返回 `null`。窗口先返回当前按键、指针或读屏请求，再打开系统面板，避免让读屏客户端卡在模态对话框中。操作排队成功时返回 `true`，已有面板请求或窗口已关闭时返回 `false`。用户取消会回调 `null`，关闭窗口会丢弃尚未送达的结果。收到结果时还要核对最初的操作对象。
 
 ```kotlin
 window.chooseDirectory("打开目录") { path ->
@@ -148,7 +148,7 @@ window.chooseDirectory("打开目录") { path ->
 }
 ```
 
-也保留同步的 `window.chooseDirectory(title)` 和 `window.chooseFile(title)`，只在系统事件和读屏回调之外使用。
+同步的 `window.chooseDirectory(title)`、`window.chooseFile(title)` 和 `window.chooseFiles(title)` 只在系统事件和读屏回调之外使用。
 
 `scene.curve` 绘制三次贝塞尔曲线，`segment` 绘制直线。`labelWidth` 与 `fixedWidth` 分别测量普通文字和等宽文字的首行宽度。传入与 `label` 或 `fixed` 一致的字号和粗体选项，返回值使用逻辑单位。原生窗口在实际绘制和重绘前的输入布局中都可以测量。自定义 `Canvas` 若未实现测量会返回 `null`。混合中文和英文时请测量实际字符串，系统可能为部分字符换用其他字体。
 
@@ -285,7 +285,7 @@ fun publish(tabs: Controls, body: Surface, origin: Pt, documentId: String, side:
 - 该函数仅请求绘图区自己的曝光，不轮询主循环，不派发排队的按键。控件隐藏、没有独立绘图窗口或正在执行同一次同步刷新时直接返回。函数返回不代表绘制成功，只有正常完成的 `surface.frame` 能确认输入布局。
 - 若正文翻页后立即按 F6，框架可借此取得新页面的布局。按 Esc 后将方向键还给正文时仍应读取 [`keyboardNavigationActive`](docs/design/recipes.md#嵌入自绘和键盘)，无需等待重绘。
 
-宿主自行调用 `gtk_file_chooser_dialog_new` 时，在首次显示前对返回的 `GtkWidget *dialog` 调用 `marki_gtk_prepare_chooser(dialog)`。它处理快速松开 Ctrl+L 时路径输入框尚未就绪的情况。同一实例重复调用只连接一次。文件过滤、多选、保存选项、响应处理和销毁仍由宿主管理。`Window.chooseFile` 和 `Window.chooseDirectory` 已在内部调用。
+宿主自行调用 `gtk_file_chooser_dialog_new` 时，在首次显示前对返回的 `GtkWidget *dialog` 调用 `marki_gtk_prepare_chooser(dialog)`。它处理快速松开 Ctrl+L 时路径输入框尚未就绪的情况。同一实例重复调用只连接一次。文件过滤、多选、保存选项、响应处理和销毁仍由宿主管理。`Window.chooseFile`、`Window.chooseFiles` 和 `Window.chooseDirectory` 已在内部调用。
 
 ## 主线程和后台队列
 

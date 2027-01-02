@@ -25,6 +25,7 @@ class WindowTest {
     private var wheel = Pt.ZERO
     private var editorStyle: FieldStyle? = null
     private var select: (String, Boolean) -> String? = { _, _ -> error("unexpected chooser") }
+    private var selectFiles: (String) -> List<String>? = { error("unexpected multi-selection") }
     private var printing: (PrintSession) -> PrintResult = { error("unexpected print") }
     private val peer = object : WindowPeer {
         override fun redraw() { redraws++ }
@@ -48,6 +49,7 @@ class WindowTest {
         override fun chooseSaveDestination(options: SaveFileOptions) =
             select(options.suggestedName, false)?.let { options.selection(it, options.initialType) }
         override fun chooseFile(title: String) = select(title, false)
+        override fun chooseFiles(title: String) = selectFiles(title)
         override fun chooseDirectory(title: String) = select(title, true)
         override fun confirm(message: String, accept: String, cancel: String) = error("unexpected dialog")
         override fun requestClose() = error("unexpected close")
@@ -166,7 +168,44 @@ class WindowTest {
         assertFalse(win.print(doc) { fail() })
     }
 
+    @Test fun chooseFilesPreservesOrderAndRejectsReentry() {
+        val paths = listOf("/目录/z", "/目录/a")
+        selectFiles = {
+            assertNull(win.chooseFile("busy"))
+            assertFalse(win.chooseFiles("nested") { fail() })
+            if (it == "open") paths else null
+        }
+        assertEquals(paths, win.chooseFiles("open"))
+        assertNull(win.chooseFiles("cancel"))
+    }
+
+    private fun multiPickerCallbacks(pump: (() -> Boolean) -> Unit) {
+        val paths = listOf("/目录/z", "/目录/a")
+        val results = mutableListOf<List<String>?>()
+        selectFiles = {
+            check(win.chooseFiles("busy") == null)
+            check(!win.chooseFile("busy") { fail() })
+            if (it == "close") win.closed()
+            if (it == "cancel") null else paths
+        }
+        assertTrue(win.chooseFiles("open") { results.add(it) })
+        assertFalse(win.chooseFiles("queued") { fail() })
+        assertNull(win.chooseDirectory("queued"))
+        assertTrue(results.isEmpty())
+        pump { results.isNotEmpty() }
+        assertTrue(win.chooseFiles("cancel") { results.add(it) })
+        pump { results.size == 2 }
+        assertTrue(win.chooseFiles("close") { results.add(it) })
+        var done = false
+        MainLoop.post { done = true }
+        pump { done }
+        assertEquals(listOf(paths, null), results.toList())
+        assertFalse(win.chooseFiles("closed") { fail() })
+        assertNull(win.chooseFiles("closed"))
+    }
+
     internal fun pickerCallbacks(pump: (() -> Boolean) -> Unit) {
+        WindowTest().multiPickerCallbacks(pump)
         val events = mutableListOf<String>()
         var nested = false
         select = { title, directory ->

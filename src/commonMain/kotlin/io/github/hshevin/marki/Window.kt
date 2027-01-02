@@ -67,6 +67,7 @@ internal interface WindowPeer : SurfacePeer, DialogPeer {
     fun updateTitle(title: String) {}
     fun paste(): String?
     fun chooseFile(title: String): String?
+    fun chooseFiles(title: String): List<String>? = null
     fun chooseDirectory(title: String): String? = null
     fun confirm(message: String, accept: String, cancel: String): Boolean
     fun requestClose()
@@ -182,6 +183,8 @@ class Window internal constructor(
 
     /** Synchronous entry points for callers outside system action callbacks. */
     fun chooseFile(title: String): String? = dialogs.pick { peer.chooseFile(title) }
+    /** Absolute paths in panel order, or null if cancelled or unavailable. */
+    fun chooseFiles(title: String): List<String>? = dialogs.pick { peer.chooseFiles(title) }
     fun chooseSaveFile(options: SaveFileOptions): String? = chooseSaveDestination(options)?.path
     fun chooseSaveDestination(options: SaveFileOptions): SaveFileSelection? =
         dialogs.pick { peer.chooseSaveDestination(options) }
@@ -192,6 +195,8 @@ class Window internal constructor(
      * Closing the window discards any pending request or result. */
     fun chooseFile(title: String, result: (String?) -> Unit) =
         dialogs.queue(result) { _, done -> done(peer.chooseFile(title)) }
+    fun chooseFiles(title: String, result: (List<String>?) -> Unit): Boolean =
+        dialogs.queue(result) { _, done -> done(peer.chooseFiles(title)) }
     fun chooseDirectory(title: String, result: (String?) -> Unit) =
         dialogs.queue(result) { _, done -> done(peer.chooseDirectory(title)) }
 

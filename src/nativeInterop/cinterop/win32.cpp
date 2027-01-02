@@ -44,7 +44,10 @@ static char *utf8(const wchar_t *text) {
     if (n <= 0) return nullptr;
     char *out = (char *)malloc(n);
     if (!out) return nullptr;
-    WideCharToMultiByte(CP_UTF8, 0, text, -1, out, n, nullptr, nullptr);
+    if (!WideCharToMultiByte(CP_UTF8, 0, text, -1, out, n, nullptr, nullptr)) {
+        free(out);
+        return nullptr;
+    }
     char *dest = out;
     for (const char *p = out; *p; ++p) if (*p != '\r' || p[1] != '\n') *dest++ = *p;
     *dest = 0;
@@ -1228,42 +1231,55 @@ char *marki_choose_save(void *window, const char *title, const char *name, const
     return result;
 }
 
-char *marki_choose(void *window, const char *title, int directory, const char *, const char *) {
+void marki_dispose_paths(char **paths) {
+    for (char **p = paths; *p; ++p) free(*p);
+    free(paths);
+}
+
+template<class Items> static char **chosenPaths(Items *items) {
+    DWORD count = 0;
+    if (FAILED(items->GetCount(&count)) || !count || count > INT_MAX) return nullptr;
+    char **paths = (char **)calloc((size_t)count + 1, sizeof(char *));
+    if (!paths) return nullptr;
+    for (DWORD i = 0; i < count; ++i) {
+        IShellItem *item = nullptr;
+        PWSTR path = nullptr;
+        if (SUCCEEDED(items->GetItemAt(i, &item)) && item &&
+            SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path && *path)
+            paths[i] = utf8(path);
+        CoTaskMemFree(path);
+        release(item);
+        if (!paths[i]) {
+            marki_dispose_paths(paths);
+            return nullptr;
+        }
+    }
+    return paths;
+}
+
+char **marki_choose(void *window, const char *title, int directory, int multiple, const char *, const char *) {
     Kit *k = (Kit *)window;
     Wide caption(title);
-    if (directory) {
-        char *result = nullptr;
-        HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        IFileOpenDialog *dialog = nullptr;
-        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                       IID_IFileOpenDialog, (void **)&dialog))) {
-            DWORD flags = 0;
-            dialog->SetTitle(caption.text);
-            dialog->GetOptions(&flags);
-            IShellItem *item = nullptr;
-            if (SUCCEEDED(dialog->SetOptions(flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR))
-                && SUCCEEDED(dialog->Show(k->window)) && SUCCEEDED(dialog->GetResult(&item))) {
-                PWSTR name = nullptr;
-                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &name))) {
-                    result = utf8(name);
-                    CoTaskMemFree(name);
-                }
-                item->Release();
-            }
-            dialog->Release();
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IFileOpenDialog *dialog = nullptr;
+    char **paths = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_IFileOpenDialog, (void **)&dialog))) {
+        DWORD flags = 0;
+        IShellItemArray *items = nullptr;
+        if (SUCCEEDED(dialog->GetOptions(&flags))) {
+            flags |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST;
+            if (directory) flags |= FOS_PICKFOLDERS;
+            if (multiple) flags |= FOS_ALLOWMULTISELECT;
+            if (SUCCEEDED(dialog->SetTitle(caption.text)) && SUCCEEDED(dialog->SetOptions(flags)) &&
+                SUCCEEDED(dialog->Show(k->window)) && SUCCEEDED(dialog->GetResults(&items)))
+                paths = chosenPaths(items);
         }
-        if (SUCCEEDED(init)) CoUninitialize();
-        return result;
+        release(items);
+        dialog->Release();
     }
-    wchar_t path[32768] = {};
-    OPENFILENAMEW info = {};
-    info.lStructSize = sizeof(info);
-    info.hwndOwner = k->window;
-    info.lpstrTitle = caption.text;
-    info.lpstrFile = path;
-    info.nMaxFile = 32768;
-    info.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
-    return GetOpenFileNameW(&info) ? utf8(path) : nullptr;
+    if (SUCCEEDED(init)) CoUninitialize();
+    return paths;
 }
 int marki_confirm(void *window, const char *message, const char *accept, const char *cancel) {
     Kit *k = (Kit *)window;

@@ -224,9 +224,9 @@ private class Notes(private val window: Window) : WindowContent {
     private fun choose() {
         window.finishText()
         val note = current
-        window.chooseFile("选择参考文件") { path ->
-            if (path != null && current === note) {
-                note.file = path
+        window.chooseFiles("选择参考文件") { paths ->
+            if (paths != null && current === note) {
+                note.file = paths.joinToString("、")
                 dirty()
             }
         }

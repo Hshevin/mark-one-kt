@@ -209,15 +209,17 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         override val layoutCanvas: Canvas get() = MacLayout
         override fun paste() = NSPasteboard.generalPasteboard.stringForType(NSPasteboardTypeString)
         override fun updateTitle(title: String) { native.title = title }
-        override fun chooseFile(title: String) = choose(title, false)
-        override fun chooseDirectory(title: String) = choose(title, true)
-        private fun choose(title: String, directory: Boolean): String? {
+        override fun chooseFile(title: String) = choose(title, false)?.singleOrNull()
+        override fun chooseFiles(title: String) = choose(title, false, multiple = true)
+        override fun chooseDirectory(title: String) = choose(title, true)?.singleOrNull()
+        private fun choose(title: String, directory: Boolean, multiple: Boolean = false): List<String>? {
             val panel = NSOpenPanel.openPanel()
             panel.title = title
-            panel.allowsMultipleSelection = false
+            panel.allowsMultipleSelection = multiple
             panel.canChooseDirectories = directory
             panel.canChooseFiles = !directory
-            return if (panel.runModal() == NSModalResponseOK) panel.URL?.path else null
+            if (panel.runModal() != NSModalResponseOK) return null
+            return panel.URLs.map { (it as? NSURL)?.path ?: return null }.ifEmpty { null }
         }
         override fun confirm(message: String, accept: String, cancel: String): Boolean {
             val sheet = NSAlert()

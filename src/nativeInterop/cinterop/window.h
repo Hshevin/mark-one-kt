@@ -152,7 +152,9 @@ typedef struct {
 char *marki_choose_save(void *window, const char *title, const char *name, const KitSaveType *types, int count,
                         int initial, const char *directory, int *selected_type,
                         const char *cancel, const char *save, const char *overwrite, const char *replace);
-char *marki_choose(void *window, const char *title, int directory, const char *cancel, const char *open);
+// Null on cancellation or failure. Release the entire null-terminated UTF-8 list once.
+char **marki_choose(void *window, const char *title, int directory, int multiple, const char *cancel, const char *open);
+void marki_dispose_paths(char **paths);
 int marki_confirm(void *window, const char *message, const char *accept, const char *cancel);
 void marki_dispose(char *value);
 

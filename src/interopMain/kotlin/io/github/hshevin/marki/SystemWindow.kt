@@ -170,10 +170,20 @@ internal class SystemWindow(options: WindowOptions, create: (Window) -> WindowCo
     override val dialogOwner get() = checkNotNull(marki_dialog_parent(handle))
     override fun updateTitle(title: String) { if (::handle.isInitialized && !disposed) marki_title(handle, title) }
     override fun paste() = marki_paste(handle).takeString()
-    override fun chooseFile(title: String) =
-        marki_choose(handle, title, 0, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
-    override fun chooseDirectory(title: String) =
-        marki_choose(handle, title, 1, MarkIStrings.cancel.text, MarkIStrings.open.text).takeString()
+    override fun chooseFile(title: String) = choose(title)?.singleOrNull()
+    override fun chooseFiles(title: String) = choose(title, multiple = true)
+    override fun chooseDirectory(title: String) = choose(title, directory = true)?.singleOrNull()
+    private fun choose(title: String, directory: Boolean = false, multiple: Boolean = false): List<String>? {
+        val paths = marki_choose(handle, title, directory.flag(), multiple.flag(),
+            MarkIStrings.cancel.text, MarkIStrings.open.text) ?: return null
+        try {
+            return buildList {
+                while (true) add(paths[size]?.toKString() ?: break)
+            }
+        } finally {
+            marki_dispose_paths(paths)
+        }
+    }
     override fun confirm(message: String, accept: String, cancel: String) = marki_confirm(handle, message, accept, cancel) != 0
     override fun requestClose() = marki_close(handle)
 }

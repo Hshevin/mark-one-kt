@@ -712,17 +712,41 @@ char *marki_choose_save(void *window, const char *title, const char *name, const
     return path;
 }
 
-char *marki_choose(void *window, const char *title, int directory, const char *cancel, const char *open) {
+void marki_dispose_paths(char **paths) { g_strfreev(paths); }
+
+static char **chosen_paths(GSList *files) {
+    if (!files) return NULL;
+    guint count = g_slist_length(files);
+    if (count > G_MAXINT) return NULL;
+    char **paths = g_try_new0(char *, count + 1);
+    if (!paths) return NULL;
+    guint i = 0;
+    for (GSList *node = files; node; node = node->next) {
+        paths[i] = g_file_get_path(node->data);
+        if (!paths[i] || !g_utf8_validate(paths[i], -1, NULL)) {
+            marki_dispose_paths(paths);
+            return NULL;
+        }
+        ++i;
+    }
+    return paths;
+}
+
+char **marki_choose(void *window, const char *title, int directory, int multiple, const char *cancel, const char *open) {
     Kit *w = window;
     GtkWidget *panel = gtk_file_chooser_dialog_new(title, GTK_WINDOW(w->window),
         directory ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
         cancel, GTK_RESPONSE_CANCEL, open, GTK_RESPONSE_ACCEPT, NULL);
+    gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(panel), multiple);
     marki_gtk_prepare_chooser(panel);
-    char *path = NULL;
-    if (gtk_dialog_run(GTK_DIALOG(panel)) == GTK_RESPONSE_ACCEPT)
-        path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(panel));
+    char **paths = NULL;
+    if (gtk_dialog_run(GTK_DIALOG(panel)) == GTK_RESPONSE_ACCEPT) {
+        GSList *files = gtk_file_chooser_get_files(GTK_FILE_CHOOSER(panel));
+        paths = chosen_paths(files);
+        g_slist_free_full(files, g_object_unref);
+    }
     gtk_widget_destroy(panel);
-    return path;
+    return paths;
 }
 int marki_confirm(void *window, const char *message, const char *accept, const char *cancel) {
     Kit *w = window;
