@@ -4,7 +4,13 @@ import io.github.hshevin.marki.*
 import kotlin.test.*
 
 class FileDropTest {
+    private val drags = mutableListOf<List<String>>()
+    private var completion: ((Boolean) -> Unit)? = null
     private val peer = object : WindowPeer {
+        override fun startFileDrag(paths: List<String>, image: RasterImage?, ended: (Boolean) -> Unit): Boolean {
+            completion = ended
+            return drags.add(paths)
+        }
         override fun edit(token: Int, field: TextField, box: Rect, style: FieldStyle) = false
         override fun place(box: Rect, style: FieldStyle) {}
         override fun endEdit() = null
@@ -22,6 +28,67 @@ class FileDropTest {
     private val surface get() = window.surface
     private fun paint() = window.paint(MeasuredCanvas(), Rect(0.0, 0.0, 320.0, 200.0), 1.0, false)
     @AfterTest fun close() = window.closed()
+
+    @Test fun dragThresholdPreservesClicksAndReleasesCapture() {
+        var clicks = 0
+        var reads = 0
+        var finished = false
+        var present = true
+        body = {
+            if (present) fileDragSource("source", paths = { reads++; paths }, onEnd = { finished = it }) {
+                button("open", "Open") { clicks++ }
+            }
+        }
+        paint()
+        assertFalse(window.startFileDrag(paths))
+        surface.press(point)
+        surface.move(point + Pt(3.0, 2.0))
+        surface.release(point)
+        assertEquals(1, clicks)
+        surface.press(point, clicks = 2)
+        surface.release(point)
+        assertEquals(2, clicks)
+        assertEquals(0, reads)
+        surface.press(point)
+        surface.move(point + Pt(6.0, 0.0))
+        assertFalse(surface.pressed)
+        assertNull(surface.pressedId)
+        assertEquals(listOf(paths), drags)
+        surface.release(point)
+        assertEquals(2, clicks)
+        present = false
+        paint()
+        completion!!(true)
+        assertTrue(finished)
+        present = true
+        paint()
+        surface.press(point)
+        surface.release(point)
+        assertEquals(3, clicks)
+    }
+
+    @Test fun changedSourceCannotStartAndClosedSourceIgnoresResult() {
+        var key = "one"
+        var callbacks = 0
+        body = {
+            fileDragSource("row", { listOf("/$key") }, subject = key, onEnd = { callbacks++ }) {
+                text("name", key)
+            }
+        }
+        paint()
+        surface.press(point)
+        key = "two"
+        window.invalidate()
+        surface.move(Pt(24.0, 12.0))
+        assertTrue(drags.isEmpty())
+        surface.release(point)
+        surface.press(point)
+        surface.move(Pt(24.0, 12.0))
+        assertEquals(listOf("/two"), drags.single())
+        window.closed()
+        completion!!(false)
+        assertEquals(0, callbacks)
+    }
 
     @Test fun windowFallbackOnlyReceivesUnclaimedPositions() {
         val log = mutableListOf<String>()

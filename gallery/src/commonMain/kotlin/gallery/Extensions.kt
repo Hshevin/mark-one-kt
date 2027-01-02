@@ -93,6 +93,7 @@ internal fun Ui.exampleFileDropTarget(model: GalleryModel) {
     column("devices") {
         for ((key, name) in listOf("tablet" to "平板电脑", "laptop" to "笔记本电脑")) {
             fileDropTarget(key, subject = key, onDrop = { paths ->
+                model.dragPath = paths.firstOrNull()
                 model.status = "已为$name 选择 ${paths.size} 个文件"
                 true
             }) { over ->
@@ -103,12 +104,26 @@ internal fun Ui.exampleFileDropTarget(model: GalleryModel) {
                         title("$key.name", name, theme.type.heading)
                         button("$key.pick", if (over) "松开以发送" else "选择文件",
                             if (over) ButtonStyle.PRIMARY else ButtonStyle.SECONDARY, subject = key) {
-                            model.chooseFiles { model.status = "已为$name 选择 ${it.size} 个文件" }
+                            model.chooseFiles {
+                                model.dragPath = it.firstOrNull()
+                                model.status = "已为$name 选择 ${it.size} 个文件"
+                            }
                         }
                     }
                 }
             }
         }
         text("result", model.status)
+        exampleFileDragSource(model)
+    }
+}
+
+internal fun Ui.exampleFileDragSource(model: GalleryModel) {
+    val path = model.dragPath
+    fileDragSource("received", { listOfNotNull(path) }, enabled = path != null, subject = path) {
+        button("received.pick", path?.let { "拖出  " + it.substringAfterLast('/').substringAfterLast('\\') }
+            ?: "选择要拖出的文件", subject = path) {
+            model.chooseFiles { model.dragPath = it.firstOrNull() }
+        }
     }
 }

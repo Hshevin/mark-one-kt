@@ -13,7 +13,14 @@ class FileTarget(
 interface FileInput {
     val hasFileTargets: Boolean
     fun fileTarget(at: Pt): FileTarget?
+    fun fileSource(at: Pt): FileSource?
 }
 
 @FrameworkApi
 fun Surface.fileHover(region: RegionInput): FileTarget? = files.hover?.takeIf { it.region === region }
+
+@FrameworkApi
+class FileSource(
+    val region: RegionInput, val id: String, val subject: String?, val paths: () -> List<String>,
+    val image: RasterImage?, val ended: (Boolean) -> Unit,
+)

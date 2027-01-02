@@ -8,6 +8,7 @@ data class FieldStyle(val dark: Boolean, val background: Rgba, val foreground: R
 /** Native services for one view in an existing window. All boxes use local logical coordinates. */
 interface SurfacePeer {
     val composing: Boolean get() = false
+    fun startFileDrag(paths: List<String>, image: RasterImage?, ended: (Boolean) -> Unit): Boolean = false
     fun semanticsChanged(old: Semantics, next: Semantics) {}
     fun detachSemantics() {}
     fun redraw()
@@ -113,6 +114,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     private val editor = SurfaceEditing(this, peer, updates, controls, traversal)
     private enum class Button { PRIMARY, MIDDLE }
     private var down: Button? = null
+    private var filePress: FilePress? = null
     private var waitingForLayout = false
     private var inContext = false
     val pressed get() = down != null
@@ -550,6 +552,9 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
         if (gesture || hit?.track != null && !hit.keepsEditor) finishText()
         if (!open || hit?.owner?.live == false) return
         down = if (middle) Button.MIDDLE else Button.PRIMARY
+        if (!middle && clicks == 1 && hit?.track == null && hit?.editor == null) {
+            regions.fileInput(at)?.fileSource(at)?.let { filePress = FilePress(at, it) }
+        }
         if (gesture) content.press(at, clicks, shift, middle, hit)
         else if (controls.press(at, clicks) && !controls.pressed && down != null) {
             // A double-click action completes on down. Consume its matching up too.
@@ -562,8 +567,22 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     fun fileDragExited() = files.exit()
     fun dropFiles(paths: List<String>, at: Pt) = files.perform(paths, at, null)
 
+    /** Start from the current primary drag event. A false result schedules no callback. */
+    fun startFileDrag(paths: List<String>, image: RasterImage? = null, ended: (Boolean) -> Unit = {}): Boolean {
+        if (!canAct || down != Button.PRIMARY || waitingForLayout || paths.isEmpty() || image?.isClosed == true)
+            return false
+        if (!peer.startFileDrag(paths, image) { accepted -> if (!closed) ended(accepted) }) return false
+        cancelPointer()
+        return true
+    }
+
     fun move(at: Pt) {
         if (!canAct || waitingForLayout) return
+        val candidate = filePress
+        if (candidate != null && at.distanceTo(candidate.at) >= 5.0) {
+            filePress = null
+            if (candidate.start(this) || !canAct || !pressed) return
+        }
         if (pressed && !controls.pressed) return content.drag(at)
         if (!updates.allowHover(pressed, controls.capturedLayer)) return cursor.refresh(at)
         val next = controls.hover(at)
@@ -579,6 +598,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
 
     fun release(at: Pt, middle: Boolean = false) {
         if (!canAct || down != (if (middle) Button.MIDDLE else Button.PRIMARY)) return
+        filePress = null
         down = null
         try { endPress(at) } finally { cursor.refresh(at) }
     }
@@ -609,6 +629,7 @@ class Surface internal constructor(private val peer: SurfacePeer) : Accessibilit
     }
 
     fun cancelPointer() {
+        filePress = null
         files.exit()
         access.cancelPending()
         hint.hide()

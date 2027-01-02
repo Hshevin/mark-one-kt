@@ -129,7 +129,7 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         check(collecting)
         check(route.id !in next.entries) { "Duplicate input route ${route.id}" }
         next.entries[route.id] = route
-        if (route.target is DropInput) next.files += route
+        if (route.target is DropInput || route.target is DragInput) next.files += route
         if (route.target.scrollable) next.wheel += route
     }
     fun needsCover(parent: InputRoute?): Boolean =
@@ -326,18 +326,28 @@ internal class InputRouter(private val state: UiState, private val priority: () 
         return true
     }
 
-    override val hasFileTargets get() = current.files.isNotEmpty()
-    override fun fileTarget(at: Pt): FileTarget? {
+    override val hasFileTargets get() = current.files.any { it.owner?.target is DropInput }
+
+    private inline fun <reified T : InputTarget> fileRoute(at: Pt): InputRoute? {
         if (collecting || !state.liveInputs || priority() != null || current.layer?.exiting == true) return null
         var route = current.files.lastOrNull { it.contains(at) }?.owner
         while (route != null) {
-            val drop = route.target as? DropInput
-            val area = route.projected
-            if (drop != null && area != null && route.contains(at))
-                return FileTarget(this, route.id, route.scope, area, drop.action)
+            if (route.target is T && route.contains(at)) return route
             route = route.parent
         }
         return null
+    }
+
+    override fun fileSource(at: Pt): FileSource? {
+        val route = fileRoute<DragInput>(at) ?: return null
+        val drag = route.target as DragInput
+        return FileSource(this, route.id, route.scope, drag.paths, drag.image, drag.ended)
+    }
+
+    override fun fileTarget(at: Pt): FileTarget? {
+        val route = fileRoute<DropInput>(at) ?: return null
+        val area = route.projected ?: return null
+        return FileTarget(this, route.id, route.scope, area, (route.target as DropInput).action)
     }
 
     override fun contains(at: Pt): Boolean {

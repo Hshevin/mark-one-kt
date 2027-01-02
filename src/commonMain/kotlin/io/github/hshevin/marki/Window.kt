@@ -214,6 +214,8 @@ class Window internal constructor(
     /** Include the old and new logical bounds of changed content. The host may enlarge this area. */
     fun invalidateArea(area: Rect) { if (open) surface.invalidateArea(area) }
     fun copy(text: String) = open && surface.copy(text)
+    fun startFileDrag(paths: List<String>, image: RasterImage? = null, ended: (Boolean) -> Unit = {}) =
+        open && surface.startFileDrag(paths, image, ended)
     fun paste(): String? = if (open) peer.paste() else null
 
     /** Synchronous entry points for callers outside system action callbacks. */

@@ -52,7 +52,7 @@ internal fun Axis.macResizeCursor(): NSCursor = when (this) {
 typealias MacPaint = (context: CGContextRef, bounds: Rect, density: Double) -> Unit
 
 /** A native content view for an existing AppKit window. It never starts or stops the application. */
-class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : NSView(frame), KitAccessViewProtocol {
+class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : NSView(frame), KitAccessViewProtocol, NSDraggingSourceProtocol {
     /** Let the activating click also reach this view. Off by default, as in NSView. */
     var acceptsFirstClick = false
     internal var host: Surface? = null
@@ -66,6 +66,14 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     internal val childViews = mutableListOf<MacNativeContainer>()
 
     internal val peer = object : SurfacePeer {
+        override fun startFileDrag(paths: List<String>, image: RasterImage?, ended: (Boolean) -> Unit): Boolean {
+            val event = dragEvent ?: return false
+            if (dragEnded != null || window == null) return false
+            val items = macDragItems(paths, image, point(event)) ?: return false
+            dragEnded = ended
+            beginDraggingSessionWithItems(items, event, this@MacView)
+            return true
+        }
         override val composing get() = editor?.hasMarkedText() == true
         override fun semanticsChanged(old: Semantics, next: Semantics) { access?.sync() }
         override fun detachSemantics() {
@@ -176,6 +184,7 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
     fun detach() {
         tabs?.remove()
         tabs = null
+        dragEnded = null
         host?.close()
         host = null
         paint = null
@@ -259,7 +268,24 @@ class MacView(frame: CValue<NSRect>, private val backing: MacBacking? = null) : 
         if (editor == null) window?.makeFirstResponder(this)
         target.press(at, event.clickCount.toInt(), event.modifierFlags and NSEventModifierFlagShift != 0uL)
     }
-    override fun mouseDragged(event: NSEvent) { if (host?.pressed == true) host?.move(point(event)) }
+    private var dragEvent: NSEvent? = null
+    private var dragEnded: ((Boolean) -> Unit)? = null
+
+    override fun draggingSession(session: NSDraggingSession, sourceOperationMaskForDraggingContext: NSDraggingContext) =
+        NSDragOperationCopy
+
+    override fun draggingSession(session: NSDraggingSession, endedAtPoint: CValue<NSPoint>, operation: NSDragOperation) {
+        val callback = dragEnded
+        dragEnded = null
+        callback?.invoke(operation == NSDragOperationCopy)
+    }
+
+    override fun mouseDragged(event: NSEvent) {
+        val target = host ?: return
+        if (!target.pressed) return
+        dragEvent = event
+        try { target.move(point(event)) } finally { dragEvent = null }
+    }
     override fun mouseMoved(event: NSEvent) { host?.move(point(event)) }
     override fun mouseExited(event: NSEvent) { host?.pointerExited() }
     override fun mouseUp(event: NSEvent) { host?.release(point(event)) }

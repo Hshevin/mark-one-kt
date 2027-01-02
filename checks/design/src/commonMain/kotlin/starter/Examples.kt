@@ -469,3 +469,10 @@ fun Ui.exampleFileDropTarget(device: String, send: (String, List<String>) -> Boo
         button("choose", if (over) "松开以发送" else "选择文件", subject = device) { choose(device) }
     }
 }
+
+// 只提供已写入磁盘的本地文件。点击文件行仍然打开文件。
+fun Ui.exampleFileDragSource(path: String, name: String, open: (String) -> Unit) {
+    fileDragSource("file", { listOf(path) }, subject = path) {
+        button("open", name, subject = path) { open(path) }
+    }
+}

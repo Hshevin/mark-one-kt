@@ -212,6 +212,22 @@ class MacWindowTest {
         }
     }
 
+    @Test fun fileDragItemsAreLocalCopyWritersAndBorrowTheImageOnlyDuringSetup() {
+        NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
+        val path = NSBundle.mainBundle.executablePath!!
+        for (invalid in listOf("", "relative", "//server/share", "/tmp/bad\u0000name", "$path/missing"))
+            assertNull(macDragItems(listOf(path, invalid), null, Pt.ZERO))
+        val items = assertNotNull(macDragItems(listOf(path, path), null, Pt.ZERO))
+        assertEquals(2, items.size)
+        val writer = items.first().item as NSPasteboardItem
+        assertEquals(fileUri(path), writer.stringForType(NSPasteboardTypeFileURL))
+        val image = RasterImage.fromRgba(2, 2, ByteArray(16))
+        val single = assertNotNull(macDragItems(listOf(path), image, Pt.ZERO)).single()
+        image.close()
+        assertEquals(2.0, single.draggingFrame.useContents { size.width })
+        assertNull(macDragItems(listOf(path), image, Pt.ZERO))
+    }
+
     @Test fun textMetricsSurvivePrePaintHitTesting() {
         NSApplication.sharedApplication.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyAccessory)
         val probe = TextProbe()
