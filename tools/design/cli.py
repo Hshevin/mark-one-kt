@@ -41,7 +41,7 @@ def parse(argv):
         cmd.add_argument("--scale", type=float, help="离屏像素倍率，交互窗口使用系统缩放")
         cmd.add_argument("--accent", help="不透明品牌色，例 '#187B68'")
         cmd.add_argument("--reduced-motion", action="store_true")
-        cmd.add_argument("--state", choices=["normal", "long", "hover", "pressed", "focus", "menu"])
+        cmd.add_argument("--state", choices=["normal", "long", "hover", "pressed", "focus", "menu", "receiving", "received"])
         cmd.add_argument("--target", help="交互快照使用的稳定组件 ID")
         if name in {"preview", "screenshot"}:
             cmd.add_argument("--output", "-o", type=Path)

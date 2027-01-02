@@ -27,6 +27,47 @@ fun Ui.deviceCard(key: String, online: Boolean, choose: (String) -> Unit,
 
 用 `./marki preview FileDropTarget` 试用两张设备卡片。用 `./marki screenshot FileDropTarget --state hover --target tablet` 检查悬停提示。
 
+## macOS 文件承诺
+
+从“照片”、邮件附件或浏览器拖出时，文件可能还在云端。独立窗口的卡片显式传入 `onIncoming` 才接收这类投放。保留 `onDrop` 接收纯本地文件。悬停仍用 `over` 高亮，无需预先知道文件名。
+
+```kotlin
+fun Ui.photoCard(
+    device: String, online: (String) -> Boolean,
+    enqueue: (String, List<String>, () -> Unit) -> Boolean,
+    failed: (String) -> Unit, choose: () -> Unit,
+) {
+    fileDropTarget("photos", subject = device, enabled = online(device),
+        onIncoming = { batch ->
+            if (!online(device)) false else {
+                val paths = mutableMapOf<Int, String>()
+                batch.receive(
+                    onFile = { index, path -> paths[index] = path },
+                    onFailure = { _, message -> failed(message) },
+                    onComplete = {
+                        val ready = paths.keys.sorted().map { paths.getValue(it) }
+                        if (ready.isEmpty() || !online(device) ||
+                            !enqueue(device, ready, batch::close)) batch.close()
+                    },
+                )
+            }
+        },
+        onDrop = { online(device) && enqueue(device, it) {} },
+    ) { over ->
+        button("pick", if (over) "松开以发送" else "选择文件", subject = device, action = choose)
+    }
+}
+```
+
+- AppKit 要求在投放期间兑现承诺。在回调中同步调用一次 `receive` 并返回其结果。返回 false、未登记接收或在回调内关闭对象都会拒绝投放，不启动写入。登记成功后，框架在返回系统前准备目录并启动接收。目录准备失败则系统投放失败。不要等到定时器或弹窗结束才调用。
+- 整窗接收需同时覆盖 `FileWindowContent.filePromiseMoved(info: IncomingFileInfo, at: Pt)` 和 `dropIncomingFiles(files: IncomingFiles, at: Pt)`，两者默认返回 false。前者处理进入和移动，结束仍走 `fileDragExited()`。悬停的 `info.count` 和 `info.types` 与投放对象上的同名属性提供预计数量和逐项 UTI，未知类型为 null。旧来源可能只报告不同类型的数量，以实际回调为准。
+- 每次进入只读一次剪贴板。同一项同时提供本地文件和承诺时优先本地文件。只要有一项需要兑现，整个批次只交给承诺接口，未开启的卡片和整窗均拒绝整批。无法将接收器逐项对应时也拒绝。纯本地批次、Finder 打开请求和原有回调保持不变。Windows、Linux 和宿主转发的嵌入视图仍只支持现成路径。
+- 松手时按区域、ID 和 `subject` 复核。登记后不再查找卡片。用不可变的设备键捕获投放对象，文件到齐后再检查同一设备是否在线。按到达顺序回调 `onFile` 或 `onFailure`，索引从零开始，便于恢复来源顺序。最后调用一次 `onComplete`，包括全部失败的情况。所有方法和回调都在 UI 线程，来源写入和文件整理在后台。示例中的 `enqueue` 只排队，传输用完文件后在 UI 线程执行第三个参数。
+- 默认在系统临时区为本次投放创建私有目录。也可传 `receive(directory = ...)` 指定已有目录的绝对路径。AppKit 要求整批共享一个落盘目录。框架统一暂存，只接收该目录下的普通文件和目录，拒绝符号链接及越界 URL，再移到结果目录，重名时追加序号。混合批次中的现成文件保持原路径，应用自行决定是否复制。
+- 保存 `IncomingFiles` 到文件用完为止，之后调用 `close()`。提前 `cancel()` 或 `close()` 会立即停止后续通知。隐藏窗口继续接收，关闭窗口自动关闭对象。系统无法中断已开始的写入，迟到的结果仍可能写入指定目录。框架只在写入全部结束且对象已关闭后异步删除自建目录，永不清理应用指定目录或原文件。来源不再响应、进程退出或崩溃可能留下临时目录，交由系统清理，不在下次启动扫描删除其他会话的目录。
+
+用 `./marki preview FileDropTarget` 从“照片”拖到卡片实测。示例保留最近一批，下一次选择或投放时关闭上一批。可用 `./marki screenshot FileDropTarget --state receiving` 和 `--state received` 离屏查看模拟进度和部分失败。
+
 ## 从 macOS 拖出
 
 [文件拖出示例](design/components/FileDragSource.md)把文件行包在 `fileDragSource` 中。主键单击并移动至少 5 个逻辑点后，框架按按下位置重新查找源行，核对 ID 和 `subject`，再调用 `paths`。普通点击、双击和滚轮保留原行为。文本框、滑块等已有拖动手势的子控件优先。系统接手后，原指针手势会收到取消，抬起不会触发按钮。

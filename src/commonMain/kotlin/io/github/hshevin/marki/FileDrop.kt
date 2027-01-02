@@ -12,6 +12,7 @@ internal class FileDrop(private val surface: Surface) {
     private var stale = false
     private var fallback: FileWindowContent? = null
     private var accepted = false
+    private var pending: FilePromises? = null
     val active get() = position != null
     val ready get() = accepted && !stale
     var hover: FileTarget? = null
@@ -40,7 +41,8 @@ internal class FileDrop(private val surface: Surface) {
     fun recheck() {
         val at = position ?: return
         val next = target(at)
-        if (blocked || !same(hover, next) || surface.hasModal && next == null) {
+        val unsupported = pending != null && next != null && next.incoming == null
+        if (blocked || unsupported || !same(hover, next) || surface.hasModal && next == null) {
             stale = true
             select(null)
         } else select(next)
@@ -53,6 +55,7 @@ internal class FileDrop(private val surface: Surface) {
     }
 
     fun exit() {
+        pending = null
         position = null
         stale = false
         accepted = false
@@ -60,39 +63,52 @@ internal class FileDrop(private val surface: Surface) {
         leaveFallback()
     }
 
-    fun update(paths: List<String>, at: Pt, content: FileWindowContent?): Boolean {
-        if (paths.isEmpty() || !available()) {
+    fun update(
+        paths: List<String>, at: Pt, content: FileWindowContent?, promises: FilePromises? = null,
+    ): Boolean {
+        if (paths.isEmpty() && promises == null || !available()) {
             exit()
             return false
         }
         if (at == position) recheck() else stale = false
+        pending = promises
         position = at
         val next = target(at)
         if (stale || blocked || next != null || surface.hasModal || content == null) {
             leaveFallback()
-            select(next.takeUnless { stale })
+            select(next?.takeUnless { stale || promises != null && it.incoming == null })
             accepted = hover != null
         } else {
             select(null)
             val entering = fallback == null
             fallback = content
             accepted = try {
-                if (entering) content.fileDragEntered(paths, at) else content.fileDragMoved(paths, at)
+                if (promises != null) content.filePromiseMoved(promises.info, at)
+                else if (entering) content.fileDragEntered(paths, at) else content.fileDragMoved(paths, at)
             } catch (_: Exception) { false }
         }
         return accepted && surface.open
     }
 
-    fun perform(paths: List<String>, at: Pt, content: FileWindowContent?, direct: Boolean = false): Boolean {
+    fun perform(
+        paths: List<String>, at: Pt, content: FileWindowContent?, direct: Boolean = false, promises: FilePromises? = null,
+    ): Boolean {
         return try {
-            if (!direct && (!accepted || position == null) || paths.isEmpty() ||
+            if (!direct && (!accepted || position == null || pending !== promises) ||
+                paths.isEmpty() && promises == null ||
                 !available() || blocked || stale) return false
             val next = target(at)
             if (!direct && !same(hover, next)) return false
-            if (!direct && next == null && position != at && content?.fileDragMoved(paths, at) != true) return false
+            if (!direct && next == null && position != at) {
+                val allowed = if (promises != null) content?.filePromiseMoved(promises.info, at)
+                    else content?.fileDragMoved(paths, at)
+                if (allowed != true) return false
+            }
             val result = when {
+                promises != null && next != null -> IncomingFiles(promises).offer(surface, next.incoming ?: return false)
                 next != null -> next.drop(paths)
                 surface.hasModal -> false
+                promises != null -> IncomingFiles(promises).offer(surface) { content?.dropIncomingFiles(it, at) == true }
                 else -> content?.dropFiles(paths, at) == true
             }
             if (result) surface.invalidate()

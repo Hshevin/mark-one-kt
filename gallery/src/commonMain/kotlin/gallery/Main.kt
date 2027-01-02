@@ -44,7 +44,8 @@ private fun options(args: List<String>): Options {
         }
         require(row in 1..count) { "--row must be in 1..$count" }
     }
-    require(out.state in setOf("normal", "long", "hover", "pressed", "focus", "menu"))
+    require(out.state in setOf("normal", "long", "hover", "pressed", "focus", "menu") ||
+        out.page == "FileDropTarget" && out.state in setOf("receiving", "received"))
     return out
 }
 

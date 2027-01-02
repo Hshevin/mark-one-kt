@@ -92,7 +92,28 @@ internal fun Ui.exampleRemember(model: GalleryModel) {
 internal fun Ui.exampleFileDropTarget(model: GalleryModel) {
     column("devices") {
         for ((key, name) in listOf("tablet" to "平板电脑", "laptop" to "笔记本电脑")) {
-            fileDropTarget(key, subject = key, onDrop = { paths ->
+            fileDropTarget(key, subject = key, onIncoming = { files ->
+                model.resetDrop()
+                model.incoming = files
+                var received = 0
+                var failed = 0
+                fun progress() {
+                    model.transfer = "$name · 正在接收 ${files.count} 个 · 已收到 $received 个 · 失败 $failed 个"
+                }
+                progress()
+                files.receive(onFile = { _, path ->
+                    received++
+                    model.dragPath = path
+                    model.latest = "已收到：" + path.substringAfterLast('/')
+                    progress()
+                }, onFailure = { _, _ ->
+                    failed++
+                    progress()
+                }, onComplete = {
+                    model.transfer = "$name · 接收完成 · 已收到 $received 个 · 失败 $failed 个"
+                })
+            }, onDrop = { paths ->
+                model.resetDrop()
                 model.dragPath = paths.firstOrNull()
                 model.status = "已为$name 选择 ${paths.size} 个文件"
                 true
@@ -105,6 +126,7 @@ internal fun Ui.exampleFileDropTarget(model: GalleryModel) {
                         button("$key.pick", if (over) "松开以发送" else "选择文件",
                             if (over) ButtonStyle.PRIMARY else ButtonStyle.SECONDARY, subject = key) {
                             model.chooseFiles {
+                                model.resetDrop()
                                 model.dragPath = it.firstOrNull()
                                 model.status = "已为$name 选择 ${it.size} 个文件"
                             }
@@ -113,7 +135,8 @@ internal fun Ui.exampleFileDropTarget(model: GalleryModel) {
                 }
             }
         }
-        text("result", model.status)
+        text("result", model.transfer.ifEmpty { model.status })
+        if (model.latest.isNotEmpty()) text("latest", model.latest)
         exampleFileDragSource(model)
     }
 }

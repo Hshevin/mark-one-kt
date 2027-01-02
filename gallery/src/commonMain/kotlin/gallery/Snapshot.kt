@@ -42,6 +42,12 @@ internal fun render(options: Options): Snapshot {
     val height = ceil(options.height * options.scale).toInt()
     val bounds = Rect(0.0, 0.0, options.width.toDouble(), options.height.toDouble())
     val model = GalleryModel(options)
+    if (options.state == "receiving" || options.state == "received") {
+        model.transfer = if (options.state == "receiving") "平板电脑 · 正在接收 3 个 · 已收到 1 个 · 失败 0 个"
+            else "平板电脑 · 接收完成 · 已收到 2 个 · 失败 1 个"
+        model.dragPath = "海边的日落.heic"
+        model.latest = "已收到：" + model.dragPath
+    }
     val theme = model.resolve(options.appearance == Appearance.DARK)
     var snapshot = Snapshot(options)
     bitmap(width, height, options.scale, options.output) { canvas ->
@@ -87,7 +93,7 @@ internal fun render(options: Options): Snapshot {
                 check(surface.fileDrag(listOf("/sample.txt"), drop.bounds.center))
                 frame()
                 surface.fileDragExited()
-            } else if (options.state !in listOf("normal", "long")) {
+            } else if (options.state !in listOf("normal", "long", "receiving", "received")) {
                 val candidates = snapshot.placements.filter { item ->
                     val action = if (options.state == "menu") {
                         // A named custom control can open a menu via ControlAction.openMenu.

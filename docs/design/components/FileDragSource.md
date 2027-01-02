@@ -42,4 +42,4 @@ fun Ui.exampleFileDragSource(path: String, name: String, open: (String) -> Unit)
 ./marki inspect FileDragSource --tree
 ```
 
-[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/FileDragSource.kt#L10) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L474) · [组件索引](README.md) · [接入指南](../README.md)
+[实现](../../../src/commonMain/kotlin/io/github/hshevin/marki/design/FileDragSource.kt#L10) · [消费端用例](../../../checks/design/src/commonMain/kotlin/starter/Examples.kt#L478) · [组件索引](README.md) · [接入指南](../README.md)

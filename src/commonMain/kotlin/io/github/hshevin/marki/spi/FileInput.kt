@@ -7,6 +7,7 @@ import io.github.hshevin.marki.*
 class FileTarget(
     val region: RegionInput, val id: String, val subject: String?, val area: Rect,
     val drop: (List<String>) -> Boolean,
+    val incoming: ((IncomingFiles) -> Boolean)? = null,
 )
 
 @FrameworkApi

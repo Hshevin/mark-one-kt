@@ -56,6 +56,17 @@ internal class GalleryModel(private val options: Options) {
     var clicks = 0
     var status = "尚未执行操作"
     var appearanceChanged: (Appearance) -> Unit = {}
+    var incoming: IncomingFiles? = null
+    var transfer by stateOf("")
+    var latest by stateOf("")
+    fun resetDrop() {
+        incoming?.close()
+        incoming = null
+        transfer = ""
+        latest = ""
+        dragPath = null
+    }
+
     var dragPath by stateOf<String?>(null)
     var chooseFiles: ((List<String>) -> Unit) -> Unit = {}
     var copy: (String) -> Boolean = { false }

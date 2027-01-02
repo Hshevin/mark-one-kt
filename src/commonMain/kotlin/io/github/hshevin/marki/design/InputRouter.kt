@@ -347,7 +347,8 @@ internal class InputRouter(private val state: UiState, private val priority: () 
     override fun fileTarget(at: Pt): FileTarget? {
         val route = fileRoute<DropInput>(at) ?: return null
         val area = route.projected ?: return null
-        return FileTarget(this, route.id, route.scope, area, (route.target as DropInput).action)
+        val input = route.target as DropInput
+        return FileTarget(this, route.id, route.scope, area, input.action, input.incoming)
     }
 
     override fun contains(at: Pt): Boolean {

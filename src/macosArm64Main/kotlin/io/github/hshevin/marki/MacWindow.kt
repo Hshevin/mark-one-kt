@@ -234,7 +234,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         private var boundFiles = false
         override fun bindFiles() {
             if (boundFiles) return
-            native.registerForDraggedTypes(listOf(NSPasteboardTypeFileURL))
+            native.registerForDraggedTypes(listOf(NSPasteboardTypeFileURL) + NSFilePromiseReceiver.readableDraggedTypes)
             boundFiles = true
         }
         override fun hide() {
@@ -327,20 +327,10 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         }
     }
 
-    private fun NSURL.localFile(): String? {
-        if (!isFileURL() || !host.isNullOrEmpty() && !host.equals("localhost", ignoreCase = true)) return null
-        return filePathURL?.path?.takeIf { it.startsWith("/") && !it.startsWith("//") && '\u0000' !in it }
-    }
-
-    private fun localFiles(board: NSPasteboard) = board.pasteboardItems.orEmpty().mapNotNull { item ->
-        val value = (item as? NSPasteboardItem)?.stringForType(NSPasteboardTypeFileURL) ?: return@mapNotNull null
-        NSURL.URLWithString(value)?.localFile()
-    }
-
-    private var batch: List<String> = emptyList()
+    private var batch = FileBatch(emptyList())
     private var sequence: Long? = null
     private fun endDrop() {
-        batch = emptyList()
+        batch = FileBatch(emptyList())
         sequence = null
         owner.surface.files.exit()
     }
@@ -356,7 +346,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         endDrop()
         if (!acceptsDrop(sender)) return NSDragOperationNone
         sequence = sender.draggingSequenceNumber
-        batch = localFiles(sender.draggingPasteboard)
+        batch = macFileBatch(sender.draggingPasteboard)
         return draggingUpdated(sender)
     }
 
@@ -365,7 +355,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
             owner.surface.files.exit()
             return NSDragOperationNone
         }
-        return if (owner.surface.files.update(batch, location(sender), owner.fileContent)) NSDragOperationCopy
+        return if (owner.surface.files.update(batch.paths, location(sender), owner.fileContent, batch.promises)) NSDragOperationCopy
             else NSDragOperationNone
     }
 
@@ -375,7 +365,7 @@ internal class MacWindow(val options: WindowOptions, create: (Window) -> WindowC
         sequence == sender.draggingSequenceNumber && acceptsDrop(sender) && owner.surface.files.ready
 
     override fun performDragOperation(sender: NSDraggingInfoProtocol) = try {
-        prepareForDragOperation(sender) && owner.dropFiles(batch, location(sender))
+        prepareForDragOperation(sender) && owner.dropFiles(batch.paths, location(sender), promises = batch.promises)
     } finally { endDrop() }
 
     override fun applicationDidFinishLaunching(notification: NSNotification) {

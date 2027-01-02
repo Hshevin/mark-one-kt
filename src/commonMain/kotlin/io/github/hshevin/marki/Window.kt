@@ -63,6 +63,8 @@ interface FileWindowContent : WindowContent {
     val acceptsOwnFileDrags: Boolean get() = false
     fun fileDragEntered(paths: List<String>, at: Pt): Boolean = fileDragMoved(paths, at)
     fun fileDragMoved(paths: List<String>, at: Pt): Boolean = true
+    fun filePromiseMoved(info: IncomingFileInfo, at: Pt): Boolean = false
+    fun dropIncomingFiles(files: IncomingFiles, at: Pt): Boolean = false
     fun fileDragExited() {}
     fun dropFiles(paths: List<String>, at: Pt): Boolean = openFiles(paths)
 }
@@ -188,10 +190,12 @@ class Window internal constructor(
 
     internal val fileContent get() = content as? FileWindowContent
 
-    internal fun dropFiles(paths: List<String>, at: Pt, direct: Boolean = false): Boolean {
+    internal fun dropFiles(
+        paths: List<String>, at: Pt, direct: Boolean = false, promises: FilePromises? = null,
+    ): Boolean {
         if (!open || !visible || openingFiles) return false
         openingFiles = true
-        return try { surface.files.perform(paths, at, fileContent, direct) } finally { openingFiles = false }
+        return try { surface.files.perform(paths, at, fileContent, direct, promises) } finally { openingFiles = false }
     }
 
     internal fun receiveFiles(paths: List<String>): Boolean {

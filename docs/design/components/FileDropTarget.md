@@ -6,6 +6,7 @@
 ```kotlin
 fun Ui.fileDropTarget(
     id: String, enabled: Boolean = true, subject: String? = null, size: Size = Size.Natural,
+    onIncoming: ((IncomingFiles) -> Boolean)? = null,
     onDrop: (List<String>) -> Boolean, content: Ui.(over: Boolean) -> Unit,
 )
 ```
@@ -16,6 +17,7 @@ fun Ui.fileDropTarget(
 | `enabled` | `Boolean` | `true` |
 | `subject` | `String?` | `null` |
 | `size` | `Size` | `Size.Natural` |
+| `onIncoming` | `((IncomingFiles) -> Boolean)?` | `null` |
 | `onDrop` | `(List<String>) -> Boolean` | 必填 |
 | `content` | `Ui.(over: Boolean) -> Unit` | 必填 |
 
@@ -25,8 +27,12 @@ fun Ui.fileDropTarget(
 import io.github.hshevin.marki.*
 import io.github.hshevin.marki.design.*
 
-fun Ui.exampleFileDropTarget(device: String, send: (String, List<String>) -> Boolean, choose: (String) -> Unit) {
-    fileDropTarget("device", subject = device, onDrop = { paths -> send(device, paths) }) { over ->
+fun Ui.exampleFileDropTarget(
+    device: String, send: (String, List<String>) -> Boolean, choose: (String) -> Unit,
+    receive: (String, IncomingFiles) -> Boolean,
+) {
+    fileDropTarget("device", subject = device, onIncoming = { receive(device, it) },
+        onDrop = { paths -> send(device, paths) }) { over ->
         button("choose", if (over) "松开以发送" else "选择文件", subject = device) { choose(device) }
     }
 }

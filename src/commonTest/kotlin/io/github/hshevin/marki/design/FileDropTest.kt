@@ -29,6 +29,113 @@ class FileDropTest {
     private fun paint() = window.paint(MeasuredCanvas(), Rect(0.0, 0.0, 320.0, 200.0), 1.0, false)
     @AfterTest fun close() = window.closed()
 
+    private class Promises : FilePromises {
+        override val info = IncomingFileInfo(listOf(null, "public.jpeg", "public.png"))
+        lateinit var deliver: (Int, String?, String?) -> Unit
+        var started = false
+        var releases = 0
+        var destination: String? = null
+        override fun start(directory: String?, result: (Int, String?, String?) -> Unit): FileReceipt {
+            started = true
+            deliver = result
+            destination = directory
+            return FileReceipt(info.count) { releases++ }
+        }
+    }
+
+    @Test fun mixedDropBindsAtReleaseAndContinuesWhenHidden() {
+        val batch = Promises()
+        val log = mutableListOf<String>()
+        var device = "a"
+        var over = false
+        lateinit var accepted: IncomingFiles
+        body = {
+            val key = device
+            fileDropTarget("slot", subject = key, onIncoming = { files ->
+                accepted = files
+                files.receive(onFile = { i, path -> log += "$key $i $path" },
+                    onFailure = { i, error -> log += "$key $i $error" }, onComplete = { log += "done" })
+            }, onDrop = { error("partial batch") }) {
+                over = it
+                text("name", key)
+            }
+        }
+        paint()
+        assertTrue(surface.files.update(paths, point, null, batch))
+        paint()
+        assertTrue(over)
+        device = "b"
+        window.invalidate()
+        assertFalse(window.dropFiles(paths, point, promises = batch))
+        assertFalse(batch.started)
+        assertTrue(surface.files.update(paths, point, null, batch))
+        assertTrue(window.dropFiles(paths, point, promises = batch))
+        assertEquals(3, accepted.count)
+        assertEquals(batch.info.types, accepted.types)
+        device = "c"
+        paint()
+        assertTrue(window.hide())
+        batch.deliver(0, "/file", null)
+        batch.deliver(2, null, "offline")
+        assertEquals(listOf("b 0 /file", "b 2 offline"), log)
+        batch.deliver(1, "/photo", null)
+        assertEquals(listOf("b 0 /file", "b 2 offline", "b 1 /photo", "done"), log)
+        assertEquals(0, batch.releases)
+        accepted.close()
+        assertEquals(1, batch.releases)
+    }
+
+    @Test fun unsupportedAndRejectedPromisesNeverStart() {
+        val batch = Promises()
+        body = { fileDropTarget("old", onDrop = { error("partial") }) { text("name", "old") } }
+        paint()
+        assertFalse(surface.files.update(paths, point, null, batch))
+        assertNull(surface.files.hover)
+        assertFalse(surface.files.update(emptyList(), point, null, batch))
+        surface.fileDragExited()
+        body = {
+            fileDropTarget("new", onIncoming = {
+                it.receive(onFile = { _, _ -> }, onFailure = { _, _ -> }, onComplete = {})
+                false
+            }, onDrop = { false }) { text("name", "new") }
+        }
+        paint()
+        assertTrue(surface.files.update(emptyList(), point, null, batch))
+        assertFalse(window.dropFiles(emptyList(), point, promises = batch))
+        assertFalse(batch.started)
+    }
+
+    @Test fun cancelAndCloseSuppressLateFilesButWaitToRelease() {
+        val batches = listOf(Promises(), Promises())
+        val received = mutableListOf<IncomingFiles>()
+        var calls = 0
+        val content = object : FileWindowContent {
+            override fun openFiles(paths: List<String>) = error("partial")
+            override fun paint(scene: Scene, bounds: Rect) {}
+            override fun filePromiseMoved(info: IncomingFileInfo, at: Pt) = info.count == 3
+            override fun dropIncomingFiles(files: IncomingFiles, at: Pt): Boolean {
+                received += files
+                return files.receive("/chosen", { _, _ -> calls++ }, { _, _ -> calls++ }) { calls++ }
+            }
+        }
+        for (batch in batches) {
+            assertTrue(surface.files.update(paths, point, content, batch))
+            assertTrue(surface.files.perform(paths, point, content, promises = batch))
+            assertEquals("/chosen", batch.destination)
+            batch.deliver(0, "/file", null)
+        }
+        received.first().cancel()
+        batches.first().deliver(1, null, "late")
+        window.closed()
+        batches.last().deliver(1, null, "late")
+        for (batch in batches) {
+            assertEquals(0, batch.releases)
+            batch.deliver(2, "/chosen/late", null)
+            assertEquals(1, batch.releases)
+        }
+        assertEquals(2, calls)
+    }
+
     @Test fun dragThresholdPreservesClicksAndReleasesCapture() {
         var clicks = 0
         var reads = 0
